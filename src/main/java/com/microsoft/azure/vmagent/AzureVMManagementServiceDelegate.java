@@ -896,7 +896,7 @@ public final class AzureVMManagementServiceDelegate {
     }
     
     
-    private void addTrustedLaunch(JsonNode template) {
+    static void addTrustedLaunch(JsonNode template) {
     	ObjectNode parameterNode = (ObjectNode) template.get("parameters");
     	ObjectNode securityTypeNode = MAPPER.createObjectNode();
     	securityTypeNode.put("type", "string");
@@ -928,6 +928,15 @@ public final class AzureVMManagementServiceDelegate {
             String type = resource.get("type").asText();
             if (type.contains("virtualMachine")) {
                 ObjectNode properties = (ObjectNode) resource.get("properties");
+                // Keep what the template already puts in the security profile, such as encryptionAtHost.
+                JsonNode existingProfile = properties.get("securityProfile");
+                if (existingProfile != null && existingProfile.isObject()) {
+                    existingProfile.fields().forEachRemaining(field -> {
+                        if (!profileNode.has(field.getKey())) {
+                            profileNode.set(field.getKey(), field.getValue());
+                        }
+                    });
+                }
                 properties.put("securityProfile", "[if(equals(parameters('securityType'), 'TrustedLaunch'), variables('securityProfileJson'), null())]");                
             }
         }
