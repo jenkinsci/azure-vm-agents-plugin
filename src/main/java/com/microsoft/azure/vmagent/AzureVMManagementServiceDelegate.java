@@ -543,46 +543,6 @@ public final class AzureVMManagementServiceDelegate {
                         azureAgent.getRetentionTimeInMin(), azureAgent.getLabelString()});
     }
 
-    public void attachPublicIP(AzureVMAgent azureAgent, AzureVMAgentTemplate template)
-            throws AzureCloudException {
-
-        VirtualMachine vm;
-        try {
-            vm = azureClient.virtualMachines().getByResourceGroup(template.getResourceGroupName(), azureAgent.getNodeName());
-        } catch (Exception e) {
-            throw AzureCloudException.create(e);
-        }
-
-        if (azureAgent.getScaleSetInstance() != null) {
-            throw AzureCloudException.create("A public IP cannot be attached to an agent on a scale set instance");
-        }
-        LOGGER.log(Level.INFO, "Trying to attach a public IP to the agent {0}", azureAgent.getNodeName());
-        if (vm != null) {
-            //check if the VM already has a public IP
-            if (vm.getPrimaryPublicIPAddress() == null) {
-                try {
-                    vm.getPrimaryNetworkInterface()
-                            .update()
-                            .withNewPrimaryPublicIPAddress(
-                                    azureClient.publicIpAddresses()
-                                            .define(azureAgent.getNodeName() + "IPName")
-                                            .withRegion(template.getLocation())
-                                            .withExistingResourceGroup(template.getResourceGroupName())
-                                            .withLeafDomainLabel(azureAgent.getNodeName())
-                            ).apply();
-                } catch (Exception e) {
-                    throw AzureCloudException.create(e);
-                }
-
-                setVirtualMachineDetails(azureAgent, template);
-            } else {
-                LOGGER.log(Level.INFO, "Agent {0} already has a public IP", azureAgent.getNodeName());
-            }
-        } else {
-            LOGGER.log(Level.WARNING, "Could not find agent {0} in Azure", azureAgent.getNodeName());
-        }
-    }
-
     /**
      * Determines whether a virtual machine exists.
      *
