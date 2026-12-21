@@ -70,6 +70,7 @@ import java.util.Arrays;
 import java.util.function.Predicate;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Set;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -563,7 +564,8 @@ public class AzureVMCloud extends Cloud {
     /**
      * @param template a template of this cloud
      * @return whether the template can provision an agent now: it is enabled, not waiting to retry after a failed
-     *     deployment, such as one for lack of capacity, and below its maximum number of virtual machines
+     *     deployment, such as one for lack of capacity, and below its maximum number of virtual machines or with
+     *     a stopped agent to start again
      */
     boolean isProvisionable(AzureVMAgentTemplate template) {
         if (template.isTemplateDisabled()) {
@@ -575,11 +577,36 @@ public class AzureVMCloud extends Cloud {
             return false;
         }
         if (getApproximateVirtualMachineCountForTemplate(template)
-                >= template.getEffectiveTemplateMaxVirtualMachinesLimit()) {
+                >= template.getEffectiveTemplateMaxVirtualMachinesLimit()
+                && !hasReusableAgent(template, Arrays.asList(Jenkins.get().getComputers()))) {
             LOGGER.log(Level.FINE, "Template {0} is at its maximum", template.getTemplateName());
             return false;
         }
         return true;
+    }
+
+    /**
+     * @return whether one of the computers is a stopped agent that the template can start again, which does not
+     *     count towards the maximum number of virtual machines because the virtual machine still exists
+     */
+    static boolean hasReusableAgent(AzureVMAgentTemplate template, Collection<Computer> computers) {
+        for (Computer computer : computers) {
+            if (computer instanceof AzureVMComputer azureComputer && computer.isOffline()) {
+                AzureVMAgent agent = azureComputer.getNode();
+                if (agent != null && isNodeEligibleForReuse(agent, template)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return whether an agent with the name is already planned, so that templates with the same label do not
+     *     start the same stopped agent twice while it is starting
+     */
+    static boolean isPlanned(Collection<PlannedNode> plannedNodes, String nodeName) {
+        return plannedNodes.stream().anyMatch(planned -> nodeName.equals(planned.displayName));
     }
 
     @SuppressWarnings("unused") // called by jelly
@@ -830,6 +857,7 @@ public class AzureVMCloud extends Cloud {
                 // keeps two provisioning runs from both counting it
                 if (agentNode != null && !azureComputer.isSetOfflineByUser()
                         && isNodeEligibleForReuse(agentNode, template) && filter.test(agentNode)
+                        && !isPlanned(plannedNodes, agentNode.getNodeName())
                         && STARTING_AGENTS.add(agentNode.getNodeName())) {
                     LOGGER.log(Level.FINE, "Agent computer eligible for reuse {0}", agentComputer.getName());
 

@@ -12,12 +12,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import hudson.model.Computer;
 import hudson.model.Label;
 import hudson.model.Node;
 import hudson.slaves.Cloud;
 import hudson.slaves.NodeProvisioner;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -134,5 +137,38 @@ class TemplateFallbackTest {
 
         verify(cloud).doProvision(eq(1), anyList(), eq(first));
         verify(cloud, never()).doProvision(anyInt(), anyList(), eq(second));
+    }
+
+    private static AzureVMComputer stoppedComputer(String name, String labels, boolean eligibleForReuse) {
+        AzureVMComputer computer = mock(AzureVMComputer.class);
+        AzureVMAgent agent = mock(AzureVMAgent.class);
+        when(computer.isOffline()).thenReturn(true);
+        when(computer.getNode()).thenReturn(agent);
+        when(agent.getNodeName()).thenReturn(name);
+        when(agent.getLabelString()).thenReturn(labels);
+        when(agent.getMode()).thenReturn(Node.Mode.NORMAL);
+        when(agent.isEligibleForReuse()).thenReturn(eligibleForReuse);
+        return computer;
+    }
+
+    @Test
+    void templateAtItsMaximumCanStillStartItsStoppedAgents(JenkinsRule j) {
+        AzureVMAgentTemplate template = template("only", "linux");
+        List<Computer> stopped = List.of(stoppedComputer("only-1", "linux", true));
+
+        assertThat(AzureVMCloud.hasReusableAgent(template, stopped), is(true));
+        assertThat(AzureVMCloud.hasReusableAgent(template, List.of(stoppedComputer("only-1", "linux", false))),
+                is(false));
+        assertThat(AzureVMCloud.hasReusableAgent(template, List.of(stoppedComputer("w-1", "windows", true))),
+                is(false));
+    }
+
+    @Test
+    void agentBeingStartedIsNotPlannedAgain(JenkinsRule j) {
+        List<NodeProvisioner.PlannedNode> planned = List.of(
+                new NodeProvisioner.PlannedNode("first-1", new CompletableFuture<>(), 1));
+
+        assertThat(AzureVMCloud.isPlanned(planned, "first-1"), is(true));
+        assertThat(AzureVMCloud.isPlanned(planned, "first-2"), is(false));
     }
 }
