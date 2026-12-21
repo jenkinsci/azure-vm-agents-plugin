@@ -985,13 +985,14 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
 
         if (basic) {
-            // built-in images ignored these settings
+            // built-in images ignored these settings; managed identity was always applied by the deployment
             noOfParallelJobs = 1;
             jvmOptions = null;
-            enableMSI = false;
-            enableUAMI = false;
-            uamiID = null;
             doNotUseMachineIfInitFails = true;
+        }
+        if (launcher instanceof AzureSSHLauncher ssh) {
+            // now a Windows setting
+            ssh.setPreInstallSsh(false);
         }
 
         osType = null;
@@ -1347,7 +1348,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * @return whether the last verification or provisioning attempt failed, see {@link #getTemplateStatusDetails()}.
      */
     public boolean isProvisioningFailing() {
-        return StringUtils.isNotBlank(templateStatusDetails);
+        return templateProvisionStrategy != null && templateProvisionStrategy.isVerifiedFailed();
     }
 
     /**

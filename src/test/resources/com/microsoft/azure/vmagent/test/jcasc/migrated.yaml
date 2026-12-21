@@ -32,6 +32,7 @@ jenkins:
                 storageAccountType: "Premium_LRS"
             diskType: "managed"
             doNotUseMachineIfInitFails: true
+            enableMSI: true
             enableUAMI: false
             ephemeralOSDisk: false
             imageReference:

@@ -45,7 +45,6 @@ Before, templates using a built-in image ignored some settings and used fixed va
 |--------------------------------------------|---------------------------------------|
 | Number of executors                        | 1                                     |
 | JVM options                                | none                                  |
-| System / user assigned managed identity    | disabled                              |
 | Run initialization script as root (Linux)  | yes                                   |
 | Don't use VM if initialization script fails | yes                                  |
 
@@ -54,7 +53,7 @@ These settings now apply to built-in images too.
 * **Configuration saved through the UI** (`config.xml`) is migrated when Jenkins starts: these settings are set to
   the values that were used before, so existing templates behave the same.
 * **Configuration as Code** is not migrated. A built-in image template in YAML that sets, for example,
-  `noOfParallelJobs: 2` or `enableMSI: true` will start using those values. The migration script below resets
+  `noOfParallelJobs: 2` or `jvmOptions` will start using those values. The migration script below resets
   them to the values that were used before, unless you pass `--apply-built-in-image-settings`.
 
 "Disable template" already applied to built-in images, and they are still always launched over SSH.
@@ -86,6 +85,10 @@ Notes:
   images always get OpenSSH installed.
 * `executeInitScriptAsRoot` defaults to `true`.
 * Domain join settings without a `domainName` were not used, so the script drops them.
+* `executeInitScriptAsRoot` used to default to `false` for custom images, so the script writes `false` when it was
+  not set. Built-in images always ran it as root.
+* A template whose `imageTopLevelType`, `builtInImage` or `osType` is a variable (`${...}`) is left unchanged by the
+  script, as its operating system is only known when JCasC loads the file: migrate it by hand.
 * `licenseType` must suit the operating system: `Windows_Client` or `Windows_Server` for Windows, a RHEL or SLES
   type for Linux, or `None`.
 

@@ -1,12 +1,12 @@
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
   <!-- inbound agents connect back to the controller, which needs both of these -->
-  <j:if test="${app.rootUrl == null}">
+  <j:if test="${descriptor.jenkinsUrlMissing}">
     <f:entry>
       <div class="jenkins-alert jenkins-alert-warning">${%No_Root_Url}</div>
     </f:entry>
   </j:if>
-  <j:if test="${app.slaveAgentPort == -1}">
+  <j:if test="${descriptor.agentPortDisabled}">
     <f:entry>
       <div class="jenkins-alert jenkins-alert-warning">${%Agent_Port_Disabled}</div>
     </f:entry>

@@ -286,8 +286,8 @@ public final class AzureVMManagementServiceDelegate {
             boolean isBasic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
             ImageReferenceType referenceType = template.getImageReference().getType();
 
-            boolean preInstallSSH = template.getLauncher() instanceof AzureSSHLauncher
-                    && template.isPreInstallSsh();
+            // the launch method is checked below, a template without a launcher uses SSH
+            boolean preInstallSSH = template.isPreInstallSsh();
 
             final boolean preInstallSshInWindows = properties.get("osType").equals(Constants.OS_TYPE_WINDOWS)
                     && properties.get("agentLaunchMethod").equals(Constants.LAUNCH_METHOD_SSH)

@@ -129,8 +129,10 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.isPreInstallSsh(), is(true));
         assertThat(((AzureSSHLauncher) template.getLauncher()).getSshConfig(), is("Port 22"));
         assertThat(template.getNoOfParallelJobs(), is(1));
-        assertThat(template.isEnableMSI(), is(false));
+        // managed identity was applied to built-in images before too
+        assertThat(template.isEnableMSI(), is(true));
         assertThat(template.getJvmOptions(), nullValue());
+        assertThat(template.getDoNotUseMachineIfInitFails(), is(true));
     }
 
     @Test

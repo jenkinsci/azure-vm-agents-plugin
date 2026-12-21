@@ -2,14 +2,17 @@ package com.microsoft.azure.vmagent.test.datamigration;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
+import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import hudson.model.Items;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Map;
+import jenkins.model.JenkinsLocationConfiguration;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,7 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.sameInstance;
 
 /**
  * Templates saved before the operating system specific settings moved into
@@ -54,10 +58,13 @@ class OperatingSystemMigrationTest {
         // settings that built-in images used to ignore keep their effective values
         assertThat(template.getNoOfParallelJobs(), is(1));
         assertThat(template.getJvmOptions(), nullValue());
-        assertThat(template.isEnableMSI(), is(false));
-        assertThat(template.isEnableUAMI(), is(false));
-        assertThat(template.getUamiID(), nullValue());
         assertThat(template.getDoNotUseMachineIfInitFails(), is(true));
+        // the deployment always applied managed identity to built-in images, so it is kept
+        assertThat(template.isEnableMSI(), is(true));
+        assertThat(template.isEnableUAMI(), is(true));
+        assertThat(template.getUamiID(), is("/subscriptions/x/uami"));
+        // the flag moved to the Windows settings, and must not make the launcher look changed
+        assertThat(((AzureSSHLauncher) template.getLauncher()).isPreInstallSsh(), is(false));
         Map<String, Object> properties = AzureVMAgentTemplate.getTemplateProperties(template);
         assertThat(properties.get("osType"), is("Windows"));
         assertThat(properties.get("noOfParallelJobs"), is(1));
@@ -153,6 +160,71 @@ class OperatingSystemMigrationTest {
         assertThat(reloaded.isEnableMSI(), is(true));
         assertThat(reloaded.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
         assertThat(AzureVMAgentTemplate.getTemplateProperties(reloaded).get("noOfParallelJobs"), is(4));
+    }
+
+    @Test
+    void copyingABuiltInTemplateKeepsItsSettings(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "original", null, "windows", null, null, null, "new", null, null, null, null, "4",
+                null, "basic", null, null, null, null, null, null, null, null, null, null, "-Xmx1g",
+                null, false);
+        template.setBuiltInImage("Windows Server 2022");
+        template.setEnableUAMI(true);
+        template.setUamiID("/subscriptions/x/uami");
+        WindowsOSConfiguration windows = new WindowsOSConfiguration();
+        windows.setDisableWindowsUpdates(true);
+        DomainJoin domainJoin = new DomainJoin("example.com", "domain-join");
+        windows.setDomainJoin(domainJoin);
+        template.setOperatingSystem(windows);
+
+        AzureVMAgentTemplate copy = new AzureVMTemplateBuilder(template).withName("copy").build();
+
+        assertThat(copy.getImageTopLevelType(), is("basic"));
+        assertThat(copy.getBuiltInImage(), is("Windows Server 2022"));
+        assertThat(copy.getNoOfParallelJobs(), is(4));
+        assertThat(copy.getJvmOptions(), is("-Xmx1g"));
+        assertThat(copy.isEnableUAMI(), is(true));
+        assertThat(copy.getUamiID(), is("/subscriptions/x/uami"));
+        assertThat(copy.getOperatingSystem(), is(windows));
+        assertThat(copy.getOperatingSystem(), not(sameInstance(windows)));
+    }
+
+    @Test
+    void noLicenseTypeIsTheSameAsNone(JenkinsRule j) {
+        LinuxOSConfiguration unset = new LinuxOSConfiguration();
+        LinuxOSConfiguration none = new LinuxOSConfiguration();
+        none.setLicenseType("None");
+
+        assertThat(none.getLicenseType(), nullValue());
+        assertThat(none, is(unset));
+        assertThat(none.hashCode(), is(unset.hashCode()));
+    }
+
+    @Test
+    void failingComesFromTheProvisioningState(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "status", null, "linux", null, null, null, null, null, null, null, null, "1",
+                null, "basic", null, null, null, null, null, null, null, null, null, null, null,
+                null, false);
+        assertThat(template.isProvisioningFailing(), is(false));
+
+        // cloud verification fails without status details
+        template.retrieveTemplateProvisionStrategy().failure();
+        assertThat(template.isProvisioningFailing(), is(true));
+
+        template.setTemplateStatusDetails("old failure");
+        template.retrieveTemplateProvisionStrategy().success();
+        assertThat(template.isProvisioningFailing(), is(false));
+    }
+
+    @Test
+    void inboundLauncherWarnsWithoutAPersistedJenkinsUrl(JenkinsRule j) {
+        AzureInboundLauncher.DescriptorImpl descriptor =
+                j.jenkins.getDescriptorByType(AzureInboundLauncher.DescriptorImpl.class);
+        JenkinsLocationConfiguration.get().setUrl(null);
+        assertThat(descriptor.isJenkinsUrlMissing(), is(true));
+        JenkinsLocationConfiguration.get().setUrl("https://jenkins.example.com/");
+        assertThat(descriptor.isJenkinsUrlMissing(), is(false));
     }
 
     private static Map<String, AzureVMAgentTemplate> templates(JenkinsRule j) {

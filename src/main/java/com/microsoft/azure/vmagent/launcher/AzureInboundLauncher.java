@@ -3,7 +3,10 @@ package com.microsoft.azure.vmagent.launcher;
 import com.microsoft.azure.vmagent.Messages;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
+import hudson.Util;
 import hudson.model.Descriptor;
+import jenkins.model.Jenkins;
+import jenkins.model.JenkinsLocationConfiguration;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 
@@ -27,6 +30,18 @@ public class AzureInboundLauncher extends AzureComputerLauncher {
         @Override
         public String getDisplayName() {
             return Messages.AzureInboundLauncher_DisplayName();
+        }
+
+        /**
+         * @return whether the Jenkins URL is not configured; {@code Jenkins#getRootUrl()} would fall back to the
+         * URL of the current request, which provisioning in the background does not have
+         */
+        public boolean isJenkinsUrlMissing() {
+            return Util.fixEmptyAndTrim(JenkinsLocationConfiguration.get().getUrl()) == null;
+        }
+
+        public boolean isAgentPortDisabled() {
+            return Jenkins.get().getSlaveAgentPort() == -1;
         }
     }
 }

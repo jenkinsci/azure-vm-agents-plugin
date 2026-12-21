@@ -86,6 +86,10 @@ Behaviour.specify(".azure-vm-init-script__samples", "azure-vm-init-script-sample
     fetch(samples.dataset.url + "?name=" + encodeURIComponent(name))
       .then((response) => (response.ok ? response.text() : Promise.reject(response.status)))
       .then((text) => {
+        // the user may have started typing while the sample loaded
+        if (textarea.value !== "" || textarea.disabled || textarea.readOnly) {
+          return;
+        }
         textarea.value = text;
         textarea.dispatchEvent(new Event("change", { bubbles: true }));
         textarea.dispatchEvent(new Event("input", { bubbles: true }));

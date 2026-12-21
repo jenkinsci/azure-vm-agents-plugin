@@ -1,6 +1,8 @@
 package com.microsoft.azure.vmagent.os;
 
+import com.microsoft.azure.vmagent.util.Constants;
 import hudson.ExtensionPoint;
+import hudson.Util;
 import hudson.model.AbstractDescribableImpl;
 import hudson.model.Descriptor;
 import hudson.util.ListBoxModel;
@@ -28,8 +30,12 @@ public abstract class AzureOSConfiguration extends AbstractDescribableImpl<Azure
      */
     public abstract String getOsType();
 
+    /**
+     * @return the license type, or null when no license applies; "None" from the form is the same as null
+     */
     public String getLicenseType() {
-        return licenseType;
+        return Constants.LICENSE_TYPE_NONE.equals(licenseType) || Util.fixEmpty(licenseType) == null
+                ? null : licenseType;
     }
 
     public void setLicenseType(String licenseType) {

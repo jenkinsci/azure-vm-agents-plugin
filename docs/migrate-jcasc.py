@@ -12,6 +12,7 @@ Needs ruamel.yaml (keeps comments and ordering) or PyYAML: pip install ruamel.ya
 See agent-template-migration.md for what changes.
 """
 import argparse
+import copy
 import io
 import sys
 
@@ -38,9 +39,6 @@ LEGACY_SETTINGS = ["osType"] + WINDOWS_SETTINGS + LINUX_SETTINGS + COMMON_SETTIN
 BUILT_IN_IMAGE_IGNORED = {
     "noOfParallelJobs": 1,
     "jvmOptions": None,
-    "enableMSI": None,
-    "enableUAMI": None,
-    "uamiID": None,
     "doNotUseMachineIfInitFails": True,
 }
 
@@ -96,6 +94,13 @@ def migrate_template(template, new_map, keep_built_in_behaviour, log):
             log(f"{name}: has both operatingSystem and old settings, left unchanged")
         return False
 
+    selectors = [template.get(key) for key in ("imageTopLevelType", "builtInImage", "osType")]
+    if any("${" in str(value) for value in selectors if value is not None):
+        # the operating system depends on a variable that is only known when JCasC loads the file
+        log(f"{name}: imageTopLevelType, builtInImage or osType uses a variable, left unchanged: "
+            f"migrate it by hand, see agent-template-migration.md")
+        return False
+
     built_in = str(template.get("imageTopLevelType", "basic")).lower() != "advanced"
     if built_in:
         windows = is_windows_built_in_image(template.get("builtInImage"))
@@ -123,12 +128,21 @@ def migrate_template(template, new_map, keep_built_in_behaviour, log):
         launcher = template.get("launcher")
         pre_install_ssh = False
         if isinstance(launcher, dict) and isinstance(launcher.get("ssh"), dict):
-            pre_install_ssh = bool(launcher["ssh"].get("preInstallSsh", False))
+            # copied as is, it may be a variable that JCasC resolves
+            pre_install_ssh = launcher["ssh"].get("preInstallSsh", False)
         os_settings["preInstallSsh"] = pre_install_ssh
     else:
-        if "executeInitScriptAsRoot" in template:
+        if built_in and keep_built_in_behaviour:
             # built-in images always ran the initialization script as root
-            os_settings["executeInitScriptAsRoot"] = True if built_in else template["executeInitScriptAsRoot"]
+            if template.get("executeInitScriptAsRoot", True) is not True:
+                log(f"{name}: executeInitScriptAsRoot was ignored for built-in images, set to what was used "
+                    f"(true); use --apply-built-in-image-settings to keep {template['executeInitScriptAsRoot']!r}")
+            os_settings["executeInitScriptAsRoot"] = True
+        elif "executeInitScriptAsRoot" in template:
+            os_settings["executeInitScriptAsRoot"] = template["executeInitScriptAsRoot"]
+        elif not built_in:
+            # it defaulted to false, it now defaults to true
+            os_settings["executeInitScriptAsRoot"] = False
         if "licenseType" in template:
             os_settings["licenseType"] = template["licenseType"]
 
@@ -138,9 +152,15 @@ def migrate_template(template, new_map, keep_built_in_behaviour, log):
             f"{'Windows' if windows else 'Linux'}")
 
     launcher = template.get("launcher")
-    if isinstance(launcher, dict) and isinstance(launcher.get("ssh"), dict):
-        launcher["ssh"].pop("preInstallSsh", None)
-        if not launcher["ssh"]:
+    if isinstance(launcher, dict) and isinstance(launcher.get("ssh"), dict) and "preInstallSsh" in launcher["ssh"]:
+        # copies, as YAML anchors can share the launcher between templates that are not migrated yet
+        ssh = copy.copy(launcher["ssh"])
+        ssh.pop("preInstallSsh")
+        if ssh:
+            launcher = copy.copy(launcher)
+            launcher["ssh"] = ssh
+            template["launcher"] = launcher
+        else:
             template["launcher"] = "ssh"
 
     os_map = new_map()
@@ -158,7 +178,12 @@ def migrate_template(template, new_map, keep_built_in_behaviour, log):
 
     if built_in:
         for key, used_value in BUILT_IN_IMAGE_IGNORED.items():
-            if key not in template or template[key] == used_value or (used_value is None and not template[key]):
+            if key not in template:
+                if keep_built_in_behaviour and used_value is not None:
+                    # the default no longer matches what was used
+                    template[key] = used_value
+                continue
+            if template[key] == used_value or (used_value is None and not template[key]):
                 continue
             if keep_built_in_behaviour:
                 configured = template[key]

@@ -66,12 +66,13 @@ public class AzureSSHLauncher extends AzureComputerLauncher {
             return false;
         }
         AzureSSHLauncher that = (AzureSSHLauncher) o;
-        return preInstallSsh == that.preInstallSsh && Objects.equals(sshConfig, that.sshConfig);
+        // preInstallSsh is only kept to migrate old configuration, the Windows settings hold it now
+        return Objects.equals(sshConfig, that.sshConfig);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sshConfig, preInstallSsh);
+        return Objects.hash(sshConfig);
     }
 
     @Extension

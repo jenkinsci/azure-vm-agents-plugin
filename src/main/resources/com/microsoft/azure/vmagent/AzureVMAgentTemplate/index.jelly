@@ -36,7 +36,9 @@
         <j:if test="${it.provisioningFailing}">
           <div class="jenkins-alert jenkins-alert-warning azure-vm-template-failure">
             <p><strong>${%Provisioning_Failing}</strong></p>
-            <pre class="jenkins-!-margin-bottom-2">${it.templateStatusDetails}</pre>
+            <j:if test="${!empty(it.templateStatusDetails)}">
+              <pre class="jenkins-!-margin-bottom-2">${it.templateStatusDetails}</pre>
+            </j:if>
             <l:isAdmin>
               <!-- submits the retry form below, forms cannot be nested -->
               <button type="submit" form="azure-vm-retry-provisioning" class="jenkins-button">${%Retry_Now}</button>

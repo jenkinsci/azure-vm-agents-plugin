@@ -11,10 +11,16 @@ import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.util.Constants;
 import java.util.Map;
+import jenkins.model.Jenkins;
 
 public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplateBuilder> {
 
     private AzureVMTemplateFluent<?> fluent;
+
+    /**
+     * The operating system settings of the template this one is copied from, if any.
+     */
+    private AzureOSConfiguration operatingSystem;
 
     public AzureVMTemplateBuilder() {
         this.fluent = this;
@@ -44,11 +50,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         fluent.withShutdownOnIdle(template.isShutdownOnIdle());
         fluent.withMaxVirtualMachinesLimit(template.getMaxVirtualMachinesLimit());
 
-        if (template.getImageTopLevelType().equalsIgnoreCase("basic")) {
-            fluent.withBuiltInImage(template.getBuiltInImageInside());
-        } else {
-            fluent.withAdvancedImage(template.getAdvancedImageInside());
-        }
+        copyImageAndOperatingSystem(template);
         fluent.withTags(template.getTags());
     }
 
@@ -79,12 +81,24 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         fluent.withShutdownOnIdle(template.isShutdownOnIdle());
         fluent.withMaxVirtualMachinesLimit(template.getMaxVirtualMachinesLimit());
 
-        if (template.getImageTopLevelType().equalsIgnoreCase("basic")) {
-            fluent.withBuiltInImage(template.getBuiltInImageInside());
-        } else {
-            fluent.withAdvancedImage(template.getAdvancedImageInside());
-        }
+        copyImageAndOperatingSystem(template);
         fluent.withTags(template.getTags());
+    }
+
+    /**
+     * The settings shared by both image types, such as executors, JVM options and managed identity, are kept in the
+     * advanced image, so they are copied for built-in images too.
+     */
+    private void copyImageAndOperatingSystem(AzureVMAgentTemplate template) {
+        fluent.withAdvancedImage(template.getAdvancedImageInside());
+        if (template.getImageTopLevelType().equalsIgnoreCase(Constants.IMAGE_TOP_LEVEL_BASIC)) {
+            fluent.withBuiltInImage(template.getBuiltInImageInside());
+        }
+        if (template.getOperatingSystem() != null) {
+            // a copy, so that the templates do not share it
+            operatingSystem = (AzureOSConfiguration) Jenkins.XSTREAM2.fromXML(
+                    Jenkins.XSTREAM2.toXML(template.getOperatingSystem()));
+        }
     }
 
     public AzureVMAgentTemplate build() {
@@ -138,7 +152,10 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
                 fluent.getRetentionStrategy(),
                 fluent.getAdvancedImage().isDoNotUseMachineIfInitFails()
                 );
-        azureVMAgentTemplate.setOperatingSystem(buildOperatingSystem());
+        AzureOSConfiguration builtOperatingSystem = buildOperatingSystem();
+        azureVMAgentTemplate.setOperatingSystem(operatingSystem != null
+                && operatingSystem.getOsType().equals(builtOperatingSystem.getOsType())
+                ? operatingSystem : builtOperatingSystem);
         azureVMAgentTemplate.setShutdownOnIdle(fluent.isShutdownOnIdle());
         azureVMAgentTemplate.setEphemeralOSDisk(fluent.isEphemeralOSDisk());
         azureVMAgentTemplate.setOsDiskSize(fluent.getOsDiskSize());
