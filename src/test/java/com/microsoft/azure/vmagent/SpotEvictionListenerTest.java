@@ -15,7 +15,6 @@ import hudson.model.FreeStyleProject;
 import hudson.model.ParameterValue;
 import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
-import hudson.model.Queue;
 import hudson.model.StringParameterDefinition;
 import hudson.model.StringParameterValue;
 import java.util.List;
@@ -42,9 +41,11 @@ class SpotEvictionListenerTest {
         listener.handleOffline(mock(AzureVMComputer.class), agent, List.of(build));
 
         verify(agent).deprovision(any());
-        Queue.Item item = j.jenkins.getQueue().getItem(project);
-        assertThat(item.getCauses().get(0).getShortDescription(), containsString("evicted"));
-        assertThat(item.getAction(ParametersAction.class).getParameter("BRANCH").getValue(), is("fix"));
+        j.waitUntilNoActivity();
+        FreeStyleBuild again = project.getLastBuild();
+        assertThat(again.getNumber(), is(2));
+        assertThat(again.getCauses().get(0).getShortDescription(), containsString("evicted"));
+        assertThat(again.getAction(ParametersAction.class).getParameter("BRANCH").getValue(), is("fix"));
     }
 
     @Test
