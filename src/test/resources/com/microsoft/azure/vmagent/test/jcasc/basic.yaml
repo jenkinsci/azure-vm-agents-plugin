@@ -5,27 +5,29 @@ jenkins:
         name: "azure"
         deploymentTimeout: 1200
         maxVirtualMachinesLimit: 10
-        newResourceGroupName: "vm-agent"
-        resourceGroupReferenceType: "new"
+        resourceGroup:
+          new:
+            name: "vm-agent"
         vmTemplates:
           - launcher: "ssh"
-            builtInImage: "Ubuntu 16.14 LTS"
+            image:
+              builtIn:
+                name: "Ubuntu 16.14 LTS"
+                installGit: true
+                installMaven: true
+                installDocker: true
+                installQemu: true
             credentialsId: "admin-cred"
             diskType: "managed"
             doNotUseMachineIfInitFails: true
             enableMSI: false
             enableUAMI: false
             ephemeralOSDisk: false
-            imageReference:
-              version: "latest"
-            imageTopLevelType: "basic"
-            installDocker: true
-            installGit: true
-            installMaven: true
-            installQemu: true
             labels: "ubuntu"
             location: "East US"
-            newStorageAccountName: "agent-storage"
+            storageAccount:
+              new:
+                name: "agent-storage"
             noOfParallelJobs: 1
             osDiskSize: 0
             operatingSystem:
@@ -33,14 +35,13 @@ jenkins:
                 executeInitScriptAsRoot: true
                 licenseType: "RHEL_BYOS"
             retentionStrategy:
-              azureVMCloudRetentionStrategy:
+              idle:
                 idleTerminationMinutes: 60
             shutdownOnIdle: false
-            storageAccountNameReferenceType: "new"
             storageAccountType: "Standard_LRS"
             tags:
-            - name: "env"
-              value: "test"
+              - name: "env"
+                value: "test"
             templateDisabled: false
             templateName: "ubuntu"
             usageMode: "NORMAL"
@@ -51,3 +52,4 @@ jenkins:
                   env:
                     - key: "FOO"
                       value: "BAR"
+            maximumDeploymentSize: 0

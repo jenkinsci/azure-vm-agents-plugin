@@ -17,6 +17,10 @@
   display: none;
 }
 
+.azure-vm-launcher[hidden] {
+  display: none;
+}
+
 .azure-vm-operating-system:not(.azure-vm-operating-system--inbound) .azure-vm-agent-service {
   display: none;
 }

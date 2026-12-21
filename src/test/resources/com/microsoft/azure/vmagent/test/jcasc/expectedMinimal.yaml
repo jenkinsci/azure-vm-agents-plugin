@@ -1,0 +1,20 @@
+- azureVM:
+    azureCredentialsId: "azure-cred"
+    name: "azure"
+    vmTemplates:
+    - credentialsId: "admin-cred"
+      image:
+        builtIn:
+          name: "Ubuntu 24.04 LTS"
+      location: "East US"
+      templateName: "linux"
+      virtualMachineSize: "Standard_D2s_v5"
+    - credentialsId: "admin-cred"
+      image:
+        marketplace:
+          offer: "ubuntu-24_04-lts"
+          publisher: "canonical"
+          sku: "server"
+      location: "East US"
+      templateName: "marketplace"
+      virtualMachineSize: "Standard_D2s_v5"

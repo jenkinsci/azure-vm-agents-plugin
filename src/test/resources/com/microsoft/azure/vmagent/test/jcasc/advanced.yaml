@@ -7,16 +7,23 @@ jenkins:
           - name: "author"
             value: "gavin"
         deploymentTimeout: 1200
-        existingResourceGroupName: "vm-agents"
+        resourceGroup:
+          existing:
+            name: "vm-agents"
         maxVirtualMachinesLimit: 10
-        resourceGroupReferenceType: "existing"
         vmTemplates:
           - launcher: "ssh"
             agentWorkspace: "/opt/jenkins"
             availabilityType:
               availabilitySet:
                 name: "vm-agents"
-            builtInImage: "Windows Server 2016"
+            image:
+              gallery:
+                resourceGroup: "gallery"
+                galleryName: "gallery"
+                definition: "Windows"
+                version: "latest"
+                subscriptionId: "e5587777-5750-4d2e-9e45-d6fbae67b8ea"
             credentialsId: "admin-cred"
             dataDisks:
               - diskSize: 10
@@ -27,23 +34,14 @@ jenkins:
             enableMSI: false
             enableUAMI: false
             ephemeralOSDisk: false
-            imageReference:
-              galleryImageDefinition: "Windows"
-              galleryImageVersion: "latest"
-              galleryName: "gallery"
-              galleryResourceGroup: "gallery"
-              gallerySubscriptionId: "e5587777-5750-4d2e-9e45-d6fbae67b8ea"
-            imageTopLevelType: "advanced"
             initScript: "yum install -y java\nyum install -y nodejs\ncat /etc/hosts"
             terminateScript: ""
-            installDocker: false
-            installGit: false
-            installMaven: false
-            installQemu: false
             jvmOptions: "-xmx"
             labels: "linux"
             location: "UK South"
-            newStorageAccountName: "agent-storage"
+            storageAccount:
+              new:
+                name: "agent-storage"
             noOfParallelJobs: 1
             nsgName: "an-nsg"
             osDiskSize: 40
@@ -57,10 +55,9 @@ jenkins:
                   credentialsId: "domain-cred"
                 preInstallSsh: false
             retentionStrategy:
-              azureVMCloudRetentionStrategy:
+              idle:
                 idleTerminationMinutes: 40
             shutdownOnIdle: false
-            storageAccountNameReferenceType: "new"
             storageAccountType: "Standard_LRS"
             subnetName: "jenkins"
             templateDesc: "desc"
@@ -71,3 +68,4 @@ jenkins:
             virtualMachineSize: "Standard_A2"
             virtualNetworkName: "vm-agent"
             virtualNetworkResourceGroupName: "vm-agent"
+            maximumDeploymentSize: 0

@@ -150,30 +150,51 @@ Note:
 
 This plugin can be fully configured by the [Jenkins Configuration as Code plugin](https://github.com/jenkinsci/configuration-as-code-plugin).
 
-Operating system specific settings are nested under `operatingSystem`, for example:
+Only the settings that differ from the defaults need to be written. For example:
 
 ```yaml
-vmTemplates:
-  - templateName: "windows"
-    imageTopLevelType: "basic"
-    builtInImage: "Windows Server 2022"
-    operatingSystem:
-      windows:
-        disableWindowsUpdates: true
-        domainJoin:
-          domainName: "example.com"
-          credentialsId: "domain-join"
-  - templateName: "linux"
-    imageTopLevelType: "advanced"
-    imageReference:
-      publisher: "Canonical"
-      offer: "ubuntu-24_04-lts"
-      sku: "server"
-      version: "latest"
-    operatingSystem:
-      linux:
-        executeInitScriptAsRoot: true
+jenkins:
+  clouds:
+    - azureVM:
+        name: "azure"
+        azureCredentialsId: "azure-credentials"
+        resourceGroup:
+          existing:
+            name: "jenkins-agents"
+        vmTemplates:
+          - templateName: "linux"
+            labels: "linux docker"
+            location: "East US"
+            virtualMachineSize: "Standard_D2s_v5"
+            credentialsId: "agent-admin"
+            image:
+              builtIn:
+                name: "Ubuntu 26.04 LTS"
+                installDocker: true
+          - templateName: "windows"
+            labels: "windows"
+            location: "East US"
+            virtualMachineSize: "Standard_D4s_v5"
+            credentialsId: "agent-admin"
+            image:
+              gallery:
+                resourceGroup: "images"
+                galleryName: "agents"
+                definition: "windows-agent"
+            operatingSystem:
+              windows:
+                disableWindowsUpdates: true
+                domainJoin:
+                  domainName: "example.com"
+                  credentialsId: "domain-join"
+            retentionStrategy:
+              pool:
+                poolSize: 2
+                retentionInHours: 0
 ```
+
+The agents are launched over SSH unless `launcher: inbound` is set. Operating system specific settings are nested
+under `operatingSystem`; for a built-in image the operating system comes from the image.
 
 Configuration written for versions before the agent template redesign needs updating, see the
 [migration guide](docs/agent-template-migration.md).

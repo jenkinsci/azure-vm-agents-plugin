@@ -16,12 +16,13 @@ class AzureVMMaintainPoolTaskTest {
 
     @Test
     void disabledTemplatesAreNotMaintained(JenkinsRule j) {
-        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
-                "pool", null, "linux", null, null, null, null, null, null, null, null, "1",
-                null, "basic", null, null, null, null, null, null, null, null, null, null, null,
-                new AzureVMCloudPoolRetentionStrategy(1, 2), false);
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("pool", null, null, null, null);
+        template.setLabels("linux");
+        template.setRetentionStrategy(new AzureVMCloudPoolRetentionStrategy(1, 2));
         template.setTemplateDisabled(true);
-        j.jenkins.clouds.add(new AzureVMCloud("azure", null, "10", null, null, null, null, List.of(template)));
+        AzureVMCloud cloud = new AzureVMCloud("azure", null, null);
+        cloud.setVmTemplates(List.of(template));
+        j.jenkins.clouds.add(cloud);
         AzureVMMaintainPoolTask task = spy(new AzureVMMaintainPoolTask());
         doNothing().when(task).maintain(any(), any());
 
