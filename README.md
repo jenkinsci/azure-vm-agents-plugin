@@ -51,6 +51,8 @@ The template page is split into sections, which are also linked from the side pa
 * **Operating system**: Linux or Windows. Only the settings for the selected operating system are shown.
   For a built-in image it is selected for you.
 * **Virtual machine**: region, size, availability options, spot instances, trusted launch, encryption at host and tags.
+  A spot agent that Azure evicts is removed as soon as it goes offline. Freestyle builds that were running on it are
+  scheduled again, and Pipeline builds can retry on another agent with `retry(count: 2, conditions: [agent()])`.
 * **Storage**: the storage account, disk type, OS disk and data disks.
   If you choose to create a new storage account but leave the name blank the plugin will generate a name for you.
   Managed disks are recommended.
