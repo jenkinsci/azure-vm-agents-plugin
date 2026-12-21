@@ -668,26 +668,6 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
     }
 
     @Test
-    void getVirtualMachineCountTest() throws Exception {
-        // Given
-        Random rand = new Random();
-        final int numberOfAgents = rand.nextInt(4) + 1;
-        final String vmName = "vmnotcounted";
-        createDefaultDeployment(numberOfAgents, null);
-        createAzureVM(vmName);
-        final int expectedVMCountForRG = numberOfAgents;
-        final int expectedVMCountForMissingRG = 0;
-
-        // When
-        final int actualVMCountForRG = delegate.getVirtualMachineCount("testCloud", testEnv.azureResourceGroup);
-        final int actualVMCountForMissingRG = delegate.getVirtualMachineCount("testCloud", testEnv.azureResourceGroup + "-missing");
-
-        // Then
-        assertEquals(expectedVMCountForRG, actualVMCountForRG);
-        assertEquals(expectedVMCountForMissingRG, actualVMCountForMissingRG);
-    }
-
-    @Test
     void getVirtualMachineCountsByTemplateTest() throws Exception {
         // Given
         Random rand = new Random();
@@ -740,32 +720,6 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
             fail(e.getMessage());
-        }
-    }
-
-    @Test
-    void restartVMTest() throws AzureCloudException {
-        final String vmName = "vmrestart";
-        VirtualMachine vm = createAzureVM(vmName);
-        assertEquals(PowerState.RUNNING, vm.powerState());
-
-        AzureVMAgent agentMock = mock(AzureVMAgent.class);
-        when(agentMock.getNodeName()).thenReturn(vmName);
-        when(agentMock.getResourceGroupName()).thenReturn(testEnv.azureResourceGroup);
-
-        delegate.restartVirtualMachine(agentMock);
-        PowerState state = azureClient.virtualMachines().getByResourceGroup(testEnv.azureResourceGroup, vmName).powerState();
-        assertTrue(state.equals(PowerState.RUNNING) || state.equals(PowerState.STARTING));
-
-        azureClient.virtualMachines().getByResourceGroup(testEnv.azureResourceGroup, vmName).powerOff();
-        PowerState state2 = azureClient.virtualMachines().getByResourceGroup(testEnv.azureResourceGroup, vmName).powerState();
-        assertTrue(state2.equals(PowerState.STOPPED) || state2.toString().equalsIgnoreCase("powerstate/stopping"), state2.toString());
-
-        try {
-            delegate.restartVirtualMachine(agentMock); // restart throws exception when the VM is already stopped
-            fail("Expect throwing AzureCloudException but not");
-        } catch (AzureCloudException ex) {
-            // Expect exception
         }
     }
 
@@ -1159,23 +1113,6 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
     }
 
     //Add Test for global first, will add test for mooncake later
-    @Test
-    void getBlobEndpointSuffixForCloudStorageAccountForGlobal() {
-        try {
-            azureClient.storageAccounts()
-                    .define(testEnv.azureStorageAccountName)
-                    .withRegion(testEnv.azureLocation)
-                    .withNewResourceGroup(testEnv.azureResourceGroup)
-                    .create();
-            StorageAccount storageAccount = azureClient.storageAccounts().getByResourceGroup(testEnv.azureResourceGroup, testEnv.azureStorageAccountName);
-            String endSuffix = AzureVMManagementServiceDelegate.getBlobEndpointSuffixForCloudStorageAccount(storageAccount);
-            assertEquals(endSuffix, testEnv.blobEndpointSuffixForCloudStorageAccount.get(TestEnvironment.AZUREPUBLIC));
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, null, e);
-            fail(e.getMessage());
-        }
-    }
-
     @Test
     void createDeploymentWithExistingNSG() {
         try {

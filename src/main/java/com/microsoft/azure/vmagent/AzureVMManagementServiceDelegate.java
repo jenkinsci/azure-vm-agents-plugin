@@ -1042,21 +1042,6 @@ public final class AzureVMManagementServiceDelegate {
     }
 
     /**
-     * Retrieves count of virtual machine in a azure subscription. This count is
-     * based off of the VMs that the current credential set has access to.
-     *
-     * @return Total VM count
-     */
-    public int getVirtualMachineCount(String cloudName, String resourceGroupName) {
-        final Map<String, Integer> countsByTemplate = getVirtualMachineCountsByTemplate(cloudName, resourceGroupName);
-        int count = 0;
-        for (Integer countForTemplate : countsByTemplate.values() ) {
-            count += countForTemplate;
-        }
-        return count;
-    }
-
-    /**
      * Retrieves count of virtual machine in a azure subscription indexed by template name.
      *
      * @return {@link Map} of {@link String} template name to {@link Integer} count of VMs from that template.
@@ -1230,19 +1215,6 @@ public final class AzureVMManagementServiceDelegate {
             container.deleteIfExists();
         } catch (BlobStorageException e) {
             LOGGER.log(Level.FINE, "The container " + container.getBlobContainerName() + " is already being removed", e);
-        }
-    }
-
-    /**
-     * Restarts Azure virtual machine.
-     *
-     */
-    public void restartVirtualMachine(AzureVMAgent agent) throws AzureCloudException {
-        try {
-            azureClient.virtualMachines()
-                    .getByResourceGroup(agent.getResourceGroupName(), agent.getNodeName()).restart();
-        } catch (Exception e) {
-            throw AzureCloudException.create(e);
         }
     }
 
@@ -1956,15 +1928,6 @@ public final class AzureVMManagementServiceDelegate {
     public static String getBlobEndpointSuffixForTemplate(StorageAccount storageAccount) {
         return getBlobEndPointSuffix(
                 storageAccount, Constants.BLOB, Constants.BLOB_ENDPOINT_PREFIX, Constants.FWD_SLASH);
-    }
-
-    /**
-     * Get the blob endpoint suffix for constructing CloudStorageAccount  , it's like "core.windows.net"
-     * or "core.chinacloudapi.cn" for AzureChina.
-     *
-     */
-    public static String getBlobEndpointSuffixForCloudStorageAccount(StorageAccount storageAccount) {
-        return getBlobEndPointSuffix(storageAccount, Constants.BLOB_ENDPOINT_SUFFIX_STARTKEY, "", "");
     }
 
     /**
