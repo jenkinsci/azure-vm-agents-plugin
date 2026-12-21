@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent.test.datamigration;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
+import com.microsoft.azure.vmagent.AzureVMManagementServiceDelegate;
 import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
@@ -11,6 +12,7 @@ import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import hudson.model.Items;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
 import jenkins.model.JenkinsLocationConfiguration;
 import java.util.function.Function;
@@ -22,6 +24,7 @@ import org.jvnet.hudson.test.recipes.LocalData;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
@@ -254,6 +257,30 @@ class OperatingSystemMigrationTest {
         assertThat(descriptor.isJenkinsUrlMissing(), is(true));
         JenkinsLocationConfiguration.get().setUrl("https://jenkins.example.com/");
         assertThat(descriptor.isJenkinsUrlMissing(), is(false));
+    }
+
+    @Test
+    void ubuntu2004IsReplacedWith2204(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "old-ubuntu", null, "linux", null, null, null, null, null, null, null, null, "1",
+                null, "basic", null, null, null, null, null, null, null, null, null, null, null,
+                null, false);
+        template.setBuiltInImage("Ubuntu 24.04 LTS");
+        String xml = Items.XSTREAM2.toXML(template).replace("Ubuntu 24.04 LTS", "Ubuntu 20.04 LTS");
+
+        // saved configuration
+        AzureVMAgentTemplate reloaded = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(xml);
+        assertThat(reloaded.getBuiltInImage(), is("Ubuntu 22.04 LTS"));
+
+        // Configuration as Code and the form
+        template.setBuiltInImage("Ubuntu 20.04 LTS");
+        assertThat(template.getBuiltInImage(), is("Ubuntu 22.04 LTS"));
+
+        List<String> offered = j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class)
+                .doFillBuiltInImageItems().stream().map(option -> option.value).toList();
+        assertThat(offered, hasItem("Ubuntu 26.04 LTS"));
+        assertThat(offered, not(hasItem("Ubuntu 20.04 LTS")));
+        assertThat(AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.keySet(), hasItem("Ubuntu 26.04 LTS"));
     }
 
     private static Map<String, AzureVMAgentTemplate> templates(JenkinsRule j) {

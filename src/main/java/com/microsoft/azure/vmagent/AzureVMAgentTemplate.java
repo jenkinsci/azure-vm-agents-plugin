@@ -498,7 +498,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     @DataBoundSetter
     public void setBuiltInImage(String builtInImage) {
-        this.builtInImage = builtInImage;
+        // Ubuntu 20.04 is no longer offered
+        this.builtInImage = Constants.UBUNTU_2004_LTS.equals(builtInImage) ? Constants.UBUNTU_2204_LTS : builtInImage;
     }
 
     /** Used by jelly for loading the data, not written to. */
@@ -821,9 +822,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                         AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
                                 .get(builtInImage).get(Constants.INSTALL_GIT));
             }
-            if ((builtInImage.equals(Constants.UBUNTU_2004_LTS)
-                   || builtInImage.equals(Constants.UBUNTU_2204_LTS) || builtInImage.equals(Constants.UBUNTU_2404_LTS))
-                    && template.isInstallDocker()) {
+            if (builtInImage.startsWith("Ubuntu") && template.isInstallDocker()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
                         AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
@@ -944,6 +943,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             }
             builtInImage = Constants.WINDOWS_SERVER_2016;
         }
+        setBuiltInImage(builtInImage);
 
         if (configVersion < 1) {
             migrateToOperatingSystemConfiguration();
@@ -1910,9 +1910,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         @POST
         public ListBoxModel doFillBuiltInImageItems() {
             ListBoxModel model = new ListBoxModel();
+            model.add(Constants.UBUNTU_2604_LTS);
             model.add(Constants.UBUNTU_2404_LTS);
             model.add(Constants.UBUNTU_2204_LTS);
-            model.add(Constants.UBUNTU_2004_LTS);
             model.add(Constants.WINDOWS_SERVER_2025);
             model.add(Constants.WINDOWS_SERVER_2022);
             model.add(Constants.WINDOWS_SERVER_2019);

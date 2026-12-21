@@ -61,6 +61,12 @@ These settings now apply to built-in images too.
 
 "Disable template" already applied to built-in images, and they are still always launched over SSH.
 
+### Ubuntu 20.04 removed, Ubuntu 26.04 added
+
+Ubuntu 20.04 is out of standard support, and the built-in image could no longer install Java 25 on it. It is no
+longer offered: templates using it, in `config.xml` or in Configuration as Code, now use Ubuntu 22.04. Ubuntu 26.04 LTS
+is offered as a built-in image.
+
 ### Configuration as Code: breaking change
 
 Operating system specific settings moved from the template into `operatingSystem`, with either a `linux` or a

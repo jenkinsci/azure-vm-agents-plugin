@@ -132,9 +132,11 @@ public final class Constants {
     public static final String WINDOWS_SERVER_2022 = "Windows Server 2022";
     public static final String WINDOWS_SERVER_2019 = "Windows Server 2019";
     public static final String WINDOWS_SERVER_2016 = "Windows Server 2016";
+    /** No longer offered: out of support, and has no Java 25 package. Templates using it move to 22.04. */
     public static final String UBUNTU_2004_LTS = "Ubuntu 20.04 LTS";
     public static final String UBUNTU_2204_LTS = "Ubuntu 22.04 LTS";
     public static final String UBUNTU_2404_LTS = "Ubuntu 24.04 LTS";
+    public static final String UBUNTU_2604_LTS = "Ubuntu 26.04 LTS";
 
     /**
      * ResourceGroup reference type.
