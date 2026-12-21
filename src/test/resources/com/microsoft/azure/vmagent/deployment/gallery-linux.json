@@ -1,26 +1,14 @@
 {
   "parameters" : {
-    "adminPasswordOrKey" : {
-      "value" : "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCeFJ0uDHabut+BFDhEqbSrK1U2nysJzfze3pLgDfnegmETJi6+Ia0Q45CansHaAkMQgVvLpSwBakNLpQxULZVJijYluATqLON9n0OBQ13zzcEPRTAcNeT+zaiXfbPwwgtPiF2PjskYfjHek3/TrL6csz/HjLAJOjLO2BoX00KuY5bipa5AReqW2nmWAHD+FyuA2mQPLE1xkh5RCiLxUwPFfkZQg6TQ39kWHhM7BRmj+uAosbeXSjt/bBFaLnECVDP8tAJPs1pU+NMRo0tfmFvBLHBPTQrhnJhkZjoGemHLCgXJxMsO9JRw3t+Ol67ttvHsGFzVzwjlF3/bJsycBM6b"
-    },
     "adminUsername" : {
       "value" : "azureuser"
-    },
-    "authenticationType" : {
-      "value" : "key"
     }
   },
   "template" : {
     "$schema" : "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json",
     "contentVersion" : "2.0.0.0",
     "parameters" : {
-      "adminPasswordOrKey" : {
-        "type" : "secureString"
-      },
       "adminUsername" : {
-        "type" : "string"
-      },
-      "authenticationType" : {
         "type" : "string"
       },
       "count" : {
@@ -34,7 +22,7 @@
         "count" : "[parameters('count')]",
         "name" : "vmcopy"
       },
-      "dependsOn" : [ "[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]", "[concat('Microsoft.Network/publicIPAddresses/',variables('vmName'), copyIndex(), 'IPName')]" ],
+      "dependsOn" : [ "[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]", "[concat('Microsoft.Network/publicIPAddresses/', variables('vmName'), copyIndex(), 'IPName')]" ],
       "location" : "[variables('location')]",
       "name" : "[concat(variables('vmName'), copyIndex(), 'NIC')]",
       "properties" : {
@@ -82,13 +70,17 @@
           } ]
         },
         "osProfile" : {
-          "adminPassword" : "[if(equals(parameters('authenticationType'), 'password'), parameters('adminPasswordOrKey'), null())]",
           "adminUsername" : "[parameters('adminUsername')]",
           "computerName" : "[concat(variables('vmName'), copyIndex())]",
-          "linuxConfiguration" : "[if(equals(parameters('authenticationType'), 'password'), null(), variables('linuxConfiguration'))]"
-        },
-        "securityProfile" : {
-          "encryptionAtHost" : "[if(bool(variables('encryptionAtHost')), json('true'), json('null'))]"
+          "linuxConfiguration" : {
+            "disablePasswordAuthentication" : true,
+            "ssh" : {
+              "publicKeys" : [ {
+                "keyData" : "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCeFJ0uDHabut+BFDhEqbSrK1U2nysJzfze3pLgDfnegmETJi6+Ia0Q45CansHaAkMQgVvLpSwBakNLpQxULZVJijYluATqLON9n0OBQ13zzcEPRTAcNeT+zaiXfbPwwgtPiF2PjskYfjHek3/TrL6csz/HjLAJOjLO2BoX00KuY5bipa5AReqW2nmWAHD+FyuA2mQPLE1xkh5RCiLxUwPFfkZQg6TQ39kWHhM7BRmj+uAosbeXSjt/bBFaLnECVDP8tAJPs1pU+NMRo0tfmFvBLHBPTQrhnJhkZjoGemHLCgXJxMsO9JRw3t+Ol67ttvHsGFzVzwjlF3/bJsycBM6b",
+                "path" : "/home/azureuser/.ssh/authorized_keys"
+              } ]
+            }
+          }
         },
         "storageProfile" : {
           "dataDisks" : [ {
@@ -100,9 +92,7 @@
             "id" : "[variables('imageId')]"
           },
           "osDisk" : {
-            "caching" : "[if(bool(variables('ephemeralOSDisk')), 'ReadOnly', json('null'))]",
             "createOption" : "FromImage",
-            "diffDiskSettings" : "[if(bool(variables('ephemeralOSDisk')), json('{\"option\": \"Local\"}'), json('null'))]",
             "managedDisk" : {
               "storageAccountType" : "[variables('osDiskStorageAccountType')]"
             }
@@ -165,29 +155,12 @@
       "type" : "Microsoft.Network/publicIPAddresses"
     } ],
     "variables" : {
-      "blobEndpointSuffix" : ".blob.core.windows.net/",
       "cloudTag" : "azure",
-      "encryptionAtHost" : "false",
-      "ephemeralOSDisk" : "false",
       "imageId" : "/subscriptions/gallery-sub/resourceGroups/gallery-rg/providers/Microsoft.Compute/galleries/gallery/images/agent/versions/1.0.0",
       "jenkinsTag" : "ManagedByAzureVMAgents",
-      "linuxConfiguration" : {
-        "disablePasswordAuthentication" : true,
-        "ssh" : {
-          "publicKeys" : [ {
-            "keyData" : "[parameters('adminPasswordOrKey')]",
-            "path" : "[format('/home/{0}/.ssh/authorized_keys', parameters('adminUsername'))]"
-          } ]
-        }
-      },
       "location" : "uksouth",
-      "nsgName" : "",
       "osDiskStorageAccountType" : "Standard_LRS",
-      "osType" : "Linux",
       "resourceTag" : "<deployment tag>",
-      "storageAccountContainerName" : "vhds",
-      "storageAccountName" : "agentstore",
-      "storageAccountType" : "Standard_LRS",
       "subnetName" : "jenkinsarm-snet",
       "subnetRef" : "[concat(variables('vnetID'),'/subnets/',variables('subnetName'))]",
       "templateTag" : "agent",

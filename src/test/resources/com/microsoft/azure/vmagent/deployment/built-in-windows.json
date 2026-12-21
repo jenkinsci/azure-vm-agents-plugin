@@ -1,34 +1,38 @@
 {
   "parameters" : {
-    "adminPasswordOrKey" : {
+    "adminPassword" : {
       "value" : "Adm1n-Passw0rd!"
     },
     "adminUsername" : {
       "value" : "azureuser"
     },
-    "authenticationType" : {
-      "value" : "password"
+    "agentSecrets" : {
+      "value" : {
+        "secrets" : [ "<secret 0>", "<secret 1>" ]
+      }
+    },
+    "storageAccountKey" : {
+      "value" : "storage-key"
     }
   },
   "template" : {
     "$schema" : "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json",
     "contentVersion" : "2.0.0.0",
     "parameters" : {
-      "adminPasswordOrKey" : {
+      "adminPassword" : {
         "type" : "secureString"
       },
       "adminUsername" : {
         "type" : "string"
       },
-      "authenticationType" : {
-        "type" : "string"
+      "agentSecrets" : {
+        "type" : "secureObject"
       },
       "count" : {
         "defaultValue" : 2,
         "type" : "int"
       },
       "storageAccountKey" : {
-        "defaultValue" : "storage-key",
         "type" : "secureString"
       }
     },
@@ -38,7 +42,7 @@
         "count" : "[parameters('count')]",
         "name" : "vmcopy"
       },
-      "dependsOn" : [ "[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]", "[concat('Microsoft.Network/publicIPAddresses/',variables('vmName'), copyIndex(), 'IPName')]" ],
+      "dependsOn" : [ "[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]", "[concat('Microsoft.Network/publicIPAddresses/', variables('vmName'), copyIndex(), 'IPName')]" ],
       "location" : "[variables('location')]",
       "name" : "[concat(variables('vmName'), copyIndex(), 'NIC')]",
       "properties" : {
@@ -86,13 +90,9 @@
           } ]
         },
         "osProfile" : {
-          "adminPassword" : "[if(equals(parameters('authenticationType'), 'password'), parameters('adminPasswordOrKey'), null())]",
+          "adminPassword" : "[parameters('adminPassword')]",
           "adminUsername" : "[parameters('adminUsername')]",
-          "computerName" : "[concat(variables('vmName'), copyIndex())]",
-          "linuxConfiguration" : "[if(equals(parameters('authenticationType'), 'password'), null(), variables('linuxConfiguration'))]"
-        },
-        "securityProfile" : {
-          "encryptionAtHost" : "[if(bool(variables('encryptionAtHost')), json('true'), json('null'))]"
+          "computerName" : "[concat(variables('vmName'), copyIndex())]"
         },
         "storageProfile" : {
           "imageReference" : {
@@ -102,9 +102,7 @@
             "version" : "[variables('imageVersion')]"
           },
           "osDisk" : {
-            "caching" : "[if(bool(variables('ephemeralOSDisk')), 'ReadOnly', json('null'))]",
             "createOption" : "FromImage",
-            "diffDiskSettings" : "[if(bool(variables('ephemeralOSDisk')), json('{\"option\": \"Local\"}'), json('null'))]",
             "managedDisk" : {
               "storageAccountType" : "[variables('osDiskStorageAccountType')]"
             }
@@ -119,12 +117,12 @@
         "properties" : {
           "autoUpgradeMinorVersion" : true,
           "protectedSettings" : {
+            "commandToExecute" : "[concat('powershell.exe -ExecutionPolicy Unrestricted -File ', variables('startupScriptName'), ' ', variables('jenkinsServerURL'), ' ', variables('vmName'), copyIndex(), ' ', parameters('agentSecrets').secrets[copyIndex()])]",
             "storageAccountKey" : "[parameters('storageAccountKey')]",
             "storageAccountName" : "[variables('storageAccountName')]"
           },
           "publisher" : "Microsoft.Compute",
           "settings" : {
-            "commandToExecute" : "[concat('powershell.exe -ExecutionPolicy Unrestricted -File ', variables('startupScriptName'),' ', variables('jenkinsServerURL'),' ', variables('vmName'),copyIndex(),' ', variables('clientSecrets')[copyIndex()])]",
             "fileUris" : [ "[variables('startupScriptURI')]" ]
           },
           "type" : "CustomScriptExtension",
@@ -188,36 +186,19 @@
       "type" : "Microsoft.Network/publicIPAddresses"
     } ],
     "variables" : {
-      "blobEndpointSuffix" : ".blob.core.windows.net/",
-      "clientSecrets" : [ "<secret 0>", "<secret 1>" ],
       "cloudTag" : "azure",
-      "encryptionAtHost" : "false",
-      "ephemeralOSDisk" : "false",
       "imageOffer" : "WindowsServer",
       "imagePublisher" : "MicrosoftWindowsServer",
       "imageSku" : "2022-datacenter-azure-edition-core",
       "imageVersion" : "latest",
       "jenkinsServerURL" : "<jenkins url>/",
       "jenkinsTag" : "ManagedByAzureVMAgents",
-      "linuxConfiguration" : {
-        "disablePasswordAuthentication" : true,
-        "ssh" : {
-          "publicKeys" : [ {
-            "keyData" : "[parameters('adminPasswordOrKey')]",
-            "path" : "[format('/home/{0}/.ssh/authorized_keys', parameters('adminUsername'))]"
-          } ]
-        }
-      },
       "location" : "uksouth",
-      "nsgName" : "",
       "osDiskStorageAccountType" : "Standard_LRS",
-      "osType" : "Windows",
       "resourceTag" : "<deployment tag>",
       "startupScriptName" : "<deployment>init.ps1",
       "startupScriptURI" : "https://agentstore.blob.core.windows.net/jenkinsarm/init-script",
-      "storageAccountContainerName" : "vhds",
       "storageAccountName" : "agentstore",
-      "storageAccountType" : "Standard_LRS",
       "subnetName" : "jenkinsarm-snet",
       "subnetRef" : "[concat(variables('vnetID'),'/subnets/',variables('subnetName'))]",
       "templateTag" : "agent",

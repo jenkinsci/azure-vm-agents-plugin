@@ -1,10 +1,15 @@
 {
   "parameters" : {
-    "adminPasswordOrKey" : {
+    "adminPassword" : {
       "value" : "Adm1n-Passw0rd!"
     },
     "adminUsername" : {
       "value" : "azureuser"
+    },
+    "agentSecrets" : {
+      "value" : {
+        "secrets" : [ "<secret 0>", "<secret 1>" ]
+      }
     },
     "agentServicePassword" : {
       "value" : "U2VydjFjZS1QYXNzdzByZCE="
@@ -12,16 +17,11 @@
     "agentServiceUser" : {
       "value" : "c3ZjLWFnZW50"
     },
-    "authenticationType" : {
-      "value" : "password"
-    },
-    "autoLogonAgentSecrets" : {
-      "value" : {
-        "secrets" : [ "<secret 0>", "<secret 1>" ]
-      }
-    },
     "domainJoinPassword" : {
       "value" : "D0main-Passw0rd!"
+    },
+    "storageAccountKey" : {
+      "value" : "storage-key"
     },
     "windowsAutoLogonContent" : {
       "value" : "<AutoLogon><Password><Value>QQBkAG0AMQBuAC0AUABhAHMAcwB3ADAAcgBkACEAUABhAHMAcwB3AG8AcgBkAA==</Value><PlainText>false</PlainText></Password><Enabled>true</Enabled><LogonCount>999</LogonCount><Username>azureuser</Username></AutoLogon>"
@@ -31,23 +31,20 @@
     "$schema" : "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json",
     "contentVersion" : "2.0.0.0",
     "parameters" : {
-      "adminPasswordOrKey" : {
+      "adminPassword" : {
         "type" : "secureString"
       },
       "adminUsername" : {
         "type" : "string"
+      },
+      "agentSecrets" : {
+        "type" : "secureObject"
       },
       "agentServicePassword" : {
         "type" : "secureString"
       },
       "agentServiceUser" : {
         "type" : "secureString"
-      },
-      "authenticationType" : {
-        "type" : "string"
-      },
-      "autoLogonAgentSecrets" : {
-        "type" : "secureObject"
       },
       "count" : {
         "defaultValue" : 2,
@@ -57,7 +54,6 @@
         "type" : "secureString"
       },
       "storageAccountKey" : {
-        "defaultValue" : "storage-key",
         "type" : "secureString"
       },
       "windowsAutoLogonContent" : {
@@ -70,7 +66,7 @@
         "count" : "[parameters('count')]",
         "name" : "vmcopy"
       },
-      "dependsOn" : [ "[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]", "[concat('Microsoft.Network/publicIPAddresses/',variables('vmName'), copyIndex(), 'IPName')]" ],
+      "dependsOn" : [ "[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]", "[concat('Microsoft.Network/publicIPAddresses/', variables('vmName'), copyIndex(), 'IPName')]" ],
       "location" : "[variables('location')]",
       "name" : "[concat(variables('vmName'), copyIndex(), 'NIC')]",
       "properties" : {
@@ -119,11 +115,10 @@
           } ]
         },
         "osProfile" : {
-          "adminPassword" : "[if(equals(parameters('authenticationType'), 'password'), parameters('adminPasswordOrKey'), null())]",
+          "adminPassword" : "[parameters('adminPassword')]",
           "adminUsername" : "[parameters('adminUsername')]",
           "computerName" : "[concat(variables('vmName'), copyIndex())]",
           "customData" : "77u/V3JpdGUtT3V0cHV0IGxvZ2dlZC1vbg==",
-          "linuxConfiguration" : "[if(equals(parameters('authenticationType'), 'password'), null(), variables('linuxConfiguration'))]",
           "windowsConfiguration" : {
             "additionalUnattendContent" : [ {
               "componentName" : "Microsoft-Windows-Shell-Setup",
@@ -132,7 +127,7 @@
               "settingName" : "AutoLogon"
             }, {
               "componentName" : "Microsoft-Windows-Shell-Setup",
-              "content" : "[concat('<FirstLogonCommands><SynchronousCommand><CommandLine>cmd.exe /c copy /y C:\\AzureData\\CustomData.bin %PUBLIC%\\jenkins-autologon.ps1 &amp;&amp; start \"Jenkins agent\" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File %PUBLIC%\\jenkins-autologon.ps1 \"', variables('autoLogonJenkinsServerURL'), '\" ', variables('vmName'), copyIndex(), ' ', parameters('autoLogonAgentSecrets').secrets[copyIndex()], '</CommandLine><Description>Run Jenkins auto-logon script</Description><Order>1</Order></SynchronousCommand></FirstLogonCommands>')]",
+              "content" : "[concat('<FirstLogonCommands><SynchronousCommand><CommandLine>cmd.exe /c copy /y C:\\AzureData\\CustomData.bin %PUBLIC%\\jenkins-autologon.ps1 &amp;&amp; start \"Jenkins agent\" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File %PUBLIC%\\jenkins-autologon.ps1 \"', variables('autoLogonJenkinsServerURL'), '\" ', variables('vmName'), copyIndex(), ' ', parameters('agentSecrets').secrets[copyIndex()], '</CommandLine><Description>Run Jenkins auto-logon script</Description><Order>1</Order></SynchronousCommand></FirstLogonCommands>')]",
               "passName" : "OobeSystem",
               "settingName" : "FirstLogonCommands"
             } ],
@@ -142,9 +137,6 @@
             }
           }
         },
-        "securityProfile" : {
-          "encryptionAtHost" : "[if(bool(variables('encryptionAtHost')), json('true'), json('null'))]"
-        },
         "storageProfile" : {
           "imageReference" : {
             "offer" : "[variables('imageOffer')]",
@@ -153,9 +145,7 @@
             "version" : "[variables('imageVersion')]"
           },
           "osDisk" : {
-            "caching" : "[if(bool(variables('ephemeralOSDisk')), 'ReadOnly', json('null'))]",
             "createOption" : "FromImage",
-            "diffDiskSettings" : "[if(bool(variables('ephemeralOSDisk')), json('{\"option\": \"Local\"}'), json('null'))]",
             "managedDisk" : {
               "storageAccountType" : "[variables('osDiskStorageAccountType')]"
             }
@@ -170,7 +160,7 @@
         "properties" : {
           "autoUpgradeMinorVersion" : true,
           "protectedSettings" : {
-            "commandToExecute" : "[concat('powershell.exe -ExecutionPolicy Unrestricted -File ', variables('startupScriptName'),' ', variables('jenkinsServerURL'),' ', variables('vmName'),copyIndex(),' ', variables('clientSecrets')[copyIndex()],' ', parameters('agentServiceUser'),' ', parameters('agentServicePassword'))]",
+            "commandToExecute" : "[concat('powershell.exe -ExecutionPolicy Unrestricted -File ', variables('startupScriptName'), ' ', variables('jenkinsServerURL'), ' ', variables('vmName'), copyIndex(), ' ', parameters('agentSecrets').secrets[copyIndex()], ' ', parameters('agentServiceUser'), ' ', parameters('agentServicePassword'))]",
             "storageAccountKey" : "[parameters('storageAccountKey')]",
             "storageAccountName" : "[variables('storageAccountName')]"
           },
@@ -262,36 +252,19 @@
     } ],
     "variables" : {
       "autoLogonJenkinsServerURL" : "<jenkins url>/",
-      "blobEndpointSuffix" : ".blob.core.windows.net/",
-      "clientSecrets" : [ "<secret 0>", "<secret 1>" ],
       "cloudTag" : "azure",
-      "encryptionAtHost" : "false",
-      "ephemeralOSDisk" : "false",
       "imageOffer" : "WindowsServer",
       "imagePublisher" : "MicrosoftWindowsServer",
       "imageSku" : "2022-datacenter-azure-edition",
       "imageVersion" : "latest",
       "jenkinsServerURL" : "<jenkins url>/",
       "jenkinsTag" : "ManagedByAzureVMAgents",
-      "linuxConfiguration" : {
-        "disablePasswordAuthentication" : true,
-        "ssh" : {
-          "publicKeys" : [ {
-            "keyData" : "[parameters('adminPasswordOrKey')]",
-            "path" : "[format('/home/{0}/.ssh/authorized_keys', parameters('adminUsername'))]"
-          } ]
-        }
-      },
       "location" : "uksouth",
-      "nsgName" : "",
       "osDiskStorageAccountType" : "Standard_LRS",
-      "osType" : "Windows",
       "resourceTag" : "<deployment tag>",
       "startupScriptName" : "<deployment>init.ps1",
       "startupScriptURI" : "https://agentstore.blob.core.windows.net/jenkinsarm/init-script",
-      "storageAccountContainerName" : "vhds",
       "storageAccountName" : "agentstore",
-      "storageAccountType" : "Standard_LRS",
       "subnetName" : "jenkinsarm-snet",
       "subnetRef" : "[concat(variables('vnetID'),'/subnets/',variables('subnetName'))]",
       "templateTag" : "agent",

@@ -1,6 +1,8 @@
 package com.microsoft.azure.vmagent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
@@ -53,6 +55,7 @@ import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import hudson.util.Secret;
+import jenkins.slaves.JnlpAgentReceiver;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -63,6 +66,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.reflect.FieldUtils;
 import org.junit.jupiter.api.BeforeAll;
@@ -374,6 +379,8 @@ class DeploymentTemplateTest {
         ObjectNode actual = MAPPER.createObjectNode();
         actual.set("template", MAPPER.readTree(templateJson.getValue()));
         actual.set("parameters", MAPPER.readTree(parametersJson.getValue()));
+        assertReferencesAreDefined(actual);
+        assertNoSecretsInTemplate(templateJson.getValue(), info);
         String normalized = normalize(actual, info);
 
         Path file = EXPECTED.resolve(testCase.name() + ".json");
@@ -383,6 +390,44 @@ class DeploymentTemplateTest {
         }
         assertEquals(Files.readString(file, StandardCharsets.UTF_8), normalized,
                 "the deployment of " + testCase.name() + " changed, see " + file);
+    }
+
+    /**
+     * Checks that every variable and parameter the template refers to is defined, and every parameter but the
+     * count has a value.
+     */
+    private static void assertReferencesAreDefined(ObjectNode deployment) {
+        JsonNode template = deployment.get("template");
+        JsonNode values = deployment.get("parameters");
+        String json = template.toString();
+        Matcher variables = Pattern.compile("variables\\('([^']+)'\\)").matcher(json);
+        while (variables.find()) {
+            assertTrue(template.get("variables").has(variables.group(1)),
+                    "variable " + variables.group(1) + " is not defined");
+        }
+        Matcher parameters = Pattern.compile("parameters\\('([^']+)'\\)").matcher(json);
+        while (parameters.find()) {
+            String name = parameters.group(1);
+            assertTrue(template.get("parameters").has(name), "parameter " + name + " is not defined");
+            assertTrue(name.equals("count") || values.has(name), "parameter " + name + " has no value");
+        }
+        template.get("parameters").fieldNames().forEachRemaining(name -> assertTrue(
+                json.contains("parameters('" + name + "')"), "parameter " + name + " is not used"));
+    }
+
+    /**
+     * Checks that passwords, keys and agent secrets are only passed as parameters, which Azure doesn't keep in the
+     * deployment history, and not written into the template.
+     */
+    private static void assertNoSecretsInTemplate(String template, AzureVMDeploymentInfo info) {
+        List<String> secrets = new ArrayList<>(List.of("Adm1n-Passw0rd!", "D0main-Passw0rd!", "Serv1ce-Passw0rd!",
+                "storage-key"));
+        for (int i = 0; i < info.getVmCount(); i++) {
+            secrets.add(JnlpAgentReceiver.SLAVE_SECRET.mac(info.getVmBaseName() + i));
+        }
+        for (String secret : secrets) {
+            assertFalse(template.contains(secret), "the template contains a secret");
+        }
     }
 
     /**
