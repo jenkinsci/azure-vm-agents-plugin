@@ -53,6 +53,8 @@ The template page is split into sections, which are also linked from the side pa
 * **Virtual machine**: region, size, availability options, spot instances, trusted launch, encryption at host and tags.
   A spot agent that Azure evicts is removed as soon as it goes offline. Freestyle builds that were running on it are
   scheduled again, and Pipeline builds can retry on another agent with `retry(count: 2, conditions: [agent()])`.
+  Spot instances can have a maximum price per hour. To use regular VMs when spot ones cannot be created, add a second
+  template with the same label without a spot instance, see the fallback above.
 * **Storage**: the storage account, disk type, OS disk and data disks.
   If you choose to create a new storage account but leave the name blank the plugin will generate a name for you.
   Managed disks are recommended.

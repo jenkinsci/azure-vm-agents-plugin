@@ -53,6 +53,8 @@
             timeZone: "Europe/London"
             to: "18:00"
           - minimumAgents: 1
+      spotInstance: true
+      spotMaxPrice: "0.05"
       storageAccount:
         new:
           name: "agent-storage"
