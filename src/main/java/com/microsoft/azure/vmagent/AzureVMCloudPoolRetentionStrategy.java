@@ -1,6 +1,7 @@
 package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.util.CleanUpAction;
+import com.microsoft.azure.vmagent.util.DynamicBufferCalculator;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -147,7 +148,11 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
 
         final AzureVMCloudPoolRetentionStrategy currentStrategy =
                 (AzureVMCloudPoolRetentionStrategy) currentTemplate.getRetentionStrategy();
-        final int currentPoolSize = currentStrategy.getScheduledPoolSize();
+        // the same size the maintenance task keeps, with the dynamic buffer
+        final DynamicBufferCalculator.BufferMetrics metrics =
+                DynamicBufferCalculator.calculateBufferMetrics(currentTemplate);
+        final int currentPoolSize =
+                currentStrategy.calculateEffectivePoolSize(metrics.busyMachines(), metrics.queuedItems());
         final long idleTerminationMillis = TimeUnit.MINUTES.toMillis(currentStrategy.getIdleTerminationMinutes());
         final int effectiveMaxVMs = currentTemplate.getEffectiveMaxVirtualMachinesLimit(
                 currentCloud.getMaxVirtualMachinesLimit());

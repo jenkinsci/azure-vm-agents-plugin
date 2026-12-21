@@ -41,16 +41,19 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
     }
 
     /**
-     * @param template a template
+     * @param template a template, of a cloud
      * @param filter   which agents to count
-     * @return how many agents of the template exist and match the filter.
+     * @return how many agents of the template in its cloud exist and match the filter.
      */
     static int countAgents(AzureVMAgentTemplate template, Predicate<AzureVMComputer> filter) {
+        AzureVMCloud cloud = template.retrieveAzureCloudReference();
+        String cloudName = cloud == null ? null : cloud.getCloudName();
         int count = 0;
         for (Computer computer : Jenkins.get().getComputers()) {
             if (computer instanceof AzureVMComputer azureComputer) {
                 AzureVMAgent agent = azureComputer.getNode();
-                if (agent != null && TemplateUtil.checkSame(agent.getTemplate(), template)
+                if (agent != null && (cloudName == null || cloudName.equals(agent.getCloudName()))
+                        && TemplateUtil.checkSame(agent.getTemplate(), template)
                         && filter.test(azureComputer)) {
                     count++;
                 }
@@ -60,23 +63,40 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
     }
 
     /**
-     * Agents keep the retention strategy they were created with, so this finds the one configured now.
+     * @param computer an agent
+     * @return whether the agent can run builds, or will once it is connected: not stopped when idle, nor retiring
+     */
+    static boolean isUsable(AzureVMComputer computer) {
+        AzureVMAgent agent = computer.getNode();
+        return agent != null && computer.isAcceptingTasks() && !(computer.isOffline() && agent.isEligibleForReuse());
+    }
+
+    /**
+     * Agents keep the retention strategy they were created with, so this reads the schedules configured now.
      *
      * @param agent an agent
-     * @return the retention strategy of the template of the agent in its cloud, or this one if there is none.
+     * @return the schedules of the template of the agent in its cloud, whatever its retention strategy, or none if
+     *     the template was removed or changed
      */
-    AzureVMCloudBaseRetentionStrategy currentStrategy(AzureVMAgent agent) {
+    static List<AgentSchedule> currentSchedules(AzureVMAgent agent) {
         AzureVMCloud cloud = agent.getCloud();
         if (cloud != null) {
             for (AzureVMAgentTemplate template : cloud.getVmTemplates()) {
-                if (template.getRetentionStrategy() instanceof AzureVMCloudBaseRetentionStrategy strategy
-                        && strategy.getClass() == getClass()
-                        && TemplateUtil.checkSame(template, agent.getTemplate())) {
-                    return strategy;
+                if (TemplateUtil.checkSame(template, agent.getTemplate())) {
+                    return template.getRetentionStrategy() instanceof AzureVMCloudBaseRetentionStrategy strategy
+                            ? strategy.getSchedules() : List.of();
                 }
             }
         }
-        return this;
+        return List.of();
+    }
+
+    /**
+     * @param agent an agent
+     * @return the number of agents of its template to keep now
+     */
+    static int currentMinimumAgents(AzureVMAgent agent) {
+        return AgentSchedule.minimumAgents(currentSchedules(agent), ZonedDateTime.now());
     }
 
     public void resetShutdownVMStatus(final AzureVMAgent agent) {
