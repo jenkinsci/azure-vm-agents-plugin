@@ -51,6 +51,7 @@ import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
 import com.microsoft.azure.vmagent.util.InitScriptSamples;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Extension;
@@ -357,6 +358,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private boolean usePrivateIP;
 
     private boolean spotInstance;
+
+    private Double spotMaxPrice;
 
     private boolean acceleratedNetworking;
 
@@ -669,6 +672,20 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @DataBoundSetter
     public void setSpotInstance(boolean spotInstance) {
         this.spotInstance = spotInstance;
+    }
+
+    /**
+     * @return the most to pay per hour for a spot VM, in US dollars, or {@code null} to pay up to the price of a
+     *     regular VM, so that it is only evicted when Azure needs the capacity back
+     */
+    @CheckForNull
+    public Double getSpotMaxPrice() {
+        return spotMaxPrice;
+    }
+
+    @DataBoundSetter
+    public void setSpotMaxPrice(Double spotMaxPrice) {
+        this.spotMaxPrice = spotMaxPrice == null || spotMaxPrice <= 0 ? null : spotMaxPrice;
     }
 
     public boolean isTrustedLaunch() {
