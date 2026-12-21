@@ -109,10 +109,10 @@ The built-in image only has a clean Windows or Ubuntu OS and some tools like Git
 
 ### Join Windows Agents to an Active Directory Domain
 The plugin can join Windows agents to an Active Directory domain while provisioning the VM.
-In the agent template, select **Windows** as the operating system, then under **Active Directory domain join**:
+In the agent template, select **Windows** as the operating system, then tick **Join an Active Directory domain**:
 1. Specify the **Domain to join**, for example `domain.com`.
-2. Specify the optional **Organizational unit** using a distinguished name, for example `OU=Example,DC=domain,DC=com`.
-3. Select **Domain Join Credentials** using a username and password credential, for example `DOMAIN\domain-join-user` or `domain-join-user@domain.com`. This account must have the permissions to join computers to the domain and create computer accounts in the selected OU.
+2. Select the **Credentials** using a username and password credential, for example `DOMAIN\domain-join-user` or `domain-join-user@domain.com`. This account must have the permissions to join computers to the domain and create computer accounts in the selected OU.
+3. Specify the optional **Organizational unit** using a distinguished name, for example `OU=Example,DC=domain,DC=com`.
 
 The VM's virtual network must use DNS servers that can resolve the domain controllers. The OU must already exist. Domain joining restarts the VM once before the agent service starts.
 
@@ -160,8 +160,9 @@ vmTemplates:
     operatingSystem:
       windows:
         disableWindowsUpdates: true
-        domainName: "example.com"
-        domainJoinCredentialsId: "domain-join"
+        domainJoin:
+          domainName: "example.com"
+          credentialsId: "domain-join"
   - templateName: "linux"
     imageTopLevelType: "advanced"
     imageReference:

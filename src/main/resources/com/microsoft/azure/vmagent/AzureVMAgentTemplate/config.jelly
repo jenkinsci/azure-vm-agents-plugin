@@ -172,13 +172,10 @@
     </f:entry>
 
     <f:entry title="${%Custom_Tag}" field="tags">
-      <f:repeatableProperty field="tags" noAddButton="${!h.hasPermission(app.ADMINISTER)}">
+      <f:repeatableProperty field="tags" header="${%Tag_Header}" add="${%Add_Tag}"
+                            noAddButton="${!h.hasPermission(app.ADMINISTER)}">
         <l:isAdmin>
-          <f:entry>
-            <div align="right">
-              <f:repeatableDeleteButton/>
-            </div>
-          </f:entry>
+          <f:repeatableDeleteButton/>
         </l:isAdmin>
       </f:repeatableProperty>
     </f:entry>
@@ -236,7 +233,8 @@
     </f:entry>
 
     <f:entry title="${%Data_Disks}" field="dataDisks">
-      <f:repeatableProperty field="dataDisks" noAddButton="${!h.hasPermission(app.ADMINISTER)}">
+      <f:repeatableProperty field="dataDisks" header="${%Data_Disk_Header}" add="${%Add_Data_Disk}"
+                            noAddButton="${!h.hasPermission(app.ADMINISTER)}">
         <l:isAdmin>
           <f:repeatableDeleteButton/>
         </l:isAdmin>
@@ -264,7 +262,6 @@
 
     <f:entry title="${%NSG_Name}"
              field="nsgName"
-             description="${%Ensure you create a rule allowing the Jenkins controller to access on port 22}"
              help="/plugin/azure-vm-agents/help-nsgName.html">
       <f:select/>
     </f:entry>

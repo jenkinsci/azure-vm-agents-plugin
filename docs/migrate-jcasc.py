@@ -23,6 +23,12 @@ WINDOWS_SETTINGS = [
     "domainJoinCredentialsId",
     "agentServiceCredentialsId",
 ]
+# old name: name under operatingSystem.windows.domainJoin
+DOMAIN_JOIN_SETTINGS = {
+    "domainName": "domainName",
+    "domainJoinCredentialsId": "credentialsId",
+    "domainOUPath": "ouPath",
+}
 LINUX_SETTINGS = ["executeInitScriptAsRoot"]
 COMMON_SETTINGS = ["licenseType"]
 LEGACY_SETTINGS = ["osType"] + WINDOWS_SETTINGS + LINUX_SETTINGS + COMMON_SETTINGS
@@ -99,8 +105,19 @@ def migrate_template(template, new_map, keep_built_in_behaviour, log):
     os_settings = new_map()
     if windows:
         for key in WINDOWS_SETTINGS + COMMON_SETTINGS:
+            if key in DOMAIN_JOIN_SETTINGS:
+                continue
             if key in template:
                 os_settings[key] = template[key]
+        if template.get("domainName"):
+            # domain join settings are grouped, and only used when a domain is set
+            domain_join = new_map()
+            for key, new_key in DOMAIN_JOIN_SETTINGS.items():
+                if template.get(key):
+                    domain_join[new_key] = template[key]
+            os_settings["domainJoin"] = domain_join
+        elif any(template.get(key) for key in DOMAIN_JOIN_SETTINGS):
+            log(f"{name}: dropped domain join settings without a domainName, they were not used")
         # Pre-installing SSH used to be a setting of the SSH launcher, defaulting to false.
         # It is now a Windows setting that defaults to true.
         launcher = template.get("launcher")

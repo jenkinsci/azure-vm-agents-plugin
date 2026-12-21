@@ -34,11 +34,7 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
 
     private AutoLogon autoLogon;
 
-    private String domainName;
-
-    private String domainOUPath;
-
-    private String domainJoinCredentialsId;
+    private DomainJoin domainJoin;
 
     private String agentServiceCredentialsId;
 
@@ -82,31 +78,16 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
         this.autoLogon = autoLogon;
     }
 
-    public String getDomainName() {
-        return domainName;
+    /**
+     * @return the domain to join, or null to not join a domain
+     */
+    public DomainJoin getDomainJoin() {
+        return domainJoin;
     }
 
     @DataBoundSetter
-    public void setDomainName(String domainName) {
-        this.domainName = Util.fixEmptyAndTrim(domainName);
-    }
-
-    public String getDomainOUPath() {
-        return domainOUPath;
-    }
-
-    @DataBoundSetter
-    public void setDomainOUPath(String domainOUPath) {
-        this.domainOUPath = Util.fixEmptyAndTrim(domainOUPath);
-    }
-
-    public String getDomainJoinCredentialsId() {
-        return domainJoinCredentialsId;
-    }
-
-    @DataBoundSetter
-    public void setDomainJoinCredentialsId(String domainJoinCredentialsId) {
-        this.domainJoinCredentialsId = Util.fixEmpty(domainJoinCredentialsId);
+    public void setDomainJoin(DomainJoin domainJoin) {
+        this.domainJoin = domainJoin;
     }
 
     public String getAgentServiceCredentialsId() {
@@ -138,17 +119,15 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
                 && Objects.equals(autoLogon == null ? null : autoLogon.getScript(),
                         that.autoLogon == null ? null : that.autoLogon.getScript())
                 && (autoLogon == null) == (that.autoLogon == null)
-                && Objects.equals(domainName, that.domainName)
-                && Objects.equals(domainOUPath, that.domainOUPath)
-                && Objects.equals(domainJoinCredentialsId, that.domainJoinCredentialsId)
+                && Objects.equals(domainJoin, that.domainJoin)
                 && Objects.equals(agentServiceCredentialsId, that.agentServiceCredentialsId)
                 && Objects.equals(getLicenseType(), that.getLicenseType());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(preInstallSsh, disableWindowsUpdates, domainName, domainOUPath,
-                domainJoinCredentialsId, agentServiceCredentialsId, getLicenseType());
+        return Objects.hash(preInstallSsh, disableWindowsUpdates, domainJoin, agentServiceCredentialsId,
+                getLicenseType());
     }
 
     @Extension(ordinal = 1)
@@ -168,31 +147,8 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
         }
 
         @POST
-        public ListBoxModel doFillDomainJoinCredentialsIdItems(@QueryParameter String domainJoinCredentialsId) {
-            return usernamePasswordCredentials(domainJoinCredentialsId);
-        }
-
-        @POST
         public ListBoxModel doFillAgentServiceCredentialsIdItems(@QueryParameter String agentServiceCredentialsId) {
             return usernamePasswordCredentials(agentServiceCredentialsId);
-        }
-
-        @POST
-        public FormValidation doCheckDomainName(
-                @QueryParameter String value, @QueryParameter String domainJoinCredentialsId) {
-            if (Util.fixEmptyAndTrim(value) == null && Util.fixEmpty(domainJoinCredentialsId) != null) {
-                return FormValidation.warning(Messages.WindowsOSConfiguration_CredentialsNeedDomain());
-            }
-            return FormValidation.ok();
-        }
-
-        @POST
-        public FormValidation doCheckDomainJoinCredentialsId(
-                @QueryParameter String value, @QueryParameter String domainName) {
-            if (Util.fixEmpty(value) == null && Util.fixEmptyAndTrim(domainName) != null) {
-                return FormValidation.error(Messages.WindowsOSConfiguration_DomainNeedsCredentials());
-            }
-            return FormValidation.ok();
         }
 
         @POST

@@ -39,6 +39,7 @@ import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.AzureOSConfiguration;
+import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.util.AzureClientHolder;
@@ -678,17 +679,17 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     public String getDomainName() {
         WindowsOSConfiguration windows = getWindowsConfiguration();
-        return windows == null ? null : windows.getDomainName();
+        return windows == null || windows.getDomainJoin() == null ? null : windows.getDomainJoin().getDomainName();
     }
 
     public String getDomainOUPath() {
         WindowsOSConfiguration windows = getWindowsConfiguration();
-        return windows == null ? null : windows.getDomainOUPath();
+        return windows == null || windows.getDomainJoin() == null ? null : windows.getDomainJoin().getOuPath();
     }
 
     public String getDomainJoinCredentialsId() {
         WindowsOSConfiguration windows = getWindowsConfiguration();
-        return windows == null ? null : windows.getDomainJoinCredentialsId();
+        return windows == null || windows.getDomainJoin() == null ? null : windows.getDomainJoin().getCredentialsId();
     }
 
     public String getAgentServiceCredentialsId() {
@@ -966,9 +967,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             WindowsOSConfiguration windows = new WindowsOSConfiguration();
             windows.setDisableWindowsUpdates(Boolean.TRUE.equals(disableWindowsUpdates));
             windows.setAutoLogon(autoLogon);
-            windows.setDomainName(domainName);
-            windows.setDomainOUPath(domainOUPath);
-            windows.setDomainJoinCredentialsId(domainJoinCredentialsId);
+            if (Util.fixEmptyAndTrim(domainName) != null) {
+                DomainJoin domainJoin = new DomainJoin(domainName, domainJoinCredentialsId);
+                domainJoin.setOuPath(domainOUPath);
+                windows.setDomainJoin(domainJoin);
+            }
             windows.setAgentServiceCredentialsId(agentServiceCredentialsId);
             windows.setLicenseType(licenseType);
             windows.setPreInstallSsh(launcher instanceof AzureSSHLauncher ssh && ssh.isPreInstallSsh());

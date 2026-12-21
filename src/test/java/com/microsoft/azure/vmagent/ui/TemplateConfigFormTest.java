@@ -4,6 +4,7 @@ import com.microsoft.azure.vmagent.AutoLogon;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -62,6 +63,8 @@ class TemplateConfigFormTest {
         AzureVMAgentTemplate after = template(j, "basic-windows");
         assertThat(after.getOperatingSystem(), is(before.getOperatingSystem()));
         assertThat(after.getDomainName(), is("example.com"));
+        assertThat(after.getDomainOUPath(), is("OU=Agents,DC=example,DC=com"));
+        assertThat(after.getDomainJoinCredentialsId(), is("domain-join"));
         assertThat(after.getAutoLogon().getScript(), is("Write-Output hello"));
         assertThat(after.isDisableWindowsUpdates(), is(true));
     }
@@ -171,9 +174,10 @@ class TemplateConfigFormTest {
     void validation(JenkinsRule j) throws Exception {
         WindowsOSConfiguration.DescriptorImpl windows =
                 j.jenkins.getDescriptorByType(WindowsOSConfiguration.DescriptorImpl.class);
-        assertThat(windows.doCheckDomainJoinCredentialsId("", "example.com").kind, is(FormValidation.Kind.ERROR));
-        assertThat(windows.doCheckDomainJoinCredentialsId("", "").kind, is(FormValidation.Kind.OK));
-        assertThat(windows.doCheckDomainName("", "domain-join").kind, is(FormValidation.Kind.WARNING));
+        DomainJoin.DescriptorImpl domainJoin = j.jenkins.getDescriptorByType(DomainJoin.DescriptorImpl.class);
+        assertThat(domainJoin.doCheckDomainName("").kind, is(FormValidation.Kind.ERROR));
+        assertThat(domainJoin.doCheckDomainName("example.com").kind, is(FormValidation.Kind.OK));
+        assertThat(domainJoin.doCheckCredentialsId("").kind, is(FormValidation.Kind.ERROR));
         assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "").kind,
                 is(FormValidation.Kind.WARNING));
         assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "Start-Agent").kind,

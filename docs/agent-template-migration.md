@@ -12,7 +12,8 @@ operating system are now only shown for that operating system.
 * A new **Operating system** section, Linux or Windows, holds every operating system specific setting:
   * Linux: run the initialization script as root, and the RHEL / SLES license type.
   * Windows: install OpenSSH on first boot, disable Windows updates, the Windows license type,
-    run the inbound agent service as another account, auto-logon, and Active Directory domain join.
+    run the inbound agent service as another account, auto-logon, and Active Directory domain join, whose
+    settings are only shown once "Join an Active Directory domain" is ticked.
 * For a built-in image the operating system is selected from the image and cannot be changed.
 * The image choice is now "Built-in image" or "Custom image", and the custom image sources are named after what
   Azure calls them: marketplace image, gallery image, managed image and VHD URI.
@@ -28,7 +29,7 @@ operating system are now only shown for that operating system.
 * The list of agent templates shows each template's labels, operating system, image and status.
 * "Verify template" has its own section at the end of the page.
 * An empty initialization script offers sample scripts, the same ones as in `docs/init-scripts`.
-* More settings are checked while you fill in the form: domain join without credentials (or the reverse),
+* More settings are checked while you fill in the form: domain join without a domain or credentials,
   auto-logon with SSH key admin credentials, the agent service account without an initialization script,
   ephemeral OS disks with unmanaged disks, Entra storage authentication without a user assigned managed identity,
   and a cloud without Azure credentials. The inbound launch method warns when the Jenkins URL or the inbound
@@ -71,9 +72,9 @@ Operating system specific settings moved from the template into `operatingSystem
 | `licenseType`                      | `operatingSystem: <linux or windows>: licenseType`             |
 | `disableWindowsUpdates`            | `operatingSystem: windows: disableWindowsUpdates`              |
 | `autoLogon`                        | `operatingSystem: windows: autoLogon`                          |
-| `domainName`                       | `operatingSystem: windows: domainName`                         |
-| `domainOUPath`                     | `operatingSystem: windows: domainOUPath`                       |
-| `domainJoinCredentialsId`          | `operatingSystem: windows: domainJoinCredentialsId`            |
+| `domainName`                       | `operatingSystem: windows: domainJoin: domainName`             |
+| `domainOUPath`                     | `operatingSystem: windows: domainJoin: ouPath`                 |
+| `domainJoinCredentialsId`          | `operatingSystem: windows: domainJoin: credentialsId`          |
 | `agentServiceCredentialsId`        | `operatingSystem: windows: agentServiceCredentialsId`          |
 | `launcher: ssh: preInstallSsh`     | `operatingSystem: windows: preInstallSsh`                      |
 
@@ -84,6 +85,7 @@ Notes:
   Windows templates that use the SSH launch method with a gallery, managed or VHD image: built-in and marketplace
   images always get OpenSSH installed.
 * `executeInitScriptAsRoot` defaults to `true`.
+* Domain join settings without a `domainName` were not used, so the script drops them.
 * `licenseType` must suit the operating system: `Windows_Client` or `Windows_Server` for Windows, a RHEL or SLES
   type for Linux, or `None`.
 
@@ -118,8 +120,9 @@ vmTemplates:
       windows:
         preInstallSsh: true
         disableWindowsUpdates: true
-        domainName: "example.com"
-        domainJoinCredentialsId: "domain-join"
+        domainJoin:
+          domainName: "example.com"
+          credentialsId: "domain-join"
 ```
 
 ### Migration script

@@ -1,0 +1,14 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:c="/lib/credentials" xmlns:f="/lib/form">
+  <f:entry title="${%Domain to join}" field="domainName">
+    <f:textbox/>
+  </f:entry>
+
+  <f:entry title="${%Credentials}" field="credentialsId">
+    <c:select expressionAllowed="false"/>
+  </f:entry>
+
+  <f:entry title="${%OU_Path}" field="ouPath">
+    <f:textbox/>
+  </f:entry>
+</j:jelly>

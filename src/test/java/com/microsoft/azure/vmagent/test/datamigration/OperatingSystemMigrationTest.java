@@ -41,9 +41,9 @@ class OperatingSystemMigrationTest {
         WindowsOSConfiguration windows = (WindowsOSConfiguration) template.getOperatingSystem();
         assertThat(windows.isDisableWindowsUpdates(), is(true));
         assertThat(windows.getAutoLogon().getScript(), is("Write-Output hello"));
-        assertThat(windows.getDomainName(), is("example.com"));
-        assertThat(windows.getDomainOUPath(), is("OU=Agents,DC=example,DC=com"));
-        assertThat(windows.getDomainJoinCredentialsId(), is("domain-join"));
+        assertThat(windows.getDomainJoin().getDomainName(), is("example.com"));
+        assertThat(windows.getDomainJoin().getOuPath(), is("OU=Agents,DC=example,DC=com"));
+        assertThat(windows.getDomainJoin().getCredentialsId(), is("domain-join"));
         assertThat(windows.getLicenseType(), is("Windows_Server"));
         assertThat(template.isDisableWindowsUpdates(), is(true));
         assertThat(template.isAutoLogonEnabled(), is(true));

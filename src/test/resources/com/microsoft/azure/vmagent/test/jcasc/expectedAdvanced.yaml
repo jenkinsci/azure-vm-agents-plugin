@@ -44,8 +44,9 @@
           autoLogon:
             script: "Write-Output hello"
           disableWindowsUpdates: true
-          domainJoinCredentialsId: "domain-cred"
-          domainName: "example.com"
+          domainJoin:
+            credentialsId: "domain-cred"
+            domainName: "example.com"
           preInstallSsh: false
       osDiskSize: 40
       retentionStrategy:

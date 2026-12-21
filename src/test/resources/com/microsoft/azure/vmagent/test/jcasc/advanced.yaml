@@ -52,8 +52,9 @@ jenkins:
                 autoLogon:
                   script: "Write-Output hello"
                 disableWindowsUpdates: true
-                domainName: "example.com"
-                domainJoinCredentialsId: "domain-cred"
+                domainJoin:
+                  domainName: "example.com"
+                  credentialsId: "domain-cred"
                 preInstallSsh: false
             retentionStrategy:
               azureVMCloudRetentionStrategy:

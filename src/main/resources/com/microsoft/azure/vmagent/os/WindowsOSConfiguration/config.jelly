@@ -18,17 +18,5 @@
 
   <f:optionalProperty field="autoLogon" title="${%Enable auto-logon}"/>
 
-  <f:section title="${%Active Directory domain join}">
-    <f:entry title="${%Domain to join}" field="domainName">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Domain_OU_Path}" field="domainOUPath">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Domain join credentials}" field="domainJoinCredentialsId">
-      <c:select expressionAllowed="false"/>
-    </f:entry>
-  </f:section>
+<f:optionalProperty field="domainJoin" title="${%Join an Active Directory domain}"/>
 </j:jelly>

@@ -28,13 +28,10 @@
   </f:entry>
 
   <f:entry title="${%Custom_Tag}" field="cloudTags">
-    <f:repeatableProperty field="cloudTags" noAddButton="${!h.hasPermission(app.ADMINISTER)}">
+    <f:repeatableProperty field="cloudTags" header="${%Tag_Header}" add="${%Add_Tag}"
+                          noAddButton="${!h.hasPermission(app.ADMINISTER)}">
       <l:isAdmin>
-        <f:entry>
-          <div align="right">
-            <f:repeatableDeleteButton/>
-          </div>
-        </f:entry>
+        <f:repeatableDeleteButton/>
       </l:isAdmin>
     </f:repeatableProperty>
   </f:entry>
