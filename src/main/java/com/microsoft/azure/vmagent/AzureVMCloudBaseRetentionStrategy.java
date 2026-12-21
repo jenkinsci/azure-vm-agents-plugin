@@ -2,7 +2,11 @@ package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
+import com.microsoft.azure.vmagent.util.CleanUpAction;
 import hudson.model.Computer;
+import hudson.model.Executor;
+import hudson.model.ExecutorListener;
+import hudson.model.Queue;
 import hudson.slaves.OfflineCause;
 import hudson.slaves.RetentionStrategy;
 import jenkins.model.Jenkins;
@@ -15,13 +19,49 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrategy<AzureVMComputer>
-        implements Serializable {
+        implements Serializable, ExecutorListener {
+
+    private static final Logger LOGGER = Logger.getLogger(AzureVMCloudBaseRetentionStrategy.class.getName());
 
     private static final transient long LAPSE_START_JENKINS = TimeUnit.MINUTES.toMillis(3);
 
     private List<AgentSchedule> schedules;
+
+    private int maxUses;
+
+    /**
+     * @return how many builds an agent runs before it is deleted, 0 for no limit
+     */
+    public int getMaxUses() {
+        return maxUses;
+    }
+
+    @DataBoundSetter
+    public void setMaxUses(int maxUses) {
+        this.maxUses = Math.max(maxUses, 0);
+    }
+
+    /**
+     * Counts the builds of an agent, and stops it accepting builds once it has had the maximum number, so that it
+     * is deleted when idle.
+     */
+    @Override
+    public void taskAccepted(Executor executor, Queue.Task task) {
+        if (maxUses <= 0 || !(executor.getOwner() instanceof AzureVMComputer computer)) {
+            return;
+        }
+        AzureVMAgent agent = computer.getNode();
+        if (agent != null && agent.countUse() >= maxUses) {
+            LOGGER.log(Level.INFO, "Agent {0} has run {1} builds, deleting it when idle",
+                    new Object[]{computer.getName(), maxUses});
+            computer.setAcceptingTasks(false);
+            agent.setCleanUpAction(CleanUpAction.DELETE, Messages._Max_Uses_Reached(maxUses));
+        }
+    }
 
     /**
      * @return the windows during which a minimum number of agents is kept, never {@code null}.

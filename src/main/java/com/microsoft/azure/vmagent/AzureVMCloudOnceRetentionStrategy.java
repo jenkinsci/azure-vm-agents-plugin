@@ -79,11 +79,6 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
     }
 
     @Override
-    public void taskAccepted(Executor executor, Queue.Task task) {
-
-    }
-
-    @Override
     public void taskCompleted(Executor executor, Queue.Task task, long durationMS) {
         done(executor);
     }

@@ -181,12 +181,12 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
     public boolean equals(Object o) {
         return this == o || o instanceof AzureVMCloudRetensionStrategy that
                 && idleTerminationMinutes == that.idleTerminationMinutes
-                && getSchedules().equals(that.getSchedules());
+                && getSchedules().equals(that.getSchedules()) && getMaxUses() == that.getMaxUses();
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(idleTerminationMinutes, getSchedules());
+        return Objects.hash(idleTerminationMinutes, getSchedules(), getMaxUses());
     }
 
     @Extension

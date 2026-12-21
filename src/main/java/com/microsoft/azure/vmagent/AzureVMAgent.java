@@ -139,6 +139,9 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
 
     private boolean eligibleForReuse;
 
+    /** How many builds the agent has accepted, for the maximum number of uses of its retention strategy. */
+    private int uses;
+
     private final AzureVMAgentTemplate template;
 
     private long creationTime;
@@ -455,6 +458,13 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
 
     public void setShutdownOnIdle(boolean shutdownOnIdle) {
         this.shutdownOnIdle = shutdownOnIdle;
+    }
+
+    /**
+     * @return how many builds the agent has accepted, including this one
+     */
+    public synchronized int countUse() {
+        return ++uses;
     }
 
     public boolean isEligibleForReuse() {
