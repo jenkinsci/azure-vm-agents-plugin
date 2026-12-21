@@ -61,11 +61,14 @@ These settings now apply to built-in images too.
 
 "Disable template" already applied to built-in images, and they are still always launched over SSH.
 
-### Ubuntu 20.04 removed, Ubuntu 26.04 added
+### Built-in images: Ubuntu 26.04 added, Ubuntu 20.04 and Windows Server 2016 removed
 
-Ubuntu 20.04 is out of standard support, and the built-in image could no longer install Java 25 on it. It is no
-longer offered: templates using it, in `config.xml` or in Configuration as Code, now use Ubuntu 22.04. Ubuntu 26.04 LTS
-is offered as a built-in image.
+* Ubuntu 26.04 LTS is offered, and is the default for new templates.
+* Ubuntu 20.04 is out of standard support, and the built-in image could no longer install Java 25 on it. It is no
+  longer offered: templates using it, in `config.xml` or in Configuration as Code, now use Ubuntu 22.04.
+* Windows Server 2016 reaches the end of extended support on 12 January 2027 and is no longer offered for new
+  templates. Templates that use it keep working, and show it as no longer supported: choose another image.
+* `AzureVMTemplateBuilder` now defaults to Ubuntu 26.04 instead of Windows Server 2016.
 
 ### Configuration as Code: breaking change
 

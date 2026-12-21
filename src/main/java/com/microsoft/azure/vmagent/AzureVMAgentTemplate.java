@@ -1907,16 +1907,19 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return model;
         }
 
-        @POST
-        public ListBoxModel doFillBuiltInImageItems() {
+        // the first is the default; Windows Server 2016 is no longer offered, only kept for templates using it
+        public ListBoxModel getBuiltInImageItems(AzureVMAgentTemplate template) {
+            String current = template != null && template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
+                    ? template.getBuiltInImage() : null;
             ListBoxModel model = new ListBoxModel();
-            model.add(Constants.UBUNTU_2604_LTS);
-            model.add(Constants.UBUNTU_2404_LTS);
-            model.add(Constants.UBUNTU_2204_LTS);
-            model.add(Constants.WINDOWS_SERVER_2025);
-            model.add(Constants.WINDOWS_SERVER_2022);
-            model.add(Constants.WINDOWS_SERVER_2019);
-            model.add(Constants.WINDOWS_SERVER_2016);
+            for (String image : List.of(Constants.UBUNTU_2604_LTS, Constants.UBUNTU_2404_LTS, Constants.UBUNTU_2204_LTS,
+                    Constants.WINDOWS_SERVER_2025, Constants.WINDOWS_SERVER_2022, Constants.WINDOWS_SERVER_2019)) {
+                model.add(new ListBoxModel.Option(image, image, image.equals(current)));
+            }
+            if (Constants.WINDOWS_SERVER_2016.equals(current)) {
+                model.add(new ListBoxModel.Option(Messages.AzureVMAgentTemplate_builtInImage_unsupported(current),
+                        current, true));
+            }
             return model;
         }
 

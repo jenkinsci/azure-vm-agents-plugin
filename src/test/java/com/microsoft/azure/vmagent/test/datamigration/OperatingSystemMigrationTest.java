@@ -12,6 +12,7 @@ import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import hudson.model.Items;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import hudson.util.ListBoxModel;
 import java.util.List;
 import java.util.Map;
 import jenkins.model.JenkinsLocationConfiguration;
@@ -276,10 +277,21 @@ class OperatingSystemMigrationTest {
         template.setBuiltInImage("Ubuntu 20.04 LTS");
         assertThat(template.getBuiltInImage(), is("Ubuntu 22.04 LTS"));
 
-        List<String> offered = j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class)
-                .doFillBuiltInImageItems().stream().map(option -> option.value).toList();
-        assertThat(offered, hasItem("Ubuntu 26.04 LTS"));
-        assertThat(offered, not(hasItem("Ubuntu 20.04 LTS")));
+        AzureVMAgentTemplate.DescriptorImpl descriptor =
+                j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        ListBoxModel offered = descriptor.getBuiltInImageItems(null);
+        assertThat(offered.get(0).value, is("Ubuntu 26.04 LTS"));
+        List<String> values = offered.stream().map(option -> option.value).toList();
+        assertThat(values, not(hasItem("Ubuntu 20.04 LTS")));
+        assertThat(values, not(hasItem("Windows Server 2016")));
+        assertThat(new AzureVMTemplateBuilder().build().getBuiltInImage(), is("Ubuntu 26.04 LTS"));
+
+        // still shown, and selected, for a template that uses Windows Server 2016
+        template.setBuiltInImage("Windows Server 2016");
+        ListBoxModel.Option windows2016 = descriptor.getBuiltInImageItems(template).stream()
+                .filter(option -> option.value.equals("Windows Server 2016")).findFirst().orElseThrow();
+        assertThat(windows2016.selected, is(true));
+        assertThat(windows2016.name, containsString("no longer supported"));
         assertThat(AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.keySet(), hasItem("Ubuntu 26.04 LTS"));
     }
 

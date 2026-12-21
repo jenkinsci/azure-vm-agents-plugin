@@ -25,6 +25,10 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     const index = Array.from(osSelect.options).findIndex((option) => option.textContent.trim() === osName);
     if (index >= 0 && osSelect.selectedIndex !== index) {
       osSelect.selectedIndex = index;
+      if (!osSelect.hasAttribute("data-read-only")) {
+        // a disabled select gets no change event in some browsers; sync disables it again
+        osSelect.disabled = false;
+      }
       osSelect.dispatchEvent(new Event("change"));
     }
   }

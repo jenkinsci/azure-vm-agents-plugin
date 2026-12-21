@@ -41,7 +41,13 @@
                   inline="true">
       <f:entry title="${%Built_In_Image_Name}" field="builtInImage"
                description="${%Built_In_Image_description}">
-        <f:select/>
+        <div class="jenkins-select">
+          <select name="_.builtInImage" class="jenkins-select__input">
+            <j:forEach var="option" items="${descriptor.getBuiltInImageItems(instance)}">
+              <f:option value="${option.value}" selected="${option.selected}">${option.name}</f:option>
+            </j:forEach>
+          </select>
+        </div>
       </f:entry>
 
       <f:entry title="${%Pre_Installed_Tools}">
