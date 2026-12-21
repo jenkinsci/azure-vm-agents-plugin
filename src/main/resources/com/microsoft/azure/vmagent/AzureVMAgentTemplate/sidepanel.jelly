@@ -6,11 +6,6 @@
       <l:task href="." icon="symbol-settings"
               title="${app.hasPermission(app.ADMINISTER) ? '%Configure' : '%View Configuration'}"/>
       <l:task href="../../templates" icon="symbol-details" title="${%Agent templates}"/>
-      <l:task href="#general-configuration" icon="symbol-details" title="${%General Configuration}"/>
-      <l:task href="#networking" icon="symbol-details" title="${%Networking}"/>
-      <l:task href="#node-properties" icon="symbol-details" title="${%Node Properties}"/>
-      <l:task href="#image-configuration" icon="symbol-details" title="${%Image Configuration}"/>
-      <l:task href="#vm-first-startup-configuration" icon="symbol-details" title="${%VM first startup configuration}"/>
       <t:actions />
     </l:tasks>
   </l:side-panel>

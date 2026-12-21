@@ -5,7 +5,6 @@
            help="/plugin/azure-vm-agents/help-templateName.html">
     <f:textbox/>
   </f:entry>
-  <div id="general-configuration"/>
   <f:section title="${%General_Configuration}">
 
     <f:entry title="${%Template_Description}" field="templateDesc"
@@ -158,7 +157,6 @@
     </f:entry>
   </f:section>
 
-  <div id="networking"/>
   <f:section title="${%Networking}"
              description="${%Networking_description}">
     <f:entry title="${%VirtualNetwork_Name}" field="virtualNetworkName"
@@ -194,10 +192,8 @@
     </f:entry>
   </f:section>
 
-  <div id="node-properties"/>
   <f:descriptorList title="${%Node Properties}" field="nodeProperties" descriptors="${descriptor.nodePropertyDescriptors}" />
 
-  <div id="image-configuration"/>
   <f:section title="${%Image_Configuration}">
 
     <f:radioBlock name="imageTopLevelType" value="basic" title="${%Built_In_Image}"
@@ -334,7 +330,6 @@
     </f:radioBlock>
   </f:section>
 
-  <div id="vm-first-startup-configuration"/>
   <f:section title="${%Initialization_Configuration}">
     <f:entry title="${%Init_Script}" field="initScript" help="/plugin/azure-vm-agents/help-initScript.html">
       <f:textarea/>
