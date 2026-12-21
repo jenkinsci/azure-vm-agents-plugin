@@ -224,8 +224,10 @@ each template it:
 
 Without `storageAccountNameReferenceType` or `resourceGroupReferenceType`, it uses whichever name is set, like the
 plugin did. Templates already in the new format (with `image`) are left as they are, and so are templates and clouds
-whose `imageTopLevelType`, `builtInImage`, `osType`, `storageAccountNameReferenceType` or `resourceGroupReferenceType`
-is a variable: migrate those by hand.
+where a variable decides the image, storage account or resource group: `imageTopLevelType`, `builtInImage`, `osType`,
+`storageAccountNameReferenceType`, `resourceGroupReferenceType`, the `uri`, `id` or `galleryName` of
+`imageReference`, or, without a reference type, the new or existing storage account or resource group name. Migrate
+those by hand.
 
 It leaves settings that now have a default as they are: remove them if you like, an export leaves them out.
 Running it on a file it has already migrated changes nothing.
