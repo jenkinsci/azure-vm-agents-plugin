@@ -6,6 +6,7 @@ import hudson.model.Descriptor;
 import hudson.util.ListBoxModel;
 import java.io.Serializable;
 import java.util.List;
+import jenkins.model.Jenkins;
 import org.kohsuke.stapler.verb.POST;
 
 /**
@@ -44,6 +45,8 @@ public abstract class AzureOSConfiguration extends AbstractDescribableImpl<Azure
 
         @POST
         public ListBoxModel doFillLicenseTypeItems() {
+            // the license types are not secret, everyone who can see the template can see them
+            Jenkins.get().checkPermission(Jenkins.SYSTEM_READ);
             ListBoxModel model = new ListBoxModel();
             for (String licenseType : getLicenseTypes()) {
                 model.add(licenseType);

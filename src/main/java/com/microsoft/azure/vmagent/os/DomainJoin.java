@@ -84,6 +84,9 @@ public class DomainJoin extends AbstractDescribableImpl<DomainJoin> implements S
 
         @POST
         public FormValidation doCheckDomainName(@QueryParameter String value) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return FormValidation.ok();
+            }
             if (Util.fixEmptyAndTrim(value) == null) {
                 return FormValidation.error(Messages.DomainJoin_DomainNameRequired());
             }
@@ -92,6 +95,9 @@ public class DomainJoin extends AbstractDescribableImpl<DomainJoin> implements S
 
         @POST
         public FormValidation doCheckCredentialsId(@QueryParameter String value) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return FormValidation.ok();
+            }
             if (Util.fixEmpty(value) == null) {
                 return FormValidation.error(Messages.DomainJoin_CredentialsRequired());
             }

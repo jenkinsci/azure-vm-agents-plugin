@@ -154,6 +154,9 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
         @POST
         public FormValidation doCheckAgentServiceCredentialsId(
                 @QueryParameter String value, @RelativePath("..") @QueryParameter String initScript) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return FormValidation.ok();
+            }
             if (Util.fixEmpty(value) != null && Util.fixEmptyAndTrim(initScript) == null) {
                 return FormValidation.warning(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript());
             }

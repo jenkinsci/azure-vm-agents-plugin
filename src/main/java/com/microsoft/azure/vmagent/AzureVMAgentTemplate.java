@@ -1951,6 +1951,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         @POST
         public FormValidation doCheckUseEntraIdForStorageAccount(
                 @QueryParameter boolean value, @QueryParameter boolean enableUAMI) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return FormValidation.ok();
+            }
             if (value && !enableUAMI) {
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
@@ -1959,6 +1962,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
         @POST
         public FormValidation doCheckEphemeralOSDisk(@QueryParameter boolean value, @QueryParameter String diskType) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return FormValidation.ok();
+            }
             if (value && Constants.DISK_UNMANAGED.equals(diskType)) {
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EphemeralNeedsManagedDisk());
             }
