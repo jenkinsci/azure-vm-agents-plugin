@@ -72,6 +72,7 @@ import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.util.*;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import com.sshtools.common.publickey.InvalidPassphraseException;
 import com.sshtools.common.ssh.SshException;
@@ -233,7 +234,6 @@ public final class AzureVMManagementServiceDelegate {
             int numberOfAgents,
             AzureVMAgentCleanUpTask.DeploymentRegistrar deploymentRegistrar) throws AzureCloudException, IOException {
 
-        InputStream embeddedTemplate = null;
         String scriptUri = null;
         try {
             LOGGER.log(Level.INFO, "Initializing deployment for {0} agentTemplate(s) {1}",
@@ -248,12 +248,6 @@ public final class AzureVMManagementServiceDelegate {
             final String locationName = AzureUtil.getLocationNameByLabel(template.getLocation());
             final String storageAccountName = template.getStorageAccountName();
             final String storageAccountType = template.getStorageAccountType();
-            final String diskType = template.getDiskType();
-            final boolean ephemeralOSDisk = template.isEphemeralOSDisk();
-            final boolean encryptionAtHost = template.isEncryptionAtHost();
-            final boolean disableWindowsUpdates = template.isDisableWindowsUpdates();
-
-            final int osDiskSize = template.getOsDiskSize();
 
             if (
                     Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW.equals(template.getResourceGroupReferenceType()) &&
@@ -280,404 +274,43 @@ public final class AzureVMManagementServiceDelegate {
             //So create StorageAccount and get suffix
             createStorageAccount(azureClient, storageAccountType, storageAccountName, locationName, resourceGroupName, template.getTemplateName(), tags);
             StorageAccount storageAccount = getStorageAccount(azureClient, storageAccountName, resourceGroupName);
-            String blobEndpointSuffix = getBlobEndpointSuffixForTemplate(storageAccount);
 
-
-            boolean isBasic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
-            ImageReferenceType referenceType = template.getImageReference().getType();
-
-            // the launch method is checked below, a template without a launcher uses SSH
-            boolean preInstallSSH = template.isPreInstallSsh();
-
-            final boolean preInstallSshInWindows = properties.get("osType").equals(Constants.OS_TYPE_WINDOWS)
-                    && properties.get("agentLaunchMethod").equals(Constants.LAUNCH_METHOD_SSH)
-                    && (isBasic || referenceType == ImageReferenceType.REFERENCE
-                    || preInstallSSH);
-
-            boolean windows = properties.get("osType").equals(Constants.OS_TYPE_WINDOWS);
-            boolean inboundAgent = properties.get("agentLaunchMethod").equals(Constants.LAUNCH_METHOD_JNLP);
-            boolean useCustomScriptExtension
-                    = preInstallSshInWindows
-                    || windows
-                    && StringUtils.isNotBlank((String) properties.get("initScript"))
-                    && inboundAgent;
-
-            if (!useCustomScriptExtension && !windows && inboundAgent) {
-                useCustomScriptExtension = true;
+            DeploymentInputs inputs = new DeploymentInputs();
+            inputs.vmBaseName = vmBaseName;
+            inputs.count = numberOfAgents;
+            inputs.location = locationName;
+            inputs.deploymentTag = deploymentRegistrar.getDeploymentTag().get();
+            inputs.cloudName = cloudName;
+            inputs.tags = tags;
+            inputs.properties = properties;
+            inputs.blobEndpointSuffix = getBlobEndpointSuffixForTemplate(storageAccount);
+            inputs.jenkinsUrl = fixEmpty(Jenkins.get().getRootUrl());
+            for (int i = 0; i < numberOfAgents; i++) {
+                inputs.agentSecrets.add(JnlpAgentReceiver.SLAVE_SECRET.mac(String.format("%s%d", vmBaseName, i)));
+            }
+            if (!resolveImage(template, inputs)) {
+                return null;
             }
 
-            // check if a custom image id has been provided otherwise work with publisher and offer
-            boolean useManagedDisk = diskType.equals(Constants.DISK_MANAGED);
-            String msg;
-            String templateLocation;
-            boolean useCustomImage = !isBasic && referenceType == ImageReferenceType.CUSTOM;
-            if (useCustomScriptExtension) {
-                if (useManagedDisk) {
-                    msg = "Use embedded deployment template (with script and managed) {0}";
-                    if (useCustomImage) {
-                        templateLocation = EMBEDDED_TEMPLATE_IMAGE_WITH_SCRIPT_MANAGED_FILENAME;
-                    } else {
-                        templateLocation = (referenceType == ImageReferenceType.CUSTOM_IMAGE
-                                || referenceType == ImageReferenceType.GALLERY)
-                                ? EMBEDDED_TEMPLATE_IMAGE_ID_WITH_SCRIPT_MANAGED_FILENAME
-                                : EMBEDDED_TEMPLATE_WITH_SCRIPT_MANAGED_FILENAME;
-                    }
-                } else {
-                    msg = "Use embedded deployment template (with script) {0}";
-                    templateLocation = useCustomImage
-                            ? EMBEDDED_TEMPLATE_IMAGE_WITH_SCRIPT_FILENAME
-                            : EMBEDDED_TEMPLATE_WITH_SCRIPT_FILENAME;
-                }
-            } else {
-                if (useManagedDisk) {
-                    msg = "Use embedded deployment template (with managed) {0}";
-                    if (useCustomImage) {
-                        templateLocation = EMBEDDED_TEMPLATE_IMAGE_WITH_MANAGED_FILENAME;
-                    } else {
-                        templateLocation = (referenceType == ImageReferenceType.CUSTOM_IMAGE
-                                || referenceType == ImageReferenceType.GALLERY)
-                                ? EMBEDDED_TEMPLATE_IMAGE_ID_WITH_MANAGED_FILENAME
-                                : EMBEDDED_TEMPLATE_WITH_MANAGED_FILENAME;
-                    }
-                } else {
-                    msg = "Use embedded deployment template {0}";
-                    templateLocation = useCustomImage
-                            ? EMBEDDED_TEMPLATE_IMAGE_FILENAME
-                            : EMBEDDED_TEMPLATE_FILENAME;
-                }
-            }
-            LOGGER.log(Level.INFO, msg, templateLocation);
-            embeddedTemplate = AzureVMManagementServiceDelegate.class.getResourceAsStream(
-                    templateLocation);
-
-            final JsonNode tmp = MAPPER.readTree(embeddedTemplate);
-            // LUNs of the image's own data disks, listed so they are deleted with the VM by default
-            final List<Integer> imageDataDiskLuns = new ArrayList<>();
-
-            if (useCustomScriptExtension) {
-                ArrayNode resources = (ArrayNode) tmp.get("resources");
-                for (JsonNode resource : resources) {
-                    String type = resource.get("type").asText();
-                    if (type.contains("virtualMachine")) {
-                        ArrayNode vmResources = (ArrayNode) resource.get("resources");
-                        vmResources.remove(windows ? 1 : 0);
-                    }
-                }
-            }
-
-            // Add count variable for loop....
-            final ObjectNode count = MAPPER.createObjectNode();
-            count.put("type", "int");
-            count.put("defaultValue", numberOfAgents);
-            ((ObjectNode) tmp.get("parameters")).replace("count", count);
-
-            putVariable(tmp, "vmName", vmBaseName);
-            putVariable(tmp, "location", locationName);
-            putVariable(tmp, "jenkinsTag", Constants.AZURE_JENKINS_TAG_VALUE);
-            putVariable(tmp, "resourceTag", deploymentRegistrar.getDeploymentTag().get());
-            putVariable(tmp, "cloudTag", cloudName);
-            putVariable(tmp, "templateTag", template.getTemplateName());
-            putVariable(tmp, "osDiskStorageAccountType", template.getEffectiveOsDiskStorageAccountType());
-
-            // add purchase plan for image if needed in reference configuration
-            // Image Configuration has four choices, isBasic->Built-in Image, useCustomImage->Custom User Image
-            // getId()->Custom Managed Image, here we need the last one: Image Reference
-            if (!isBasic) {
-                if (referenceType == ImageReferenceType.REFERENCE) {
-                    boolean isImageParameterValid = checkImageParameter(template);
-                    if (isImageParameterValid) {
-                        String imageVersion = StringUtils.isNotEmpty(template.getImageReference().getVersion())
-                                ? template.getImageReference().getVersion() : "latest";
-                        VirtualMachineImage image = azureClient.virtualMachineImages().getImage(
-                                locationName,
-                                template.getImageReference().getPublisher(),
-                                template.getImageReference().getOffer(),
-                                template.getImageReference().getSku(),
-                                imageVersion
-                        );
-                        if (image != null) {
-                            PurchasePlan plan = image.plan();
-                            if (plan != null) {
-                                ArrayNode resources = (ArrayNode) tmp.get("resources");
-                                for (JsonNode resource : resources) {
-                                    String type = resource.get("type").asText();
-                                    if (type.contains("virtualMachine")) {
-                                        ObjectNode planNode = MAPPER.createObjectNode();
-                                        planNode.put("name", plan.name());
-                                        planNode.put("publisher", plan.publisher());
-                                        planNode.put("product", plan.product());
-                                        ((ObjectNode) resource).replace("plan", planNode);
-                                    }
-                                }
-                            }
-                        } else {
-                            LOGGER.log(Level.SEVERE, "Failed to find the image with publisher:{0} offer:{1} sku:{2} " +
-                                    "version:{3} when trying to add purchase plan to ARM template", new Object[]{
-                                    template.getImageReference().getPublisher(),
-                                    template.getImageReference().getOffer(),
-                                    template.getImageReference().getSku(),
-                                    imageVersion});
-                        }
-                    }
-                } else if (referenceType == ImageReferenceType.CUSTOM_IMAGE) {
-                    String id = template.getImageReference().getId();
-                    VirtualMachineCustomImage customImage = azureClient.virtualMachineCustomImages().getById(id);
-                    if (customImage != null) {
-                        if (customImage.dataDiskImages() != null) {
-                            imageDataDiskLuns.addAll(customImage.dataDiskImages().keySet());
-                        }
-                        Map<String, String> imageTags = customImage.tags();
-                        if (imageTags != null) {
-                            String planInfo = imageTags.get("PlanInfo");
-                            String planProduct = imageTags.get("PlanProduct");
-                            String planPublisher = imageTags.get("PlanPublisher");
-
-                            if (StringUtils.isNotBlank(planInfo) && StringUtils.isNotBlank(planProduct)
-                                    && StringUtils.isNotBlank(planPublisher)) {
-                                ArrayNode resources = (ArrayNode) tmp.get("resources");
-                                for (JsonNode resource : resources) {
-                                    String type = resource.get("type").asText();
-                                    if (type.contains("virtualMachine")) {
-                                        ObjectNode planNode = MAPPER.createObjectNode();
-                                        planNode.put("name", planInfo);
-                                        planNode.put("publisher", planPublisher);
-                                        planNode.put("product", planProduct);
-                                        ((ObjectNode) resource).replace("plan", planNode);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            boolean msiEnabled = template.isEnableMSI();
-            boolean uamiEnabled = template.isEnableUAMI();
-
-            boolean osDiskSizeChanged = osDiskSize > 0;
-
-            final AzureAvailabilityType availabilityType = template.getAvailabilityType();
-            final String availabilitySet = availabilityType instanceof AvailabilitySet ?
-                    ((AvailabilitySet) availabilityType).getName() : null;
-
-            final String vmssName = availabilityType instanceof VirtualMachineScaleSet ?
-                    ((VirtualMachineScaleSet) availabilityType).getName() : null;
-
-            boolean availabilitySetEnabled = availabilitySet != null;
-            boolean availabilityZoneEnabled = availabilityType instanceof AvailabilityZone;
-            boolean vmssEnabled = vmssName != null;
-            boolean isSpecializedImage = false;
-            if (template.getImageReference() != null) {
-                isSpecializedImage = template.getImageReference().getGalleryImageSpecialized();
-            }
-            if (msiEnabled || uamiEnabled || osDiskSizeChanged || availabilitySetEnabled || isSpecializedImage || vmssEnabled || availabilityZoneEnabled) {
-                ArrayNode resources = (ArrayNode) tmp.get("resources");
-                for (JsonNode resource : resources) {
-                    String type = resource.get("type").asText();
-                    if (type.contains("virtualMachine")) {
-                        // Determine if User assigned, System assigned or both
-                        // types of identity should be requested.
-                        // https://docs.microsoft.com/en-us/rest/api/compute/virtualmachines/createorupdate#resourceidentitytype
-                        if (msiEnabled && uamiEnabled) {
-                            String uamiID = template.getUamiID();
-                            ObjectNode identityNode = MAPPER.createObjectNode();
-                            identityNode.put("type", "SystemAssigned, UserAssigned");
-                            ObjectNode resourceId = MAPPER.createObjectNode();
-                            resourceId.replace(uamiID, MAPPER.createObjectNode());
-                            identityNode.replace("userAssignedIdentities", resourceId);
-
-                            ((ObjectNode) resource).replace("identity", identityNode);
-                        } else if (msiEnabled) {
-                            ObjectNode identityNode = MAPPER.createObjectNode();
-                            identityNode.put("type", "systemAssigned");
-                            ((ObjectNode) resource).replace("identity", identityNode);
-                        } else if (uamiEnabled) {
-                            String uamiID = template.getUamiID();
-                            ObjectNode identityNode = MAPPER.createObjectNode();
-                            identityNode.put("type", "UserAssigned");
-                            ObjectNode resourceId = MAPPER.createObjectNode();
-                            resourceId.replace(uamiID, MAPPER.createObjectNode());
-                            identityNode.replace("userAssignedIdentities", resourceId);
-
-                            ((ObjectNode) resource).replace("identity", identityNode);
-                        }
-
-                        if (osDiskSizeChanged) {
-                            JsonNode jsonNode = resource.get("properties").get("storageProfile").get("osDisk");
-                            ((ObjectNode) jsonNode).replace("diskSizeGB", new IntNode(osDiskSize));
-                        }
-                        if (availabilitySetEnabled) {
-                            ObjectNode availabilitySetNode = MAPPER.createObjectNode();
-                            availabilitySetNode.put("id", String.format(
-                                    "[resourceId('Microsoft.Compute/availabilitySets', '%s')]", availabilitySet));
-                            JsonNode propertiesNode = resource.get("properties");
-                            ((ObjectNode) propertiesNode).replace("availabilitySet",
-                                    availabilitySetNode);
-                        }
-                        if (vmssEnabled) {
-                            ObjectNode vmssNode = MAPPER.createObjectNode();
-                            vmssNode.put("id", String.format(
-                                    "[resourceId('Microsoft.Compute/virtualMachineScaleSets', '%s')]", vmssName));
-                            JsonNode propertiesNode = resource.get("properties");
-                            ((ObjectNode) propertiesNode).replace("virtualMachineScaleSet",
-                                    vmssNode);
-                        }
-
-                        if (availabilityZoneEnabled) {
-                            String zone = ((AvailabilityZone) availabilityType).getZone();
-                            if (StringUtils.isNotBlank(zone)) {
-                                if (zone.equals(AvailabilityZone.AZURE_SELECTED)) {
-                                    ObjectNode placementNode = MAPPER.createObjectNode();
-                                    placementNode.put("zonePlacementPolicy", "Any");
-                                    ((ObjectNode) resource).replace("placement", placementNode);
-                                } else {
-                                    ArrayNode zonesNode = MAPPER.createArrayNode();
-                                    zonesNode.add(zone);
-                                    ((ObjectNode) resource).replace("zones", zonesNode);
-                                }
-                            }
-                        }
-
-                        if (isSpecializedImage) {
-                            // For specialized image remove the osProfile from the properties of the VirtualMachine resource
-                            JsonNode propertiesNode = resource.get("properties");
-                           ((ObjectNode) propertiesNode).remove("osProfile");
-                        }
-                    }
-                }
-            }
-
-            if (disableWindowsUpdates) {
-                addWindowsConfiguration(tmp);
-            }
-
-            ArrayNode resources = (ArrayNode) tmp.get("resources");
-
-            for (JsonNode resource : resources) {
-                injectCustomTag(resource, tags);
-            }
-
-            copyVariableIfNotBlank(tmp, properties, "imageId");
-            copyVariableIfNotBlank(tmp, properties, "imagePublisher");
-            copyVariableIfNotBlank(tmp, properties, "imageOffer");
-            copyVariableIfNotBlank(tmp, properties, "imageSku");
-            copyVariableIfNotBlank(tmp, properties, "imageVersion");
-            copyVariableIfNotBlank(tmp, properties, "osType");
-            putVariable(tmp, "ephemeralOSDisk", Boolean.toString(ephemeralOSDisk));
-            putVariable(tmp, "encryptionAtHost", Boolean.toString(encryptionAtHost));
-            putVariableIfNotBlank(tmp, "image", template.getImageReference().getUri());
-
-            String imageId = getImageId(properties);
-
-            // Gallery Image is a special case for custom image, reuse the logic of custom image by replacing the imageId here
-            if (!isBasic && referenceType == ImageReferenceType.GALLERY) {
-                GalleryImageVersion galleryImageVersion;
-                String galleryImageVersionStr = template.getImageReference().getGalleryImageVersion();
-                String galleryImageDefinition = template.getImageReference().getGalleryImageDefinition();
-                String gallerySubscriptionId = template.getImageReference().getGallerySubscriptionId();
-                String galleryResourceGroup = template.getImageReference().getGalleryResourceGroup();
-                String galleryName = template.getImageReference().getGalleryName();
-                if (StringUtils.isBlank(galleryImageVersionStr) || StringUtils.isBlank(galleryImageDefinition) ||
-                        StringUtils.isBlank(galleryResourceGroup) || StringUtils.isBlank(galleryName)) {
-                    throw AzureCloudException.create("One of gallery name, gallery image version, image definition and image resource group "
-                            + "is blank.");
-                }
-                AzureResourceManager client = AzureResourceManagerCache.get(azureCredentialsId, gallerySubscriptionId);
-                if (client == null) {
-                    return null;
-                }
-                if (Constants.VERSION_LATEST.equals(galleryImageVersionStr)) {
-                    galleryImageVersion = getGalleryImageLatestVersion(galleryResourceGroup,
-                            galleryName, galleryImageDefinition, client);
-                } else {
-                    galleryImageVersion = client.galleryImageVersions()
-                            .getByGalleryImage(galleryResourceGroup, galleryName,
-                                    galleryImageDefinition, galleryImageVersionStr);
-                }
-                if (galleryImageVersion == null) {
-                    throw AzureCloudException.create("Can not find the right version for the gallery image.");
-                }
-                imageId = galleryImageVersion.id();
-                LOGGER.log(Level.INFO, "Create VM with gallery image id {0}", new Object[]{imageId});
-                putVariableIfNotBlank(tmp, "imageId", imageId);
-                if (galleryImageVersion.storageProfile() != null
-                        && galleryImageVersion.storageProfile().dataDiskImages() != null) {
-                    galleryImageVersion.storageProfile().dataDiskImages()
-                            .forEach(disk -> imageDataDiskLuns.add(disk.lun()));
-                }
-
-                Map<String, String> imageTags = galleryImageVersion.tags();
-                if (imageTags != null) {
-                    String planInfo = imageTags.get("PlanInfo");
-                    String planProduct = imageTags.get("PlanProduct");
-                    String planPublisher = imageTags.get("PlanPublisher");
-
-                    if (StringUtils.isNotBlank(planInfo) && StringUtils.isNotBlank(planProduct)
-                            && StringUtils.isNotBlank(planPublisher)) {
-                        for (JsonNode resource : resources) {
-                            String type = resource.get("type").asText();
-                            if (type.contains("virtualMachine")) {
-                                ObjectNode planNode = MAPPER.createObjectNode();
-                                planNode.put("name", planInfo);
-                                planNode.put("publisher", planPublisher);
-                                planNode.put("product", planProduct);
-                                ((ObjectNode) resource).replace("plan", planNode);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (imageId != null) {
-                addTagToVm(tmp, "JenkinsImageId", imageId);
-            }
-
+            DeploymentFlags flags = DeploymentFlags.of(template, properties);
             // If using the custom script extension (vs. SSH) to startup the powershell scripts,
-            // add variables for that and upload the init script to the storage account
-            if (useCustomScriptExtension) {
-                String rootUrl = fixEmpty(Jenkins.get().getRootUrl());
-                if (rootUrl == null) {
+            // upload the init script to the storage account
+            if (flags.useCustomScriptExtension) {
+                if (inputs.jenkinsUrl == null) {
                     throw AzureCloudException.create("Jenkins URL must be set");
                 }
-                putVariable(tmp, "jenkinsServerURL", rootUrl);
-                // Calculate the client secrets.  The secrets are based off the machine name,
-                ArrayNode clientSecretsNode = ((ObjectNode) tmp.get("variables")).putArray("clientSecrets");
-                for (int i = 0; i < numberOfAgents; i++) {
-                    clientSecretsNode.add(
-                            JnlpAgentReceiver.SLAVE_SECRET.mac(String.format("%s%d", vmBaseName, i)));
-                }
-                // Upload the startup script to blob storage
                 String scriptName = String.format("%s%s", deploymentName, "init.ps1");
                 String initScript;
-                if (preInstallSshInWindows) {
+                if (flags.preInstallSshInWindows) {
                     initScript = loadScript(PRE_INSTALL_SSH_FILENAME);
                 } else {
                     initScript = (String) properties.get("initScript");
                 }
                 scriptUri = uploadCustomScript(template, scriptName, initScript);
-                putVariable(tmp, "startupScriptURI", scriptUri);
-                putVariable(tmp, "startupScriptName", scriptName);
-
-
+                inputs.startupScriptUri = scriptUri;
+                inputs.startupScriptName = scriptName;
                 if (template.isUseEntraIdForStorageAccount()) {
-                    String uamiClientId = azureClient.identities().getById(template.getUamiID()).clientId();
-
-                    for (JsonNode resource : resources) {
-                        String type = resource.get("type").asText();
-                        if (type.contains("virtualMachine")) {
-                            ArrayNode vmResources = (ArrayNode) resource.get("resources");
-                            JsonNode scriptExtension = vmResources.get(0);
-                            ObjectNode scriptExtensionProperties = (ObjectNode) scriptExtension.get("properties");
-                            ObjectNode protectedSettings = (ObjectNode) scriptExtensionProperties.get("protectedSettings");
-                            protectedSettings.remove("storageAccountName");
-                            protectedSettings.remove("storageAccountKey");
-                            ObjectNode clientId = MAPPER.createObjectNode();
-                            clientId.put("clientId", uamiClientId);
-                            protectedSettings.replace("managedIdentity", clientId);
-                        }
-                    }
-                    ObjectNode parameters = (ObjectNode) tmp.get("parameters");
-                    parameters.remove("storageAccountKey");
+                    inputs.storageIdentityClientId = azureClient.identities().getById(template.getUamiID()).clientId();
                 } else {
                     List<StorageAccountKey> storageKeys = azureClient.storageAccounts()
                             .getByResourceGroup(template.getResourceGroupName(), storageAccountName)
@@ -685,134 +318,23 @@ public final class AzureVMManagementServiceDelegate {
                     if (storageKeys.isEmpty()) {
                         throw AzureCloudException.create("Exception occurred while fetching the storage account key");
                     }
-                    String storageAccountKey = storageKeys.get(0).value();
-
-                    final ObjectNode storageAccountKeyNode = MAPPER.createObjectNode();
-                    storageAccountKeyNode.put("type", "secureString");
-                    storageAccountKeyNode.put("defaultValue", storageAccountKey);
-
-                    // Add the storage account key
-                    ((ObjectNode) tmp.get("parameters")).replace("storageAccountKey", storageAccountKeyNode);
+                    inputs.storageAccountKey = storageKeys.get(0).value();
                 }
             }
 
-            putVariable(tmp, "vmSize", template.getVirtualMachineSize());
-            // Grab the username/pass
-            StandardUsernameCredentials creds = template.getVMCredentials();
-
-            putVariableIfNotBlank(tmp, "storageAccountName", storageAccountName);
-            putVariableIfNotBlank(tmp, "storageAccountType", storageAccountType);
-            putVariableIfNotBlank(tmp, "blobEndpointSuffix", blobEndpointSuffix);
-
-            // Network properties.  If the vnet name isn't blank then
-            // then subnet name can't be either (based on verification rules)
-            if (StringUtils.isNotBlank((String) properties.get("virtualNetworkName"))) {
-                copyVariableIfNotBlank(tmp, properties, "virtualNetworkName");
-                copyVariable(tmp, properties, "subnetName");
-                if (StringUtils.isNotBlank((String) properties.get("virtualNetworkResourceGroupName"))) {
-                    copyVariable(tmp, properties, "virtualNetworkResourceGroupName");
-                } else {
-                    putVariable(tmp, "virtualNetworkResourceGroupName", resourceGroupName);
-                }
-            } else {
-                addDefaultVNetResourceNode(tmp, resourceGroupName, tags);
+            if (!(Boolean) properties.get("usePrivateIP")
+                    && template.getAvailabilityType() instanceof VirtualMachineScaleSet scaleSet) {
+                inputs.scaleSetZones = azureClient.virtualMachineScaleSets()
+                        .getByResourceGroup(resourceGroupName, scaleSet.getName())
+                        .availabilityZones()
+                        .stream()
+                        .map(ExpandableStringEnum::toString)
+                        .collect(Collectors.toList());
             }
 
-            if (template.isSpotInstance()) {
-                addSpotInstance(tmp);
-            }
-            
-            if (template.isTrustedLaunch()) {
-                addTrustedLaunch(tmp);
-            }
+            resolveCredentials(template, inputs);
 
-            if (!(Boolean) properties.get("usePrivateIP")) {
-                List<String> availabilityZones = new ArrayList<>();
-                if (availabilityType instanceof VirtualMachineScaleSet) {
-                    var name = ((VirtualMachineScaleSet) availabilityType).getName();
-
-                    availabilityZones = azureClient.virtualMachineScaleSets()
-                            .getByResourceGroup(resourceGroupName, name)
-                            .availabilityZones()
-                            .stream()
-                            .map(ExpandableStringEnum::toString)
-                            .collect(Collectors.toList());
-                }
-
-                addPublicIPResourceNode(tmp, tags, availabilityZones);
-            }
-
-            if (template.isAcceleratedNetworking()) {
-              addAcceleratedNetworking(tmp);
-            }
-
-            if (StringUtils.isNotBlank((String) properties.get("nsgName"))) {
-                addNSGNode(tmp, (String) properties.get("nsgName"));
-            }
-
-            if (useManagedDisk) {
-                addManagedDataDisks(tmp, template.getDataDisks(), imageDataDiskLuns);
-            }
-
-            final ObjectNode parameters = MAPPER.createObjectNode();
-
-            defineParameter(tmp, "adminUsername", "string");
-            putParameter(parameters, "adminUsername", creds.getUsername());
-
-            defineParameter(tmp, "authenticationType", "string");
-            defineParameter(tmp, "adminPasswordOrKey", "secureString");
-            if (creds instanceof StandardUsernamePasswordCredentials) {
-                StandardUsernamePasswordCredentials passwordCredentials = (StandardUsernamePasswordCredentials) creds;
-                String adminPassword = passwordCredentials.getPassword().getPlainText();
-                putParameter(parameters, "adminPasswordOrKey", adminPassword);
-                putParameter(parameters, "authenticationType", "password");
-
-                if (windows && template.isAutoLogonEnabled()) {
-                    if (isSpecializedImage) {
-                        throw AzureCloudException.create("Auto-logon is not supported for specialized images");
-                    }
-                    String rootUrl = fixEmpty(Jenkins.get().getRootUrl());
-                    var autoLogon = template.getAutoLogon();
-                    if (rootUrl == null && StringUtils.isNotBlank(autoLogon.getScript())) {
-                        throw AzureCloudException.create("Jenkins URL must be set");
-                    }
-                    List<String> agentSecrets = new ArrayList<>();
-                    for (int i = 0; i < numberOfAgents; i++) {
-                        agentSecrets.add(JnlpAgentReceiver.SLAVE_SECRET.mac(String.format("%s%d", vmBaseName, i)));
-                    }
-                    addAutoLogonConfiguration(tmp, parameters, creds.getUsername(), adminPassword,
-                            autoLogon.getScript(), rootUrl, agentSecrets);
-                }
-            } else {
-                if (windows && template.isAutoLogonEnabled()) {
-                    throw AzureCloudException.create("Auto-logon requires username/password credentials");
-                }
-                SSHUserPrivateKey sshCredentials = (SSHUserPrivateKey) creds;
-                String privateKey = sshCredentials.getPrivateKeys().get(0);
-                String rsaPublicKey = KeyDecoder.getPublicKey(privateKey, Secret.toString(sshCredentials.getPassphrase()));
-                putParameter(parameters, "adminPasswordOrKey", rsaPublicKey);
-                putParameter(parameters, "authenticationType", "key");
-            }
-
-            if (StringUtils.isNotBlank(template.getDomainName())
-                    && StringUtils.isNotBlank(template.getDomainJoinCredentialsId())) {
-                if (!windows) {
-                    throw AzureCloudException.create("Domain join is only supported for Windows agents");
-                }
-                addDomainJoinExtension(tmp, template, parameters);
-            }
-
-            if (StringUtils.isNotBlank(template.getAgentServiceCredentialsId())) {
-                if (!(useCustomScriptExtension && windows && inboundAgent)) {
-                    throw AzureCloudException.create(
-                            "Agent service credentials require a Windows inbound agent with an init script");
-                }
-                addAgentServiceCredentials(tmp, template, parameters);
-            }
-
-            if (template.getLicenseType() != null && !Constants.NO_LICENSE_TYPE.contains(template.getLicenseType())) {
-                addLicenseType(tmp, template.getLicenseType());
-            }
+            Deployment deployment = buildDeployment(template, inputs);
 
             // Register the deployment for cleanup
             deploymentRegistrar.registerDeployment(
@@ -820,12 +342,12 @@ public final class AzureVMManagementServiceDelegate {
                     template.isUseEntraIdForStorageAccount());
             // Create the deployment
 
-            String templateJson = tmp.toString();
+            String templateJson = deployment.template().toString();
             LOGGER.log(Level.FINE, templateJson);
             azureClient.deployments().define(deploymentName)
                     .withExistingResourceGroup(template.getResourceGroupName())
                     .withTemplate(templateJson)
-                    .withParameters(parameters.toString())
+                    .withParameters(deployment.parameters().toString())
                     .withMode(DeploymentMode.INCREMENTAL)
                     .beginCreate();
             return new AzureVMDeploymentInfo(deploymentName, vmBaseName, numberOfAgents);
@@ -847,14 +369,616 @@ public final class AzureVMManagementServiceDelegate {
                 LOGGER.log(Level.WARNING, "Delete initScript failed: {0}", scriptUri);
             }
             throw AzureCloudException.create(e);
-        } finally {
-            if (embeddedTemplate != null) {
-                embeddedTemplate.close();
+        }
+    }
+
+    /**
+     * What a deployment needs besides the template that comes from Azure or Jenkins, resolved before the ARM template is
+     * built, so that building it needs neither.
+     */
+    static final class DeploymentInputs {
+
+        String vmBaseName;
+        int count;
+        String location;
+        String deploymentTag;
+        String cloudName;
+        /** The cloud's tags, then the template's. */
+        List<AzureTagPair> tags = new ArrayList<>();
+        /** See {@link AzureVMAgentTemplate#getTemplateProperties(AzureVMAgentTemplate)}. */
+        Map<String, Object> properties;
+        String blobEndpointSuffix;
+        /** The purchase plan of the image, from the marketplace or the tags of a managed or gallery image. */
+        @CheckForNull
+        PurchasePlan plan;
+        /** The LUNs of the data disks of a managed or gallery image. */
+        List<Integer> imageDataDiskLuns = new ArrayList<>();
+        /** The id of the gallery image version to use. */
+        @CheckForNull
+        String galleryImageVersionId;
+        @CheckForNull
+        String jenkinsUrl;
+        /** The secrets inbound agents connect with, one per virtual machine. */
+        List<String> agentSecrets = new ArrayList<>();
+        /** The init script uploaded to the storage account, for the custom script extension. */
+        @CheckForNull
+        String startupScriptUri;
+        @CheckForNull
+        String startupScriptName;
+        /** The key the custom script extension reads the init script with, unless it uses a managed identity. */
+        @CheckForNull
+        String storageAccountKey;
+        /** The client id of the user assigned identity the custom script extension reads the init script with. */
+        @CheckForNull
+        String storageIdentityClientId;
+        /** The zones of the virtual machine scale set, for the public IP addresses. */
+        List<String> scaleSetZones = new ArrayList<>();
+        String adminUsername;
+        /** The password of the admin user, or null if it logs in with a key. */
+        @CheckForNull
+        String adminPassword;
+        @CheckForNull
+        String adminPublicKey;
+        @CheckForNull
+        String domainJoinUsername;
+        @CheckForNull
+        String domainJoinPassword;
+        @CheckForNull
+        String agentServiceUsername;
+        @CheckForNull
+        String agentServicePassword;
+    }
+
+    /**
+     * The template and parameters of a deployment.
+     */
+    record Deployment(ObjectNode template, ObjectNode parameters) {
+    }
+
+    /**
+     * Which parts of the embedded templates a deployment uses.
+     */
+    static final class DeploymentFlags {
+        final boolean isBasic;
+        final ImageReferenceType referenceType;
+        final boolean windows;
+        final boolean inboundAgent;
+        final boolean preInstallSshInWindows;
+        final boolean useCustomScriptExtension;
+        final boolean useManagedDisk;
+        final boolean useCustomImage;
+
+        private DeploymentFlags(AzureVMAgentTemplate template, Map<String, Object> properties) {
+            isBasic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
+            referenceType = template.getImageReference().getType();
+            // the launch method is checked below, a template without a launcher uses SSH
+            boolean preInstallSSH = template.isPreInstallSsh();
+            preInstallSshInWindows = properties.get("osType").equals(Constants.OS_TYPE_WINDOWS)
+                    && properties.get("agentLaunchMethod").equals(Constants.LAUNCH_METHOD_SSH)
+                    && (isBasic || referenceType == ImageReferenceType.REFERENCE
+                    || preInstallSSH);
+            windows = properties.get("osType").equals(Constants.OS_TYPE_WINDOWS);
+            inboundAgent = properties.get("agentLaunchMethod").equals(Constants.LAUNCH_METHOD_JNLP);
+            boolean customScriptExtension
+                    = preInstallSshInWindows
+                    || windows
+                    && StringUtils.isNotBlank((String) properties.get("initScript"))
+                    && inboundAgent;
+            if (!customScriptExtension && !windows && inboundAgent) {
+                customScriptExtension = true;
+            }
+            useCustomScriptExtension = customScriptExtension;
+            useManagedDisk = template.getDiskType().equals(Constants.DISK_MANAGED);
+            useCustomImage = !isBasic && referenceType == ImageReferenceType.CUSTOM;
+        }
+
+        static DeploymentFlags of(AzureVMAgentTemplate template, Map<String, Object> properties) {
+            return new DeploymentFlags(template, properties);
+        }
+    }
+
+    /**
+     * Looks up the purchase plan, data disks and gallery version of the image.
+     *
+     * @return false if the gallery's subscription cannot be reached
+     */
+    private boolean resolveImage(AzureVMAgentTemplate template, DeploymentInputs inputs) throws AzureCloudException {
+        if (template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
+            return true;
+        }
+        ImageReferenceType referenceType = template.getImageReference().getType();
+        if (referenceType == ImageReferenceType.REFERENCE) {
+            boolean isImageParameterValid = checkImageParameter(template);
+            if (isImageParameterValid) {
+                String imageVersion = StringUtils.isNotEmpty(template.getImageReference().getVersion())
+                        ? template.getImageReference().getVersion() : "latest";
+                VirtualMachineImage image = azureClient.virtualMachineImages().getImage(
+                        inputs.location,
+                        template.getImageReference().getPublisher(),
+                        template.getImageReference().getOffer(),
+                        template.getImageReference().getSku(),
+                        imageVersion
+                );
+                if (image != null) {
+                    inputs.plan = image.plan();
+                } else {
+                    LOGGER.log(Level.SEVERE, "Failed to find the image with publisher:{0} offer:{1} sku:{2} " +
+                            "version:{3} when trying to add purchase plan to ARM template", new Object[]{
+                            template.getImageReference().getPublisher(),
+                            template.getImageReference().getOffer(),
+                            template.getImageReference().getSku(),
+                            imageVersion});
+                }
+            }
+        } else if (referenceType == ImageReferenceType.CUSTOM_IMAGE) {
+            String id = template.getImageReference().getId();
+            VirtualMachineCustomImage customImage = azureClient.virtualMachineCustomImages().getById(id);
+            if (customImage != null) {
+                if (customImage.dataDiskImages() != null) {
+                    inputs.imageDataDiskLuns.addAll(customImage.dataDiskImages().keySet());
+                }
+                inputs.plan = planFromTags(customImage.tags());
+            }
+        } else if (referenceType == ImageReferenceType.GALLERY) {
+            GalleryImageVersion galleryImageVersion;
+            String galleryImageVersionStr = template.getImageReference().getGalleryImageVersion();
+            String galleryImageDefinition = template.getImageReference().getGalleryImageDefinition();
+            String gallerySubscriptionId = template.getImageReference().getGallerySubscriptionId();
+            String galleryResourceGroup = template.getImageReference().getGalleryResourceGroup();
+            String galleryName = template.getImageReference().getGalleryName();
+            if (StringUtils.isBlank(galleryImageVersionStr) || StringUtils.isBlank(galleryImageDefinition) ||
+                    StringUtils.isBlank(galleryResourceGroup) || StringUtils.isBlank(galleryName)) {
+                throw AzureCloudException.create("One of gallery name, gallery image version, image definition and image resource group "
+                        + "is blank.");
+            }
+            AzureResourceManager client = AzureResourceManagerCache.get(azureCredentialsId, gallerySubscriptionId);
+            if (client == null) {
+                return false;
+            }
+            if (Constants.VERSION_LATEST.equals(galleryImageVersionStr)) {
+                galleryImageVersion = getGalleryImageLatestVersion(galleryResourceGroup,
+                        galleryName, galleryImageDefinition, client);
+            } else {
+                galleryImageVersion = client.galleryImageVersions()
+                        .getByGalleryImage(galleryResourceGroup, galleryName,
+                                galleryImageDefinition, galleryImageVersionStr);
+            }
+            if (galleryImageVersion == null) {
+                throw AzureCloudException.create("Can not find the right version for the gallery image.");
+            }
+            inputs.galleryImageVersionId = galleryImageVersion.id();
+            LOGGER.log(Level.INFO, "Create VM with gallery image id {0}", new Object[]{inputs.galleryImageVersionId});
+            if (galleryImageVersion.storageProfile() != null
+                    && galleryImageVersion.storageProfile().dataDiskImages() != null) {
+                galleryImageVersion.storageProfile().dataDiskImages()
+                        .forEach(disk -> inputs.imageDataDiskLuns.add(disk.lun()));
+            }
+            inputs.plan = planFromTags(galleryImageVersion.tags());
+        }
+        return true;
+    }
+
+    /**
+     * @return the purchase plan that the tags of a managed or gallery image name, if any
+     */
+    @CheckForNull
+    private static PurchasePlan planFromTags(@CheckForNull Map<String, String> imageTags) {
+        if (imageTags == null) {
+            return null;
+        }
+        String planInfo = imageTags.get("PlanInfo");
+        String planProduct = imageTags.get("PlanProduct");
+        String planPublisher = imageTags.get("PlanPublisher");
+        if (StringUtils.isNotBlank(planInfo) && StringUtils.isNotBlank(planProduct)
+                && StringUtils.isNotBlank(planPublisher)) {
+            return new PurchasePlan().withName(planInfo).withPublisher(planPublisher).withProduct(planProduct);
+        }
+        return null;
+    }
+
+    /**
+     * Reads the credentials of the admin user, of the domain join and of the agent service.
+     */
+    private static void resolveCredentials(AzureVMAgentTemplate template, DeploymentInputs inputs)
+            throws AzureCloudException, IOException, InvalidPassphraseException, SshException {
+        StandardUsernameCredentials creds = template.getVMCredentials();
+        inputs.adminUsername = creds.getUsername();
+        if (creds instanceof StandardUsernamePasswordCredentials passwordCredentials) {
+            inputs.adminPassword = passwordCredentials.getPassword().getPlainText();
+        } else if (creds instanceof SSHUserPrivateKey sshCredentials) {
+            String privateKey = sshCredentials.getPrivateKeys().get(0);
+            inputs.adminPublicKey = KeyDecoder.getPublicKey(
+                    privateKey, Secret.toString(sshCredentials.getPassphrase()));
+        }
+        if (StringUtils.isNotBlank(template.getDomainName())
+                && StringUtils.isNotBlank(template.getDomainJoinCredentialsId())) {
+            StandardUsernameCredentials domain = AzureUtil.getCredentials(template.getDomainJoinCredentialsId());
+            inputs.domainJoinUsername = domain.getUsername();
+            if (domain instanceof StandardUsernamePasswordCredentials password) {
+                inputs.domainJoinPassword = password.getPassword().getPlainText();
+            }
+        }
+        if (StringUtils.isNotBlank(template.getAgentServiceCredentialsId())) {
+            StandardUsernameCredentials service = AzureUtil.getCredentials(template.getAgentServiceCredentialsId());
+            inputs.agentServiceUsername = service.getUsername();
+            if (service instanceof StandardUsernamePasswordCredentials password) {
+                inputs.agentServicePassword = password.getPassword().getPlainText();
             }
         }
     }
 
-    private String getImageId(Map<String, Object> properties) {
+    /**
+     * Builds the ARM template and parameters of a deployment, from the template and what was resolved for it.
+     */
+    static Deployment buildDeployment(AzureVMAgentTemplate template, DeploymentInputs inputs)
+            throws AzureCloudException, IOException {
+        Map<String, Object> properties = inputs.properties;
+        DeploymentFlags flags = DeploymentFlags.of(template, properties);
+        final boolean isBasic = flags.isBasic;
+        final ImageReferenceType referenceType = flags.referenceType;
+        final boolean windows = flags.windows;
+        final boolean inboundAgent = flags.inboundAgent;
+        final boolean useCustomScriptExtension = flags.useCustomScriptExtension;
+        final boolean useManagedDisk = flags.useManagedDisk;
+        final boolean useCustomImage = flags.useCustomImage;
+        final int numberOfAgents = inputs.count;
+        final String vmBaseName = inputs.vmBaseName;
+        final String locationName = inputs.location;
+        final String storageAccountName = template.getStorageAccountName();
+        final String storageAccountType = template.getStorageAccountType();
+        final String resourceGroupName = template.getResourceGroupName();
+        final List<AzureTagPair> tags = inputs.tags;
+        final int osDiskSize = template.getOsDiskSize();
+
+        String msg;
+        String templateLocation;
+        if (useCustomScriptExtension) {
+            if (useManagedDisk) {
+                msg = "Use embedded deployment template (with script and managed) {0}";
+                if (useCustomImage) {
+                    templateLocation = EMBEDDED_TEMPLATE_IMAGE_WITH_SCRIPT_MANAGED_FILENAME;
+                } else {
+                    templateLocation = (referenceType == ImageReferenceType.CUSTOM_IMAGE
+                            || referenceType == ImageReferenceType.GALLERY)
+                            ? EMBEDDED_TEMPLATE_IMAGE_ID_WITH_SCRIPT_MANAGED_FILENAME
+                            : EMBEDDED_TEMPLATE_WITH_SCRIPT_MANAGED_FILENAME;
+                }
+            } else {
+                msg = "Use embedded deployment template (with script) {0}";
+                templateLocation = useCustomImage
+                        ? EMBEDDED_TEMPLATE_IMAGE_WITH_SCRIPT_FILENAME
+                        : EMBEDDED_TEMPLATE_WITH_SCRIPT_FILENAME;
+            }
+        } else {
+            if (useManagedDisk) {
+                msg = "Use embedded deployment template (with managed) {0}";
+                if (useCustomImage) {
+                    templateLocation = EMBEDDED_TEMPLATE_IMAGE_WITH_MANAGED_FILENAME;
+                } else {
+                    templateLocation = (referenceType == ImageReferenceType.CUSTOM_IMAGE
+                            || referenceType == ImageReferenceType.GALLERY)
+                            ? EMBEDDED_TEMPLATE_IMAGE_ID_WITH_MANAGED_FILENAME
+                            : EMBEDDED_TEMPLATE_WITH_MANAGED_FILENAME;
+                }
+            } else {
+                msg = "Use embedded deployment template {0}";
+                templateLocation = useCustomImage
+                        ? EMBEDDED_TEMPLATE_IMAGE_FILENAME
+                        : EMBEDDED_TEMPLATE_FILENAME;
+            }
+        }
+        LOGGER.log(Level.INFO, msg, templateLocation);
+        final ObjectNode tmp;
+        try (InputStream embeddedTemplate = AzureVMManagementServiceDelegate.class.getResourceAsStream(
+                templateLocation)) {
+            tmp = (ObjectNode) MAPPER.readTree(embeddedTemplate);
+        }
+        // LUNs of the image's own data disks, listed so they are deleted with the VM by default
+        final List<Integer> imageDataDiskLuns = inputs.imageDataDiskLuns;
+
+        if (useCustomScriptExtension) {
+            ArrayNode resources = (ArrayNode) tmp.get("resources");
+            for (JsonNode resource : resources) {
+                String type = resource.get("type").asText();
+                if (type.contains("virtualMachine")) {
+                    ArrayNode vmResources = (ArrayNode) resource.get("resources");
+                    vmResources.remove(windows ? 1 : 0);
+                }
+            }
+        }
+
+        // Add count variable for loop....
+        final ObjectNode count = MAPPER.createObjectNode();
+        count.put("type", "int");
+        count.put("defaultValue", numberOfAgents);
+        ((ObjectNode) tmp.get("parameters")).replace("count", count);
+
+        putVariable(tmp, "vmName", vmBaseName);
+        putVariable(tmp, "location", locationName);
+        putVariable(tmp, "jenkinsTag", Constants.AZURE_JENKINS_TAG_VALUE);
+        putVariable(tmp, "resourceTag", inputs.deploymentTag);
+        putVariable(tmp, "cloudTag", inputs.cloudName);
+        putVariable(tmp, "templateTag", template.getTemplateName());
+        putVariable(tmp, "osDiskStorageAccountType", template.getEffectiveOsDiskStorageAccountType());
+
+        // add purchase plan for image if needed
+        if (inputs.plan != null) {
+            ArrayNode resources = (ArrayNode) tmp.get("resources");
+            for (JsonNode resource : resources) {
+                String type = resource.get("type").asText();
+                if (type.contains("virtualMachine")) {
+                    ObjectNode planNode = MAPPER.createObjectNode();
+                    planNode.put("name", inputs.plan.name());
+                    planNode.put("publisher", inputs.plan.publisher());
+                    planNode.put("product", inputs.plan.product());
+                    ((ObjectNode) resource).replace("plan", planNode);
+                }
+            }
+        }
+
+        boolean msiEnabled = template.isEnableMSI();
+        boolean uamiEnabled = template.isEnableUAMI();
+
+        boolean osDiskSizeChanged = osDiskSize > 0;
+
+        final AzureAvailabilityType availabilityType = template.getAvailabilityType();
+        final String availabilitySet = availabilityType instanceof AvailabilitySet ?
+                ((AvailabilitySet) availabilityType).getName() : null;
+
+        final String vmssName = availabilityType instanceof VirtualMachineScaleSet ?
+                ((VirtualMachineScaleSet) availabilityType).getName() : null;
+
+        boolean availabilitySetEnabled = availabilitySet != null;
+        boolean availabilityZoneEnabled = availabilityType instanceof AvailabilityZone;
+        boolean vmssEnabled = vmssName != null;
+        boolean isSpecializedImage = false;
+        if (template.getImageReference() != null) {
+            isSpecializedImage = template.getImageReference().getGalleryImageSpecialized();
+        }
+        if (msiEnabled || uamiEnabled || osDiskSizeChanged || availabilitySetEnabled || isSpecializedImage || vmssEnabled || availabilityZoneEnabled) {
+            ArrayNode resources = (ArrayNode) tmp.get("resources");
+            for (JsonNode resource : resources) {
+                String type = resource.get("type").asText();
+                if (type.contains("virtualMachine")) {
+                    // Determine if User assigned, System assigned or both
+                    // types of identity should be requested.
+                    // https://docs.microsoft.com/en-us/rest/api/compute/virtualmachines/createorupdate#resourceidentitytype
+                    if (msiEnabled && uamiEnabled) {
+                        String uamiID = template.getUamiID();
+                        ObjectNode identityNode = MAPPER.createObjectNode();
+                        identityNode.put("type", "SystemAssigned, UserAssigned");
+                        ObjectNode resourceId = MAPPER.createObjectNode();
+                        resourceId.replace(uamiID, MAPPER.createObjectNode());
+                        identityNode.replace("userAssignedIdentities", resourceId);
+
+                        ((ObjectNode) resource).replace("identity", identityNode);
+                    } else if (msiEnabled) {
+                        ObjectNode identityNode = MAPPER.createObjectNode();
+                        identityNode.put("type", "systemAssigned");
+                        ((ObjectNode) resource).replace("identity", identityNode);
+                    } else if (uamiEnabled) {
+                        String uamiID = template.getUamiID();
+                        ObjectNode identityNode = MAPPER.createObjectNode();
+                        identityNode.put("type", "UserAssigned");
+                        ObjectNode resourceId = MAPPER.createObjectNode();
+                        resourceId.replace(uamiID, MAPPER.createObjectNode());
+                        identityNode.replace("userAssignedIdentities", resourceId);
+
+                        ((ObjectNode) resource).replace("identity", identityNode);
+                    }
+
+                    if (osDiskSizeChanged) {
+                        JsonNode jsonNode = resource.get("properties").get("storageProfile").get("osDisk");
+                        ((ObjectNode) jsonNode).replace("diskSizeGB", new IntNode(osDiskSize));
+                    }
+                    if (availabilitySetEnabled) {
+                        ObjectNode availabilitySetNode = MAPPER.createObjectNode();
+                        availabilitySetNode.put("id", String.format(
+                                "[resourceId('Microsoft.Compute/availabilitySets', '%s')]", availabilitySet));
+                        JsonNode propertiesNode = resource.get("properties");
+                        ((ObjectNode) propertiesNode).replace("availabilitySet",
+                                availabilitySetNode);
+                    }
+                    if (vmssEnabled) {
+                        ObjectNode vmssNode = MAPPER.createObjectNode();
+                        vmssNode.put("id", String.format(
+                                "[resourceId('Microsoft.Compute/virtualMachineScaleSets', '%s')]", vmssName));
+                        JsonNode propertiesNode = resource.get("properties");
+                        ((ObjectNode) propertiesNode).replace("virtualMachineScaleSet",
+                                vmssNode);
+                    }
+
+                    if (availabilityZoneEnabled) {
+                        String zone = ((AvailabilityZone) availabilityType).getZone();
+                        if (StringUtils.isNotBlank(zone)) {
+                            if (zone.equals(AvailabilityZone.AZURE_SELECTED)) {
+                                ObjectNode placementNode = MAPPER.createObjectNode();
+                                placementNode.put("zonePlacementPolicy", "Any");
+                                ((ObjectNode) resource).replace("placement", placementNode);
+                            } else {
+                                ArrayNode zonesNode = MAPPER.createArrayNode();
+                                zonesNode.add(zone);
+                                ((ObjectNode) resource).replace("zones", zonesNode);
+                            }
+                        }
+                    }
+
+                    if (isSpecializedImage) {
+                        // For specialized image remove the osProfile from the properties of the VirtualMachine resource
+                        JsonNode propertiesNode = resource.get("properties");
+                       ((ObjectNode) propertiesNode).remove("osProfile");
+                    }
+                }
+            }
+        }
+
+        if (template.isDisableWindowsUpdates()) {
+            addWindowsConfiguration(tmp);
+        }
+
+        ArrayNode resources = (ArrayNode) tmp.get("resources");
+
+        for (JsonNode resource : resources) {
+            injectCustomTag(resource, tags);
+        }
+
+        copyVariableIfNotBlank(tmp, properties, "imageId");
+        copyVariableIfNotBlank(tmp, properties, "imagePublisher");
+        copyVariableIfNotBlank(tmp, properties, "imageOffer");
+        copyVariableIfNotBlank(tmp, properties, "imageSku");
+        copyVariableIfNotBlank(tmp, properties, "imageVersion");
+        copyVariableIfNotBlank(tmp, properties, "osType");
+        putVariable(tmp, "ephemeralOSDisk", Boolean.toString(template.isEphemeralOSDisk()));
+        putVariable(tmp, "encryptionAtHost", Boolean.toString(template.isEncryptionAtHost()));
+        putVariableIfNotBlank(tmp, "image", template.getImageReference().getUri());
+
+        String imageId = getImageId(properties);
+
+        // Gallery Image is a special case for custom image, reuse the logic of custom image by replacing the imageId here
+        if (inputs.galleryImageVersionId != null) {
+            imageId = inputs.galleryImageVersionId;
+            putVariableIfNotBlank(tmp, "imageId", imageId);
+        }
+
+        if (imageId != null) {
+            addTagToVm(tmp, "JenkinsImageId", imageId);
+        }
+
+        // If using the custom script extension (vs. SSH) to startup the powershell scripts,
+        // add variables for that
+        if (useCustomScriptExtension) {
+            putVariable(tmp, "jenkinsServerURL", inputs.jenkinsUrl);
+            // The secrets are based off the machine name
+            ArrayNode clientSecretsNode = ((ObjectNode) tmp.get("variables")).putArray("clientSecrets");
+            inputs.agentSecrets.forEach(clientSecretsNode::add);
+            putVariable(tmp, "startupScriptURI", inputs.startupScriptUri);
+            putVariable(tmp, "startupScriptName", inputs.startupScriptName);
+
+            if (template.isUseEntraIdForStorageAccount()) {
+                for (JsonNode resource : resources) {
+                    String type = resource.get("type").asText();
+                    if (type.contains("virtualMachine")) {
+                        ArrayNode vmResources = (ArrayNode) resource.get("resources");
+                        JsonNode scriptExtension = vmResources.get(0);
+                        ObjectNode scriptExtensionProperties = (ObjectNode) scriptExtension.get("properties");
+                        ObjectNode protectedSettings = (ObjectNode) scriptExtensionProperties.get("protectedSettings");
+                        protectedSettings.remove("storageAccountName");
+                        protectedSettings.remove("storageAccountKey");
+                        ObjectNode clientId = MAPPER.createObjectNode();
+                        clientId.put("clientId", inputs.storageIdentityClientId);
+                        protectedSettings.replace("managedIdentity", clientId);
+                    }
+                }
+                ObjectNode parameters = (ObjectNode) tmp.get("parameters");
+                parameters.remove("storageAccountKey");
+            } else {
+                final ObjectNode storageAccountKeyNode = MAPPER.createObjectNode();
+                storageAccountKeyNode.put("type", "secureString");
+                storageAccountKeyNode.put("defaultValue", inputs.storageAccountKey);
+
+                // Add the storage account key
+                ((ObjectNode) tmp.get("parameters")).replace("storageAccountKey", storageAccountKeyNode);
+            }
+        }
+
+        putVariable(tmp, "vmSize", template.getVirtualMachineSize());
+
+        putVariableIfNotBlank(tmp, "storageAccountName", storageAccountName);
+        putVariableIfNotBlank(tmp, "storageAccountType", storageAccountType);
+        putVariableIfNotBlank(tmp, "blobEndpointSuffix", inputs.blobEndpointSuffix);
+
+        // Network properties.  If the vnet name isn't blank then
+        // then subnet name can't be either (based on verification rules)
+        if (StringUtils.isNotBlank((String) properties.get("virtualNetworkName"))) {
+            copyVariableIfNotBlank(tmp, properties, "virtualNetworkName");
+            copyVariable(tmp, properties, "subnetName");
+            if (StringUtils.isNotBlank((String) properties.get("virtualNetworkResourceGroupName"))) {
+                copyVariable(tmp, properties, "virtualNetworkResourceGroupName");
+            } else {
+                putVariable(tmp, "virtualNetworkResourceGroupName", resourceGroupName);
+            }
+        } else {
+            addDefaultVNetResourceNode(tmp, resourceGroupName, tags);
+        }
+
+        if (template.isSpotInstance()) {
+            addSpotInstance(tmp);
+        }
+
+        if (template.isTrustedLaunch()) {
+            addTrustedLaunch(tmp);
+        }
+
+        if (!(Boolean) properties.get("usePrivateIP")) {
+            addPublicIPResourceNode(tmp, tags, inputs.scaleSetZones);
+        }
+
+        if (template.isAcceleratedNetworking()) {
+            addAcceleratedNetworking(tmp);
+        }
+
+        if (StringUtils.isNotBlank((String) properties.get("nsgName"))) {
+            addNSGNode(tmp, (String) properties.get("nsgName"));
+        }
+
+        if (useManagedDisk) {
+            addManagedDataDisks(tmp, template.getDataDisks(), imageDataDiskLuns);
+        }
+
+        final ObjectNode parameters = MAPPER.createObjectNode();
+
+        defineParameter(tmp, "adminUsername", "string");
+        putParameter(parameters, "adminUsername", inputs.adminUsername);
+
+        defineParameter(tmp, "authenticationType", "string");
+        defineParameter(tmp, "adminPasswordOrKey", "secureString");
+        if (inputs.adminPassword != null) {
+            String adminPassword = inputs.adminPassword;
+            putParameter(parameters, "adminPasswordOrKey", adminPassword);
+            putParameter(parameters, "authenticationType", "password");
+
+            if (windows && template.isAutoLogonEnabled()) {
+                if (isSpecializedImage) {
+                    throw AzureCloudException.create("Auto-logon is not supported for specialized images");
+                }
+                var autoLogon = template.getAutoLogon();
+                if (inputs.jenkinsUrl == null && StringUtils.isNotBlank(autoLogon.getScript())) {
+                    throw AzureCloudException.create("Jenkins URL must be set");
+                }
+                addAutoLogonConfiguration(tmp, parameters, inputs.adminUsername, adminPassword,
+                        autoLogon.getScript(), inputs.jenkinsUrl, inputs.agentSecrets);
+            }
+        } else {
+            if (windows && template.isAutoLogonEnabled()) {
+                throw AzureCloudException.create("Auto-logon requires username/password credentials");
+            }
+            putParameter(parameters, "adminPasswordOrKey", inputs.adminPublicKey);
+            putParameter(parameters, "authenticationType", "key");
+        }
+
+        if (StringUtils.isNotBlank(template.getDomainName())
+                && StringUtils.isNotBlank(template.getDomainJoinCredentialsId())) {
+            if (!windows) {
+                throw AzureCloudException.create("Domain join is only supported for Windows agents");
+            }
+            addDomainJoinExtension(tmp, template, inputs, parameters);
+        }
+
+        if (StringUtils.isNotBlank(template.getAgentServiceCredentialsId())) {
+            if (!(useCustomScriptExtension && windows && inboundAgent)) {
+                throw AzureCloudException.create(
+                        "Agent service credentials require a Windows inbound agent with an init script");
+            }
+            addAgentServiceCredentials(tmp, template, inputs, parameters);
+        }
+
+        if (template.getLicenseType() != null && !Constants.NO_LICENSE_TYPE.contains(template.getLicenseType())) {
+            addLicenseType(tmp, template.getLicenseType());
+        }
+        return new Deployment(tmp, parameters);
+    }
+
+    private static String getImageId(Map<String, Object> properties) {
         Object imageId = properties.get("imageId");
         Object imagePublisherObj = properties.get("imagePublisher");
         if (imageId == null && imagePublisherObj == null) {
@@ -871,7 +995,7 @@ public final class AzureVMManagementServiceDelegate {
         return (String) imageId;
     }
 
-    private void addTagToVm(JsonNode template, String key, String value) {
+    private static void addTagToVm(JsonNode template, String key, String value) {
         ArrayNode resources = (ArrayNode) template.get("resources");
         for (JsonNode resource : resources) {
             String type = resource.get("type").asText();
@@ -883,7 +1007,7 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    private void addSpotInstance(JsonNode template) {
+    private static void addSpotInstance(JsonNode template) {
         ArrayNode resources = (ArrayNode) template.get("resources");
         for (JsonNode resource : resources) {
             String type = resource.get("type").asText();
@@ -942,7 +1066,7 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    private void addAcceleratedNetworking(JsonNode template) {
+    private static void addAcceleratedNetworking(JsonNode template) {
         ArrayNode resources = (ArrayNode) template.get("resources");
         for (JsonNode resource : resources) {
             String type = resource.get("type").asText();
@@ -954,18 +1078,17 @@ public final class AzureVMManagementServiceDelegate {
     }
 
     private static void addDomainJoinExtension(JsonNode template, AzureVMAgentTemplate agentTemplate,
-                                               ObjectNode parameters) throws AzureCloudException {
-        StandardUsernameCredentials creds = AzureUtil.getCredentials(agentTemplate.getDomainJoinCredentialsId());
-        if (!(creds instanceof StandardUsernamePasswordCredentials)) {
+                                               DeploymentInputs inputs, ObjectNode parameters)
+            throws AzureCloudException {
+        if (inputs.domainJoinPassword == null) {
             throw AzureCloudException.create("Domain join credentials must be username/password credentials");
         }
         defineParameter(template, "domainJoinPassword", "secureString");
-        putParameter(parameters, "domainJoinPassword",
-                ((StandardUsernamePasswordCredentials) creds).getPassword().getPlainText());
+        putParameter(parameters, "domainJoinPassword", inputs.domainJoinPassword);
 
         ObjectNode settings = MAPPER.createObjectNode();
         settings.put("Name", agentTemplate.getDomainName());
-        settings.put("User", creds.getUsername());
+        settings.put("User", inputs.domainJoinUsername);
         settings.put("Restart", "true");
         // 3 = NETSETUP_JOIN_DOMAIN | NETSETUP_ACCT_CREATE
         settings.put("Options", "3");
@@ -1014,9 +1137,11 @@ public final class AzureVMManagementServiceDelegate {
     }
 
     private static void addAgentServiceCredentials(JsonNode template, AzureVMAgentTemplate agentTemplate,
-                                                   ObjectNode parameters) throws AzureCloudException {
-        StandardUsernameCredentials creds = AzureUtil.getCredentials(agentTemplate.getAgentServiceCredentialsId());
-        if (!(creds instanceof StandardUsernamePasswordCredentials)) {
+                                                   DeploymentInputs inputs, ObjectNode parameters)
+            throws AzureCloudException {
+        String serviceUsername = inputs.agentServiceUsername;
+        String servicePassword = inputs.agentServicePassword;
+        if (serviceUsername == null || servicePassword == null) {
             throw AzureCloudException.create("Agent service credentials must be username/password credentials");
         }
         // Base64 avoids quoting problems with special characters on the command line
@@ -1024,10 +1149,9 @@ public final class AzureVMManagementServiceDelegate {
         defineParameter(template, "agentServiceUser", "secureString");
         defineParameter(template, "agentServicePassword", "secureString");
         putParameter(parameters, "agentServiceUser",
-                b64.encodeToString(creds.getUsername().getBytes(StandardCharsets.UTF_8)));
+                b64.encodeToString(serviceUsername.getBytes(StandardCharsets.UTF_8)));
         putParameter(parameters, "agentServicePassword",
-                b64.encodeToString(((StandardUsernamePasswordCredentials) creds).getPassword()
-                        .getPlainText().getBytes(StandardCharsets.UTF_8)));
+                b64.encodeToString(servicePassword.getBytes(StandardCharsets.UTF_8)));
         String workspace = Util.fixEmptyAndTrim(agentTemplate.getAgentWorkspace());
         // Base64 output contains no quotes, so it can be embedded as an ARM string literal
         String workspaceArg = workspace == null ? ""
@@ -1062,7 +1186,7 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    private void addLicenseType(JsonNode template, String licenseType) {
+    private static void addLicenseType(JsonNode template, String licenseType) {
         ArrayNode resources = (ArrayNode) template.get("resources");
         for (JsonNode resource : resources) {
             String type = resource.get("type").asText();
@@ -1074,7 +1198,7 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    private void injectCustomTag(JsonNode resource, List<AzureTagPair> tags) {
+    private static void injectCustomTag(JsonNode resource, List<AzureTagPair> tags) {
         ObjectNode tagsNode = (ObjectNode) resource.get("tags");
         if (tags != null) {
             for (AzureTagPair tag : tags) {
@@ -1083,7 +1207,7 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    private void addManagedDataDisks(JsonNode template, List<DataDisk> dataDisks, List<Integer> imageDataDiskLuns) {
+    private static void addManagedDataDisks(JsonNode template, List<DataDisk> dataDisks, List<Integer> imageDataDiskLuns) {
         boolean hasTemplateDisks = dataDisks != null && !dataDisks.isEmpty();
         if (!hasTemplateDisks && imageDataDiskLuns.isEmpty()) {
             return;
@@ -1192,7 +1316,7 @@ public final class AzureVMManagementServiceDelegate {
         putVariableIfNotBlank(template, name, (String) properties.get(name));
     }
 
-    private void addPublicIPResourceNode(
+    private static void addPublicIPResourceNode(
             JsonNode template,
             List<AzureTagPair> tags,
             List<String> availabilityZones) throws IOException {
@@ -1289,7 +1413,7 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    private void addDefaultVNetResourceNode(
+    private static void addDefaultVNetResourceNode(
             JsonNode template,
             String resourceGroupName,
             List<AzureTagPair> tags) throws IOException {
