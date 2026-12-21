@@ -1,0 +1,53 @@
+package com.microsoft.azure.vmagent;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.microsoft.azure.vmagent.util.CleanUpAction;
+import com.microsoft.azure.vmagent.util.ExecutionEngine;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+
+class MaxAgeTest {
+
+    private static AzureVMComputer busyComputer(long ageHours) {
+        AzureVMComputer computer = mock(AzureVMComputer.class);
+        AzureVMAgent agent = mock(AzureVMAgent.class);
+        when(computer.getNode()).thenReturn(agent);
+        when(computer.isAcceptingTasks()).thenReturn(true);
+        when(agent.getCreationTime()).thenReturn(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(ageHours));
+        return computer;
+    }
+
+    @Test
+    void agentOlderThanTheMaximumAgeIsRetired() {
+        AzureVMCloudRetensionStrategy strategy = new AzureVMCloudRetensionStrategy(30);
+        strategy.setMaxAgeHours(24);
+        AzureVMComputer computer = busyComputer(25);
+
+        strategy.check(computer, mock(ExecutionEngine.class));
+
+        verify(computer).setAcceptingTasks(false);
+        verify(computer.getNode()).setCleanUpAction(eq(CleanUpAction.DELETE), any());
+    }
+
+    @Test
+    void youngerAgentsAndNoMaximumKeepTheAgent() {
+        AzureVMCloudRetensionStrategy strategy = new AzureVMCloudRetensionStrategy(30);
+        strategy.setMaxAgeHours(24);
+        AzureVMComputer young = busyComputer(2);
+        strategy.check(young, mock(ExecutionEngine.class));
+        verify(young, never()).setAcceptingTasks(false);
+
+        AzureVMComputer old = busyComputer(1000);
+        new AzureVMCloudRetensionStrategy(30).check(old, mock(ExecutionEngine.class));
+        verify(old, never()).setAcceptingTasks(false);
+        assertThat(new AzureVMCloudRetensionStrategy(30).getMaxAgeHours(), is(0));
+    }
+}

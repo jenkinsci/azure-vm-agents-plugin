@@ -28,6 +28,7 @@ import hudson.slaves.RetentionStrategy;
 import java.util.concurrent.Callable;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
+import org.kohsuke.stapler.DataBoundSetter;
 
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +42,8 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
     private final long idleTerminationMillis;
 
     private final long idleTerminationMinutes;
+
+    private int maxAgeHours;
 
     private static final Logger LOGGER = Logger.getLogger(AzureVMManagementServiceDelegate.class.getName());
 
@@ -84,6 +87,16 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
         }
 
         final AzureVMAgent agent = agentNode.getNode();
+
+        if (maxAgeHours > 0 && agentNode.isAcceptingTasks()
+                && System.currentTimeMillis() - agent.getCreationTime() > TimeUnit.HOURS.toMillis(maxAgeHours)) {
+            // replaced by a new agent when needed, so the minimum of a schedule does not keep it
+            LOGGER.log(Level.INFO, "Agent {0} is older than {1} hours, deleting it when idle",
+                    new Object[]{agentNode.getName(), maxAgeHours});
+            agentNode.setAcceptingTasks(false);
+            agent.setCleanUpAction(CleanUpAction.DELETE, Messages._Max_Age_Reached(maxAgeHours));
+            return 1;
+        }
 
         if (canRecycle) {
             canRecycle = keepsScheduledMinimum(agentNode, agent);
@@ -159,6 +172,18 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
         }
     }
 
+    /**
+     * @return after how many hours an agent is deleted once idle, so that agents are replaced regularly, 0 for never
+     */
+    public int getMaxAgeHours() {
+        return maxAgeHours;
+    }
+
+    @DataBoundSetter
+    public void setMaxAgeHours(int maxAgeHours) {
+        this.maxAgeHours = Math.max(maxAgeHours, 0);
+    }
+
     public long getIdleTerminationMinutes() {
         return idleTerminationMinutes;
     }
@@ -181,12 +206,13 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
     public boolean equals(Object o) {
         return this == o || o instanceof AzureVMCloudRetensionStrategy that
                 && idleTerminationMinutes == that.idleTerminationMinutes
-                && getSchedules().equals(that.getSchedules()) && getMaxUses() == that.getMaxUses();
+                && getSchedules().equals(that.getSchedules()) && getMaxUses() == that.getMaxUses()
+                && maxAgeHours == that.maxAgeHours;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(idleTerminationMinutes, getSchedules(), getMaxUses());
+        return Objects.hash(idleTerminationMinutes, getSchedules(), getMaxUses(), maxAgeHours);
     }
 
     @Extension
