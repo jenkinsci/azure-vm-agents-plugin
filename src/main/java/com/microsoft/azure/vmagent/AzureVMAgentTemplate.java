@@ -20,7 +20,6 @@ import com.azure.resourcemanager.AzureResourceManager;
 import com.azure.resourcemanager.compute.models.DiskSkuTypes;
 import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.storage.models.SkuName;
-import com.azure.resourcemanager.storage.models.StorageAccount;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
@@ -35,6 +34,7 @@ import com.microsoft.azure.vmagent.builders.AdvancedImageBuilder;
 import com.microsoft.azure.vmagent.builders.BuiltInImage;
 import com.microsoft.azure.vmagent.builders.BuiltInImageBuilder;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
@@ -42,6 +42,9 @@ import com.microsoft.azure.vmagent.os.AzureOSConfiguration;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.resources.AzureStorageAccount;
+import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
+import com.microsoft.azure.vmagent.resources.NewStorageAccount;
 import com.microsoft.azure.vmagent.util.AzureClientHolder;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -51,7 +54,6 @@ import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Extension;
-import hudson.RelativePath;
 import hudson.Util;
 import hudson.model.AutoCompletionCandidates;
 import hudson.model.Describable;
@@ -90,7 +92,6 @@ import net.sf.json.JSONObject;
 import org.apache.commons.lang3.StringUtils;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
-import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
@@ -229,14 +230,20 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private static final Logger LOGGER = Logger.getLogger(AzureVMAgentTemplate.class.getName());
 
+    private static final int DEFAULT_IDLE_TERMINATION_MINUTES = 60;
+
+    private static final String DEFAULT_JAVA_PATH = "java";
+
+    private static final int DEFAULT_MAXIMUM_DEPLOYMENT_SIZE = 10;
+
     private static final int GEN_STORAGE_ACCOUNT_UID_LENGTH = 22;
 
     // General Configuration
     private final String templateName;
 
-    private final String templateDesc;
+    private String templateDesc;
 
-    private final String labels;
+    private String labels;
 
     private final String location;
 
@@ -331,13 +338,13 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private transient String sshConfig;
 
-    private final String initScript;
+    private String initScript;
 
-    private final String terminateScript;
+    private String terminateScript;
 
     private final String credentialsId;
 
-    private final String agentWorkspace;
+    private String agentWorkspace;
 
     private int retentionTimeInMin;
 
@@ -353,7 +360,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean acceleratedNetworking;
 
-    private final String nsgName;
+    private String nsgName;
 
     private String jvmOptions;
 
@@ -398,90 +405,171 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private DescribableList<NodeProperty<?>, NodePropertyDescriptor> nodeProperties =
             new DescribableList<>(Saveable.NOOP);
 
+
+    /**
+     * @param templateName the name of the template, also used in the names of its virtual machines
+     * @param location the Azure region of the virtual machines
+     * @param virtualMachineSize the size of the virtual machines
+     * @param credentialsId the credentials of the virtual machines' admin user
+     * @param image the image to create the virtual machines from, the default built-in image if null
+     */
     @DataBoundConstructor
-    public AzureVMAgentTemplate(
-            String templateName,
-            String templateDesc,
-            String labels,
-            String location,
-            AzureAvailabilityType availabilityType,
-            String virtualMachineSize,
-            String storageAccountNameReferenceType,
-            String storageAccountType,
-            String newStorageAccountName,
-            String existingStorageAccountName,
-            String diskType,
-            String noOfParallelJobs,
-            Node.Mode usageMode,
-            String imageTopLevelType,
-            ImageReferenceTypeClass imageReference,
-            AzureComputerLauncher launcher,
-            String initScript,
-            String terminateScript,
-            String credentialsId,
-            String virtualNetworkName,
-            String virtualNetworkResourceGroupName,
-            String subnetName,
-            String nsgName,
-            String agentWorkspace,
-            String jvmOptions,
-            RetentionStrategy<?> retentionStrategy,
-            boolean doNotUseMachineIfInitFails
-    ) {
+    public AzureVMAgentTemplate(String templateName, String location, String virtualMachineSize,
+                                String credentialsId, AzureImage image) {
         this.templateName = templateName;
-        this.templateDesc = templateDesc;
-        this.labels = labels;
         this.location = location;
-        this.availabilityType = availabilityType;
-        if (availabilityType == null) {
-            this.availabilityType = new NoAvailabilityRequired();
-        }
         this.virtualMachineSize = virtualMachineSize;
-        this.storageAccountType = storageAccountType;
-        this.storageAccountName = getStorageAccountName(
-                storageAccountNameReferenceType, newStorageAccountName, existingStorageAccountName);
-        this.newStorageAccountName = newStorageAccountName;
-        this.existingStorageAccountName = existingStorageAccountName;
-        this.storageAccountNameReferenceType = storageAccountNameReferenceType;
-        this.diskType = diskType;
-        this.osDiskStorageAccountType = null;
-
-        if (StringUtils.isBlank(noOfParallelJobs) || !noOfParallelJobs.matches(Constants.REG_EX_DIGIT)
-                || noOfParallelJobs.
-                trim().equals("0")) {
-            this.noOfParallelJobs = 1;
-        } else {
-            this.noOfParallelJobs = Integer.parseInt(noOfParallelJobs);
-        }
-        setUsageMode(usageMode);
-        this.imageTopLevelType = imageTopLevelType;
-        this.imageReference = imageReference;
-        if (imageReference == null) {
-            this.imageReference = new ImageReferenceTypeClass();
-        }
-        this.initScript = initScript;
-        this.terminateScript = terminateScript;
-        this.launcher = launcher;
         this.credentialsId = credentialsId;
-        this.virtualNetworkName = virtualNetworkName;
-        this.virtualNetworkResourceGroupName = virtualNetworkResourceGroupName;
-        this.subnetName = subnetName;
-        this.nsgName = nsgName;
-        this.agentWorkspace = agentWorkspace;
-        this.jvmOptions = jvmOptions;
-        this.doNotUseMachineIfInitFails = doNotUseMachineIfInitFails;
+        // the defaults, as in the form
+        this.availabilityType = new NoAvailabilityRequired();
+        this.storageAccountType = SkuName.STANDARD_LRS.toString();
+        this.storageAccountNameReferenceType = Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
+        this.diskType = Constants.DISK_MANAGED;
+        this.noOfParallelJobs = 1;
+        this.usageMode = Node.Mode.NORMAL;
+        this.launcher = new AzureSSHLauncher();
+        this.retentionStrategy = new AzureVMCloudRetensionStrategy(DEFAULT_IDLE_TERMINATION_MINUTES);
+        this.doNotUseMachineIfInitFails = true;
+        this.javaPath = DEFAULT_JAVA_PATH;
+        this.maximumDeploymentSize = DEFAULT_MAXIMUM_DEPLOYMENT_SIZE;
         this.templateStatusDetails = "";
-        // Reset the template verification status.
         this.templateProvisionStrategy = new ProvisionStrategy();
-        this.retentionStrategy = retentionStrategy;
-
-        // Forms data which is not persisted
-        labelDataSet = Label.parse(labels);
-
+        this.labelDataSet = Label.parse(null);
         this.tags = new ArrayList<>();
         this.dataDisks = new ArrayList<>();
-        this.operatingSystem = new LinuxOSConfiguration();
         this.configVersion = CURRENT_CONFIG_VERSION;
+        setImage(image);
+        // a built-in image decides the operating system
+        this.operatingSystem = Constants.OS_TYPE_WINDOWS.equals(getOsType())
+                ? new WindowsOSConfiguration() : new LinuxOSConfiguration();
+    }
+
+    /**
+     * @return the image, built from the fields the template stores it in
+     */
+    public AzureImage getImage() {
+        if (isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
+            var image = new com.microsoft.azure.vmagent.image.BuiltInImage(builtInImage);
+            image.setInstallGit(installGit);
+            image.setInstallMaven(installMaven);
+            image.setInstallDocker(installDocker);
+            image.setInstallQemu(installQemu);
+            return image;
+        }
+        return AzureImage.fromImageReference(imageReference);
+    }
+
+    @DataBoundSetter
+    public void setImage(AzureImage image) {
+        AzureImage value = image == null ? new com.microsoft.azure.vmagent.image.BuiltInImage(null) : image;
+        this.imageReference = value.toImageReference();
+        var builtIn = value instanceof com.microsoft.azure.vmagent.image.BuiltInImage b ? b : null;
+        this.imageTopLevelType = builtIn != null ? Constants.IMAGE_TOP_LEVEL_BASIC : Constants.IMAGE_TOP_LEVEL_ADVANCED;
+        this.builtInImage = builtIn != null ? builtIn.getName() : null;
+        this.installGit = builtIn != null && builtIn.isInstallGit();
+        this.installMaven = builtIn != null && builtIn.isInstallMaven();
+        this.installDocker = builtIn != null && builtIn.isInstallDocker();
+        this.installQemu = builtIn != null && builtIn.isInstallQemu();
+    }
+
+    /**
+     * @return the storage account, built from the fields the template stores it in
+     */
+    public AzureStorageAccount getStorageAccount() {
+        if (Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(storageAccountNameReferenceType)) {
+            ExistingStorageAccount existing = new ExistingStorageAccount(existingStorageAccountName);
+            existing.setUseEntraId(useEntraIdForStorageAccount);
+            return existing;
+        }
+        boolean generated = azureCloud != null && StringUtils.equals(newStorageAccountName,
+                generateUniqueStorageAccountName(azureCloud.getResourceGroupName(), templateName));
+        // a generated name is generated again, so it is left out like when it was configured
+        return new NewStorageAccount(generated ? null : newStorageAccountName);
+    }
+
+    @DataBoundSetter
+    public void setStorageAccount(AzureStorageAccount storageAccount) {
+        boolean existing = storageAccount instanceof ExistingStorageAccount;
+        this.storageAccountNameReferenceType = existing
+                ? Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING : Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
+        this.newStorageAccountName = existing || storageAccount == null ? null : storageAccount.getName();
+        this.existingStorageAccountName = existing ? storageAccount.getName() : null;
+        this.useEntraIdForStorageAccount = existing && ((ExistingStorageAccount) storageAccount).isUseEntraId();
+        this.storageAccountName = getStorageAccountName(
+                storageAccountNameReferenceType, newStorageAccountName, existingStorageAccountName);
+    }
+
+    @DataBoundSetter
+    public void setTemplateDesc(String templateDesc) {
+        this.templateDesc = Util.fixEmptyAndTrim(templateDesc);
+    }
+
+    @DataBoundSetter
+    public void setLabels(String labels) {
+        this.labels = Util.fixEmptyAndTrim(labels);
+        this.labelDataSet = Label.parse(this.labels);
+    }
+
+    @DataBoundSetter
+    public void setAvailabilityType(AzureAvailabilityType availabilityType) {
+        this.availabilityType = availabilityType == null ? new NoAvailabilityRequired() : availabilityType;
+    }
+
+    @DataBoundSetter
+    public void setStorageAccountType(String storageAccountType) {
+        this.storageAccountType = StringUtils.isBlank(storageAccountType)
+                ? SkuName.STANDARD_LRS.toString() : storageAccountType;
+    }
+
+    @DataBoundSetter
+    public void setDiskType(String diskType) {
+        this.diskType = StringUtils.isBlank(diskType) ? Constants.DISK_MANAGED : diskType;
+    }
+
+    @DataBoundSetter
+    public void setNoOfParallelJobs(int noOfParallelJobs) {
+        this.noOfParallelJobs = Math.max(noOfParallelJobs, 1);
+    }
+
+    @DataBoundSetter
+    public void setLauncher(AzureComputerLauncher launcher) {
+        this.launcher = launcher == null ? new AzureSSHLauncher() : launcher;
+    }
+
+    @DataBoundSetter
+    public void setInitScript(String initScript) {
+        this.initScript = Util.fixEmpty(initScript);
+    }
+
+    @DataBoundSetter
+    public void setTerminateScript(String terminateScript) {
+        this.terminateScript = Util.fixEmpty(terminateScript);
+    }
+
+    @DataBoundSetter
+    public void setVirtualNetworkResourceGroupName(String virtualNetworkResourceGroupName) {
+        this.virtualNetworkResourceGroupName = Util.fixEmptyAndTrim(virtualNetworkResourceGroupName);
+    }
+
+    @DataBoundSetter
+    public void setNsgName(String nsgName) {
+        this.nsgName = Util.fixEmptyAndTrim(nsgName);
+    }
+
+    @DataBoundSetter
+    public void setAgentWorkspace(String agentWorkspace) {
+        this.agentWorkspace = Util.fixEmptyAndTrim(agentWorkspace);
+    }
+
+    @DataBoundSetter
+    public void setJvmOptions(String jvmOptions) {
+        this.jvmOptions = Util.fixEmptyAndTrim(jvmOptions);
+    }
+
+    @DataBoundSetter
+    public void setRetentionStrategy(RetentionStrategy<?> retentionStrategy) {
+        this.retentionStrategy = retentionStrategy == null
+                ? new AzureVMCloudRetensionStrategy(DEFAULT_IDLE_TERMINATION_MINUTES) : retentionStrategy;
     }
 
     public DescribableList<NodeProperty<?>, NodePropertyDescriptor> getNodeProperties() {
@@ -496,7 +584,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.nodeProperties.replaceBy(nodeProperties);
     }
 
-    @DataBoundSetter
     public void setBuiltInImage(String builtInImage) {
         // Ubuntu 20.04 is no longer offered
         this.builtInImage = Constants.UBUNTU_2004_LTS.equals(builtInImage) ? Constants.UBUNTU_2204_LTS : builtInImage;
@@ -508,80 +595,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return Boolean.TRUE.equals(replacedUbuntu2004);
     }
 
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getGallerySubscriptionId() {
-        return imageReference != null ? imageReference.getGallerySubscriptionId() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getGalleryResourceGroup() {
-        return imageReference != null ? imageReference.getGalleryResourceGroup() : null;
-    }
-
     public @NonNull String getUrl() {
         return "template/" + Util.rawEncode(templateName) + "/";
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getGalleryName() {
-        return imageReference != null ? imageReference.getGalleryName() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getGalleryImageDefinition() {
-        return imageReference != null ? imageReference.getGalleryImageDefinition() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getGalleryImageVersion() {
-        return imageReference != null ? imageReference.getGalleryImageVersion() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public boolean getGalleryImageSpecialized() {
-        return imageReference != null ? imageReference.getGalleryImageSpecialized() : false;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getId() {
-        return imageReference != null ? imageReference.getId() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getUri() {
-        return imageReference != null ? imageReference.getUri() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getPublisher() {
-        return imageReference != null ? imageReference.getPublisher() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getOffer() {
-        return imageReference != null ? imageReference.getOffer() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getSku() {
-        return imageReference != null ? imageReference.getSku() : null;
-    }
-
-    /** Used by jelly for loading the data, not written to. */
-    @Restricted(NoExternalUse.class)
-    public String getVersion() {
-        return imageReference != null ? imageReference.getVersion() : null;
     }
 
     public int getMaxVirtualMachinesLimit() {
@@ -606,7 +621,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return useEntraIdForStorageAccount;
     }
 
-    @DataBoundSetter
     public void setUseEntraIdForStorageAccount(boolean useEntraIdForStorageAccount) {
         this.useEntraIdForStorageAccount = useEntraIdForStorageAccount;
     }
@@ -852,15 +866,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         } else {
             return "\n";
         }
-    }
-
-    @SuppressWarnings("unused") // called by stapler in jelly
-    public boolean isType(String type) {
-        if (type == null || imageReference == null) {
-            return false;
-        }
-
-        return imageReference.type.getName().equals(type);
     }
 
     public boolean isTopLevelType(String type) {
@@ -1117,10 +1122,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return storageAccountNameReferenceType;
     }
 
-    public void setStorageAccountName(String storageAccountName) {
-        this.storageAccountName = storageAccountName;
-    }
-
     public String getNewStorageAccountName() {
         return newStorageAccountName;
     }
@@ -1131,13 +1132,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     public Node.Mode getUsageMode() {
         return usageMode == null ? Node.Mode.NORMAL : usageMode;
-    }
-
-    public boolean isStorageAccountNameReferenceTypeEquals(String type) {
-        if (this.storageAccountNameReferenceType == null && type.equalsIgnoreCase("new")) {
-            return true;
-        }
-        return type != null && type.equalsIgnoreCase(this.storageAccountNameReferenceType);
     }
 
     @DataBoundSetter
@@ -1170,22 +1164,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return builtInImage;
     }
 
-    @DataBoundSetter
     public void setInstallGit(boolean installGit) {
         this.installGit = installGit;
     }
 
-    @DataBoundSetter
     public void setInstallMaven(boolean installMaven) {
         this.installMaven = installMaven;
     }
 
-    @DataBoundSetter
     public void setInstallQemu(boolean installQemu) {
         this.installQemu = installQemu;
     }
 
-    @DataBoundSetter
     public void setInstallDocker(boolean installDocker) {
         this.installDocker = installDocker;
     }
@@ -1240,6 +1230,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return virtualNetworkName;
     }
 
+    @DataBoundSetter
     public void setVirtualNetworkName(String virtualNetworkName) {
         this.virtualNetworkName = virtualNetworkName;
     }
@@ -1252,6 +1243,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return subnetName;
     }
 
+    @DataBoundSetter
     public void setSubnetName(String subnetName) {
         this.subnetName = subnetName;
     }
@@ -1828,6 +1820,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return Jenkins.get().getDescriptorByType(AzureInboundLauncher.DescriptorImpl.class).getDisplayName();
         }
 
+        public AzureImage getDefaultImage() {
+            return new com.microsoft.azure.vmagent.image.BuiltInImage(null);
+        }
+
+        public String getBuiltInImageDisplayName() {
+            return Messages.BuiltInImage_displayName();
+        }
+
+        public AzureStorageAccount getDefaultStorageAccount() {
+            return new NewStorageAccount(null);
+        }
+
         public AzureComputerLauncher getDefaultComputerLauncher() {
             return new AzureSSHLauncher();
         }
@@ -1867,63 +1871,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
 
         @POST
-        public ListBoxModel doFillExistingStorageAccountNameItems(
-                @QueryParameter("cloudName") String cloudName,
-                @QueryParameter String storageAccountType) {
-            Jenkins.get().checkPermission(Jenkins.SYSTEM_READ);
-
-            AzureVMCloud cloud = getAzureCloud(cloudName);
-            ListBoxModel model = new ListBoxModel();
-            if (cloud == null) {
-                return model;
-            }
-            String azureCredentialsId = cloud.getAzureCredentialsId();
-
-            if (StringUtils.isBlank(azureCredentialsId)) {
-                return model;
-            }
-            String resourceGroupReferenceType = cloud.getResourceGroupReferenceType();
-            String newResourceGroupName = cloud.getNewResourceGroupName();
-            String existingResourceGroupName = cloud.getExistingResourceGroupName();
-
-            try {
-                AzureResourceManager azureClient = AzureResourceManagerCache.get(azureCredentialsId);
-                if (azureClient == null) {
-                    return model;
-                }
-
-                String resourceGroupName = AzureVMCloud.getResourceGroupName(
-                        resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
-                PagedIterable<StorageAccount> storageAccountList =
-                        azureClient.storageAccounts().listByResourceGroup(resourceGroupName);
-                for (StorageAccount storageAccount : storageAccountList) {
-                    if (storageAccount.skuType().name().toString().equalsIgnoreCase(storageAccountType)) {
-                        model.add(storageAccount.name());
-                    }
-                }
-            } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "Cannot list storage account: ", e);
-            }
-            return model;
-        }
-
-        // the first is the default; Windows Server 2016 is only kept for templates using it. instance: template or form
-        public ListBoxModel getBuiltInImageItems(Object instance) {
-            // also for a template using another image, so that saving it keeps the built-in image it stores
-            String current = instance instanceof AzureVMAgentTemplate template ? template.getBuiltInImage() : null;
-            ListBoxModel model = new ListBoxModel();
-            for (String image : List.of(Constants.UBUNTU_2604_LTS, Constants.UBUNTU_2404_LTS, Constants.UBUNTU_2204_LTS,
-                    Constants.WINDOWS_SERVER_2025, Constants.WINDOWS_SERVER_2022, Constants.WINDOWS_SERVER_2019)) {
-                model.add(new ListBoxModel.Option(image, image, image.equals(current)));
-            }
-            if (Constants.WINDOWS_SERVER_2016.equals(current)) {
-                model.add(new ListBoxModel.Option(Messages.AzureVMAgentTemplate_builtInImage_unsupported(current),
-                        current, true));
-            }
-            return model;
-        }
-
-        @POST
         public FormValidation doCheckStorageAccountType(
                 @QueryParameter String value,
                 @QueryParameter String diskType) {
@@ -1947,18 +1894,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             AzureVMCloud cloud = getAzureCloud(cloudName);
             if (cloud != null && StringUtils.isBlank(cloud.getAzureCredentialsId())) {
                 return FormValidation.warning(Messages.AzureVMAgentTemplate_NoAzureCredentials());
-            }
-            return FormValidation.ok();
-        }
-
-        @POST
-        public FormValidation doCheckUseEntraIdForStorageAccount(
-                @QueryParameter boolean value, @QueryParameter boolean enableUAMI) {
-            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-                return FormValidation.ok();
-            }
-            if (value && !enableUAMI) {
-                return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
             return FormValidation.ok();
         }
@@ -2082,134 +2017,82 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return NodePropertyDescriptor.for_(NodeProperty.all(), AzureVMAgent.class);
         }
 
+        /**
+         * Verifies the template as it is in the form, posted as when saving it.
+         */
         @POST
-        public FormValidation doVerifyConfiguration(
-                @QueryParameter String cloudName,
-                @QueryParameter String templateName,
-                @QueryParameter String labels,
-                @QueryParameter String location,
-                @QueryParameter String virtualMachineSize,
-                @QueryParameter String storageAccountNameReferenceType,
-                @QueryParameter String newStorageAccountName,
-                @QueryParameter String existingStorageAccountName,
-                @QueryParameter boolean useEntraIdForStorageAccount,
-                @QueryParameter String uamiID,
-                @QueryParameter String storageAccountType,
-                @QueryParameter String noOfParallelJobs,
-                @QueryParameter String imageTopLevelType,
-                @QueryParameter String builtInImage,
-                @QueryParameter("uri") String imageUri,
-                @QueryParameter String osType,
-                @QueryParameter("id") String imageId,
-                @QueryParameter("publisher") String imagePublisher,
-                @QueryParameter("offer") String imageOffer,
-                @QueryParameter("sku") String imageSku,
-                @QueryParameter("version") String imageVersion,
-                @QueryParameter String galleryName,
-                @QueryParameter String galleryImageDefinition,
-                @QueryParameter String galleryImageVersion,
-                @QueryParameter String gallerySubscriptionId,
-                @QueryParameter String galleryResourceGroup,
-                @RelativePath("..") @QueryParameter String sshConfig,
-                @QueryParameter String initScript,
-                @QueryParameter String credentialsId,
-                @QueryParameter String virtualNetworkName,
-                @QueryParameter String virtualNetworkResourceGroupName,
-                @QueryParameter String subnetName,
-                @QueryParameter boolean usePrivateIP,
-                @QueryParameter String nsgName,
-                @QueryParameter String jvmOptions
-        ) {
+        public FormValidation doVerifyConfiguration(StaplerRequest2 req) throws ServletException {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-
-            ImageReferenceTypeClass image = new ImageReferenceTypeClass(
-                    imageUri,
-                    imageId,
-                    imagePublisher,
-                    imageOffer,
-                    imageSku,
-                    imageVersion,
-                    galleryName,
-                    galleryImageDefinition,
-                    galleryImageVersion,
-                    gallerySubscriptionId,
-                    galleryResourceGroup
-            );
-
-            AzureVMCloud cloud = (AzureVMCloud) Jenkins.get().getCloud(cloudName);
-
-            String storageAccountName = getStorageAccountName(
-                    storageAccountNameReferenceType, newStorageAccountName, existingStorageAccountName);
-            if (storageAccountName.trim().isEmpty()) {
-                storageAccountName = AzureVMAgentTemplate.generateUniqueStorageAccountName(
-                        cloud.getResourceGroupName(), templateName);
+            JSONObject form = req.getSubmittedForm();
+            AzureVMCloud cloud = getAzureCloud(form.optString("cloudName"));
+            if (cloud == null) {
+                return FormValidation.error("Cannot find the cloud of the template.");
+            }
+            AzureVMAgentTemplate template;
+            try {
+                template = req.bindJSON(AzureVMAgentTemplate.class, form);
+            } catch (RuntimeException e) {
+                return FormValidation.error(e, "The template is not valid");
             }
 
-            LOGGER.log(Level.FINE, "Verifying template {0} of cloud {1}", new Object[]{templateName, cloudName});
+            String storageAccountName = template.getStorageAccountName();
+            if (StringUtils.isBlank(storageAccountName)) {
+                storageAccountName = generateUniqueStorageAccountName(
+                        cloud.getResourceGroupName(), template.getTemplateName());
+            }
+
+            LOGGER.log(Level.FINE, "Verifying template {0} of cloud {1}",
+                    new Object[]{template.getTemplateName(), cloud.getCloudName()});
 
             AzureVMManagementServiceDelegate delegate = AzureClientHolder.getDelegate(cloud.getAzureCredentialsId());
             if (delegate == null) {
                 return FormValidation.error("Azure credentials are not configured or are invalid.");
             }
 
-            String result = delegate
-                    .verifyConfiguration(cloud.getResourceGroupName(),
-                            Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING
-                                    .equals(cloud.getResourceGroupReferenceType()),
-                            String.valueOf(cloud.getDeploymentTimeout()));
+            String result = delegate.verifyConfiguration(cloud.getResourceGroupName(),
+                    Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(cloud.getResourceGroupReferenceType()),
+                    String.valueOf(cloud.getDeploymentTimeout()));
             if (!result.equals(Constants.OP_SUCCESS)) {
                 return FormValidation.error(result);
             }
 
-            if (useEntraIdForStorageAccount) {
-                if (StringUtils.isBlank(uamiID)) {
-                    return FormValidation.error("If using Entra ID authentication for storage account "
-                            + "user assigned managed identity must be enabled as well.");
-                }
-            }
-
-            AzureSSHLauncher azureComputerLauncher = new AzureSSHLauncher();
-            if (StringUtils.isNotBlank(sshConfig)) {
-                azureComputerLauncher.setSshConfig(sshConfig);
+            if (template.isUseEntraIdForStorageAccount() && StringUtils.isBlank(template.getUamiID())) {
+                return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
 
             final List<String> errors = delegate.verifyTemplate(
-                    templateName,
-                    labels,
-                    location,
-                    virtualMachineSize,
+                    template.getTemplateName(),
+                    template.getLabels(),
+                    template.getLocation(),
+                    template.getVirtualMachineSize(),
                     storageAccountName,
-                    storageAccountType,
-                    noOfParallelJobs,
-                    imageTopLevelType,
-                    image,
-                    builtInImage,
-                    osType,
-                    azureComputerLauncher,
-                    initScript,
-                    credentialsId,
-                    virtualNetworkName,
-                    virtualNetworkResourceGroupName,
-                    subnetName,
+                    template.getStorageAccountType(),
+                    String.valueOf(template.getNoOfParallelJobs()),
+                    template.getImageTopLevelType(),
+                    template.getImageReference(),
+                    template.getBuiltInImage(),
+                    template.getOsType(),
+                    template.getLauncher(),
+                    template.getInitScript(),
+                    template.getCredentialsId(),
+                    template.getVirtualNetworkName(),
+                    template.getVirtualNetworkResourceGroupName(),
+                    template.getSubnetName(),
                     new AzureVMCloudRetensionStrategy(0),
-                    jvmOptions,
+                    template.getJvmOptions(),
                     cloud.getResourceGroupName(),
                     false,
-                    usePrivateIP,
-                    nsgName);
+                    template.getUsePrivateIP(),
+                    template.getNsgName());
 
             if (!errors.isEmpty()) {
                 StringBuilder errorString = new StringBuilder(Messages.Azure_GC_Template_Error_List()).append("\n");
-
                 for (int i = 0; i < errors.size(); i++) {
                     errorString.append(i + 1).append(": ").append(errors.get(i)).append("\n");
                 }
-
                 return FormValidation.error(errorString.toString());
-
-            } else {
-                return FormValidation.ok(Messages.Azure_Template_Config_Success());
             }
+            return FormValidation.ok(Messages.Azure_Template_Config_Success());
         }
 
         public String getDefaultNoOfExecutors() {

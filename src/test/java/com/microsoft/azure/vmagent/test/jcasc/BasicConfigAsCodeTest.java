@@ -4,6 +4,7 @@ import com.microsoft.azure.vmagent.AzureTagPair;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import hudson.model.Node;
@@ -62,8 +63,8 @@ class BasicConfigAsCodeTest {
         assertThat(template.getExecuteInitScriptAsRoot(), is(true));
         assertThat(template.getTags(), contains(new AzureTagPair("env", "test")));
 
-        AzureVMAgentTemplate.ImageReferenceTypeClass imageReference = template.getImageReference();
-        assertThat(imageReference.getVersion(), is("latest"));
+        assertThat(template.getImage(), instanceOf(BuiltInImage.class));
+        assertThat(((BuiltInImage) template.getImage()).getName(), is("Ubuntu 16.14 LTS"));
 
         assertThat(template.getImageTopLevelType(), is("basic"));
 

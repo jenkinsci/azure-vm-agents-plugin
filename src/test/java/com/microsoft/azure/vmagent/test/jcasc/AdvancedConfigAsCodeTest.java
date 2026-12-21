@@ -5,6 +5,7 @@ import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
 import com.microsoft.azure.vmagent.DataDisk;
+import com.microsoft.azure.vmagent.image.GalleryImage;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import hudson.model.Node;
@@ -49,7 +50,7 @@ class AdvancedConfigAsCodeTest {
         AzureVMAgentTemplate template = cloud.getVmTemplates().get(0);
 
         assertThat(template.getLauncher(), instanceOf(AzureSSHLauncher.class));
-        assertThat(template.getBuiltInImage(), is("Windows Server 2016"));
+        assertThat(template.getImage(), instanceOf(GalleryImage.class));
         assertThat(template.getCredentialsId(), is("admin-cred"));
         assertThat(template.getDiskType(), is("managed"));
         assertThat(template.getDoNotUseMachineIfInitFails(), is(true));

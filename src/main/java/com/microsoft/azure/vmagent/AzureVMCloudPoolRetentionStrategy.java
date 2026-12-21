@@ -15,11 +15,13 @@ import hudson.slaves.Cloud;
 import hudson.slaves.AbstractCloudComputer;
 import hudson.slaves.RetentionStrategy;
 import jenkins.model.Jenkins;
+import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -361,9 +363,27 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         return DESCRIPTOR;
     }
 
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        return o instanceof AzureVMCloudPoolRetentionStrategy that && retentionMillis == that.retentionMillis
+                && poolSize == that.poolSize && singleUseAgents == that.singleUseAgents
+                && dynamicBufferEnabled == that.dynamicBufferEnabled && bufferPercentage == that.bufferPercentage
+                && minimumBuffer == that.minimumBuffer && maximumBuffer == that.maximumBuffer;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(retentionMillis, poolSize, singleUseAgents, dynamicBufferEnabled, bufferPercentage,
+                minimumBuffer, maximumBuffer);
+    }
+
     @Extension
     public static final DescriptorImpl DESCRIPTOR = new DescriptorImpl();
 
+    @Symbol("pool")
     public static class DescriptorImpl extends Descriptor<RetentionStrategy<?>> {
         @Override @NonNull
         public String getDisplayName() {

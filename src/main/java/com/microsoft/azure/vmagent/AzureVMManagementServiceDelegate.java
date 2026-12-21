@@ -420,7 +420,7 @@ public final class AzureVMManagementServiceDelegate {
                         }
                     }
                 } else if (referenceType == ImageReferenceType.CUSTOM_IMAGE) {
-                    String id = template.getId();
+                    String id = template.getImageReference().getId();
                     VirtualMachineCustomImage customImage = azureClient.virtualMachineCustomImages().getById(id);
                     if (customImage != null) {
                         if (customImage.dataDiskImages() != null) {

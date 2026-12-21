@@ -36,26 +36,18 @@
     </f:repeatableProperty>
   </f:entry>
 
-  <f:entry title="${%Resource_Group_Name}">
-    <f:radioBlock name="resourceGroupReferenceType" value="new" title="${%Resource_Group_Create_New}"
-                  checked="${instance == null || instance.isResourceGroupReferenceTypeEquals('new')}" inline="true">
-      <f:entry title="${%Name}" field="newResourceGroupName" help="/plugin/azure-vm-agents/help-resourceGroupName.html">
-        <f:textbox/>
-      </f:entry>
-    </f:radioBlock>
-
-    <f:radioBlock name="resourceGroupReferenceType" value="existing" title="${%Resource_Group_Use_Exist}"
-                  checked="${instance.isResourceGroupReferenceTypeEquals('existing')}" inline="true">
-      <f:entry title="${%Name}" field="existingResourceGroupName"
-               help="/plugin/azure-vm-agents/help-resourceGroupName.html">
-        <f:select/>
-      </f:entry>
-    </f:radioBlock>
-  </f:entry>
+  <f:dropdownDescriptorSelector title="${%Resource_Group_Name}" field="resourceGroup"
+                                default="${descriptor.defaultResourceGroup}"/>
 
   <l:isAdmin>
-    <f:validateButton title="${%Verify_Configuration}" progress="${%Verifying}" method="verifyConfiguration"
-      with="azureCredentialsId,maxVirtualMachinesLimit,deploymentTimeout,resourceGroupReferenceType,newResourceGroupName,existingResourceGroupName"/>
+    <!-- verifies the cloud as it is in the form, so it does not need saving first -->
+    <st:adjunct includes="com.microsoft.azure.vmagent.verify-configuration"/>
+    <f:entry>
+      <button type="button" class="jenkins-button azure-vm-verify"
+              data-url="${rootURL}/${descriptor.descriptorUrl}/verifyConfiguration"
+              data-progress="${%Verifying}">${%Verify_Configuration}</button>
+      <div class="azure-vm-verify__result"/>
+    </f:entry>
   </l:isAdmin>
 
   <!--

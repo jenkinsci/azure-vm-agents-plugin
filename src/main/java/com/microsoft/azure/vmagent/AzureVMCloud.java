@@ -25,13 +25,15 @@ import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
 import com.azure.resourcemanager.compute.models.VirtualMachine;
 import com.azure.resourcemanager.resources.models.Deployment;
 import com.azure.resourcemanager.resources.models.DeploymentOperation;
-import com.azure.resourcemanager.resources.models.ResourceGroup;
 import com.azure.resourcemanager.resources.models.StatusMessage;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import com.microsoft.azure.util.AzureCredentials;
 import com.microsoft.azure.util.AzureImdsCredentials;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.remote.AzureVMAgentSSHLauncher;
+import com.microsoft.azure.vmagent.resources.AzureResourceGroup;
+import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
+import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -67,10 +69,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -86,6 +86,7 @@ import jakarta.servlet.ServletException;
 import jenkins.model.Jenkins;
 import net.sf.json.JSONObject;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.jenkinsci.plugins.cloudstats.CloudStatistics;
 import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
 import org.jenkinsci.plugins.cloudstats.TrackedPlannedNode;
@@ -108,13 +109,13 @@ public class AzureVMCloud extends Cloud {
 
     private final String credentialsId;
 
-    private final int maxVirtualMachinesLimit;
+    private int maxVirtualMachinesLimit;
 
     private String resourceGroupReferenceType;
 
     private String newResourceGroupName;
 
-    private final String existingResourceGroupName;
+    private String existingResourceGroupName;
 
     private transient String resourceGroupName;
 
@@ -126,7 +127,7 @@ public class AzureVMCloud extends Cloud {
     @Deprecated
     private transient List<AzureVMAgentTemplate> instTemplates;
 
-    private final int deploymentTimeout;
+    private int deploymentTimeout;
 
     private static ExecutorService threadPool;
 
@@ -146,7 +147,34 @@ public class AzureVMCloud extends Cloud {
     //The map should not be accessed without acquiring a lock of the map
     private transient Map<AzureVMAgent, AtomicInteger> agentLocks = new HashMap<>();
 
+    /**
+     * @param name the name of the cloud, generated from the credentials and resource group if empty
+     * @param azureCredentialsId the Azure credentials
+     * @param resourceGroup the resource group of the virtual machines, a new one named
+     *                      {@value Constants#DEFAULT_RESOURCE_GROUP_NAME} if null
+     */
     @DataBoundConstructor
+    public AzureVMCloud(String name, String azureCredentialsId, AzureResourceGroup resourceGroup) {
+        super(getOrGenerateCloudName(name, azureCredentialsId, resourceGroupOrDefault(resourceGroup).getName()));
+        this.credentialsId = azureCredentialsId;
+        AzureResourceGroup group = resourceGroupOrDefault(resourceGroup);
+        boolean existing = group instanceof ExistingResourceGroup;
+        this.resourceGroupReferenceType = existing
+                ? Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING : Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
+        this.newResourceGroupName = existing ? null : group.getName();
+        this.existingResourceGroupName = existing ? group.getName() : null;
+        this.resourceGroupName = group.getName();
+        this.maxVirtualMachinesLimit = Constants.DEFAULT_MAX_VM_LIMIT;
+        this.deploymentTimeout = Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC;
+        this.configurationStatus = Constants.UNVERIFIED;
+        setVmTemplates(Collections.emptyList());
+        this.cloudTags = new ArrayList<>();
+    }
+
+    /**
+     * @deprecated use {@link #AzureVMCloud(String, String, AzureResourceGroup)} and the setters
+     */
+    @Deprecated
     public AzureVMCloud(
             String name,
             String azureCredentialsId,
@@ -156,41 +184,41 @@ public class AzureVMCloud extends Cloud {
             String newResourceGroupName,
             String existingResourceGroupName,
             List<AzureVMAgentTemplate> vmTemplates) {
-        super(
-                getOrGenerateCloudName(
-                        name,
-                        azureCredentialsId,
-                        getResourceGroupName(
-                                resourceGroupReferenceType,
-                                newResourceGroupName,
-                                existingResourceGroupName)));
-        this.credentialsId = azureCredentialsId;
-        this.resourceGroupReferenceType = resourceGroupReferenceType;
-        this.newResourceGroupName = newResourceGroupName;
-        this.existingResourceGroupName = existingResourceGroupName;
-        this.resourceGroupName = getResourceGroupName(
-                resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
+        this(name, azureCredentialsId,
+                Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(resourceGroupReferenceType)
+                ? new ExistingResourceGroup(existingResourceGroupName)
+                : new NewResourceGroup(getResourceGroupName(
+                        resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName)));
+        setMaxVirtualMachinesLimit(NumberUtils.toInt(maxVirtualMachinesLimit, Constants.DEFAULT_MAX_VM_LIMIT));
+        setDeploymentTimeout(NumberUtils.toInt(deploymentTimeout, Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC));
+        setVmTemplates(vmTemplates == null ? Collections.emptyList() : vmTemplates);
+    }
 
-        if (StringUtils.isBlank(maxVirtualMachinesLimit) || !maxVirtualMachinesLimit.matches(Constants.REG_EX_DIGIT)) {
-            this.maxVirtualMachinesLimit = Constants.DEFAULT_MAX_VM_LIMIT;
-        } else {
-            this.maxVirtualMachinesLimit = Integer.parseInt(maxVirtualMachinesLimit);
+    private static AzureResourceGroup resourceGroupOrDefault(AzureResourceGroup resourceGroup) {
+        return resourceGroup == null ? new NewResourceGroup(null) : resourceGroup;
+    }
+
+    /**
+     * @return the resource group, built from the fields the cloud stores it in; null for a new resource group
+     *         with the default name, which is what null means to the constructor, so that it is not exported
+     */
+    @CheckForNull
+    public AzureResourceGroup getResourceGroup() {
+        if (Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(resourceGroupReferenceType)) {
+            return new ExistingResourceGroup(existingResourceGroupName);
         }
+        String name = getResourceGroupName(resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
+        return Constants.DEFAULT_RESOURCE_GROUP_NAME.equals(name) ? null : new NewResourceGroup(name);
+    }
 
-        if (StringUtils.isBlank(deploymentTimeout) || !deploymentTimeout.matches(Constants.REG_EX_DIGIT)) {
-            this.deploymentTimeout = Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC;
-        } else {
-            this.deploymentTimeout = Integer.parseInt(deploymentTimeout);
-        }
+    @DataBoundSetter
+    public void setMaxVirtualMachinesLimit(int maxVirtualMachinesLimit) {
+        this.maxVirtualMachinesLimit = Math.max(maxVirtualMachinesLimit, 0);
+    }
 
-        this.configurationStatus = Constants.UNVERIFIED;
-
-        // Set the templates
-        setVmTemplates(vmTemplates == null
-                ? Collections.emptyList()
-                : vmTemplates);
-
-        this.cloudTags = new ArrayList<>();
+    @DataBoundSetter
+    public void setDeploymentTimeout(int deploymentTimeout) {
+        this.deploymentTimeout = deploymentTimeout > 0 ? deploymentTimeout : Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC;
     }
 
     @SuppressWarnings("unused") // read resolve is called by xstream
@@ -335,6 +363,7 @@ public class AzureVMCloud extends Cloud {
      *
      * @param newTemplates Template set to use
      */
+    @DataBoundSetter
     public final void setVmTemplates(List<AzureVMAgentTemplate> newTemplates) {
         for (AzureVMAgentTemplate newTemplate : newTemplates) {
             newTemplate.addAzureCloudReference(this);
@@ -1308,32 +1337,34 @@ public class AzureVMCloud extends Cloud {
             return Constants.DEFAULT_RESOURCE_GROUP_NAME;
         }
 
-        @RequirePOST
-        public FormValidation doVerifyConfiguration(
-                @QueryParameter String azureCredentialsId,
-                @QueryParameter String deploymentTimeout,
-                @QueryParameter String resourceGroupReferenceType,
-                @QueryParameter String newResourceGroupName,
-                @QueryParameter String existingResourceGroupName) {
-            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+        public AzureResourceGroup getDefaultResourceGroup() {
+            return new NewResourceGroup(null);
+        }
 
+        /**
+         * Verifies the cloud as it is in the form, posted as when saving it.
+         */
+        @RequirePOST
+        public FormValidation doVerifyConfiguration(StaplerRequest2 req) throws ServletException {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            JSONObject form = req.getSubmittedForm();
+            AzureVMCloud cloud;
             try {
-                String resourceGroupName = getResourceGroupName(
-                        resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
-                if (StringUtils.isBlank(resourceGroupName)) {
-                    resourceGroupName = Constants.DEFAULT_RESOURCE_GROUP_NAME;
-                }
-                AzureResourceManager azureClient = AzureResourceManagerCache.get(azureCredentialsId);
+                cloud = req.bindJSON(AzureVMCloud.class, form);
+            } catch (RuntimeException e) {
+                return FormValidation.error(e, "The cloud is not valid");
+            }
+            try {
+                AzureResourceManager azureClient = AzureResourceManagerCache.get(cloud.getAzureCredentialsId());
                 if (azureClient == null) {
                     return FormValidation.error("Cannot get Azure client");
                 }
 
                 final String validationResult = AzureVMManagementServiceDelegate
-                        .getInstance(azureClient, azureCredentialsId)
-                        .verifyConfiguration(resourceGroupName,
-                                Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(resourceGroupReferenceType),
-                                deploymentTimeout
-                        );
+                        .getInstance(azureClient, cloud.getAzureCredentialsId())
+                        .verifyConfiguration(cloud.getResourceGroupName(),
+                                cloud.getResourceGroup() instanceof ExistingResourceGroup,
+                                String.valueOf(cloud.getDeploymentTimeout()));
                 if (!validationResult.equalsIgnoreCase(Constants.OP_SUCCESS)) {
                     return FormValidation.error(validationResult);
                 }
@@ -1353,32 +1384,6 @@ public class AzureVMCloud extends Cloud {
             return model
                     .includeAs(ACL.SYSTEM, context, AzureCredentials.class)
                     .includeAs(ACL.SYSTEM, context, AzureImdsCredentials.class);
-        }
-
-        @POST
-        public ListBoxModel doFillExistingResourceGroupNameItems(@QueryParameter String azureCredentialsId) {
-            Jenkins.get().checkPermission(Jenkins.SYSTEM_READ);
-            ListBoxModel model = new ListBoxModel();
-            model.add("--- Select Resource Group ---", "");
-            if (StringUtils.isBlank(azureCredentialsId)) {
-                return model;
-            }
-
-            try {
-                final AzureResourceManager azureClient = AzureResourceManagerCache.get(azureCredentialsId);
-                if (azureClient == null) {
-                    return model;
-                }
-
-                Set<String> resourceGroupNames = new HashSet<>();
-                for (ResourceGroup resourceGroup : azureClient.resourceGroups().list()) {
-                    resourceGroupNames.add(resourceGroup.name());
-                }
-                resourceGroupNames.stream().sorted(String::compareToIgnoreCase).forEach(model::add);
-            } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "Cannot list resource group name: ", e);
-            }
-            return model;
         }
     }
 }

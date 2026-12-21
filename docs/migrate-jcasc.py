@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """
-Migrates Configuration as Code (JCasC) YAML for the Azure VM Agents plugin to the agent template format
-introduced by the agent template redesign, where operating system specific settings moved under
-`operatingSystem`.
+Migrates Configuration as Code (JCasC) YAML for the Azure VM Agents plugin to the current format:
+
+* operating system specific settings move under `operatingSystem`,
+* the image settings (imageTopLevelType, builtInImage, imageReference, install*) become `image`,
+* the storage account settings become `storageAccount`, the resource group settings `resourceGroup`,
+* the retention strategies use their short names (idle, pool, once),
+* settings whose default changed are written with the value that was used before.
+
+Running it on migrated YAML changes nothing.
 
 Usage:
     python3 migrate-jcasc.py jenkins.yaml > jenkins.migrated.yaml
@@ -199,6 +205,164 @@ def migrate_template(template, new_map, keep_built_in_behaviour, log):
     return True
 
 
+IMAGE_SETTINGS = ["imageTopLevelType", "builtInImage", "installGit", "installMaven", "installDocker",
+                  "installQemu", "imageReference"]
+STORAGE_SETTINGS = ["storageAccountNameReferenceType", "newStorageAccountName", "existingStorageAccountName",
+                    "useEntraIdForStorageAccount"]
+RESOURCE_GROUP_SETTINGS = ["resourceGroupReferenceType", "newResourceGroupName", "existingResourceGroupName"]
+RETENTION_SYMBOLS = {
+    "azureVMCloudRetentionStrategy": "idle",
+    "azureVMCloudRetension": "idle",
+    "azureVMCloudRetensionStrategy": "idle",
+    "azureVMCloudPool": "pool",
+    "azureVMCloudPoolRetentionStrategy": "pool",
+    "azureVMCloudOnce": "once",
+    "azureVMCloudOnceRetentionStrategy": "once",
+}
+
+
+def replace_settings(mapping, old_keys, new_key, value):
+    """Replaces the old settings with one new setting, where the first of them was."""
+    keys = list(mapping.keys())
+    position = min((keys.index(key) for key in old_keys if key in mapping), default=len(keys))
+    position -= sum(1 for key in keys[:position] if key in old_keys)
+    for key in old_keys:
+        mapping.pop(key, None)
+    if value is None:
+        return
+    if hasattr(mapping, "insert"):
+        mapping.insert(position, new_key, value)
+    else:
+        mapping[new_key] = value
+
+
+def copy_if_set(source, source_key, target, target_key=None):
+    if source.get(source_key) not in (None, ""):
+        target[target_key or source_key] = source[source_key]
+
+
+def build_image(template, new_map, log):
+    name = template.get("templateName", "<unnamed>")
+    image = new_map()
+    if str(template.get("imageTopLevelType", "basic")).lower() != "advanced":
+        built_in = new_map()
+        if template.get("builtInImage"):
+            built_in["name"] = template["builtInImage"]
+        else:
+            log(f"{name}: no builtInImage, now uses the default built-in image, Ubuntu 26.04")
+        for tool in ("installGit", "installMaven", "installDocker", "installQemu"):
+            if template.get(tool) not in (None, False):
+                built_in[tool] = template[tool]
+        image["builtIn"] = built_in
+        return image
+    reference = template.get("imageReference") or {}
+    if reference.get("uri"):
+        image["vhd"] = {"uri": reference["uri"]}
+    elif reference.get("id"):
+        image["managed"] = {"id": reference["id"]}
+    elif reference.get("galleryName"):
+        gallery = new_map()
+        copy_if_set(reference, "galleryResourceGroup", gallery, "resourceGroup")
+        copy_if_set(reference, "galleryName", gallery)
+        copy_if_set(reference, "galleryImageDefinition", gallery, "definition")
+        copy_if_set(reference, "galleryImageVersion", gallery, "version")
+        copy_if_set(reference, "gallerySubscriptionId", gallery, "subscriptionId")
+        if reference.get("galleryImageSpecialized") not in (None, False):
+            gallery["specialized"] = reference["galleryImageSpecialized"]
+        image["gallery"] = gallery
+    else:
+        marketplace = new_map()
+        for key in ("publisher", "offer", "sku", "version"):
+            copy_if_set(reference, key, marketplace)
+        image["marketplace"] = marketplace
+    return image
+
+
+def restructure_template(template, new_map, log):
+    """Moves the image and storage account settings into their own types; true if anything changed."""
+    name = template.get("templateName", "<unnamed>")
+    changed = False
+    if any(key in template for key in IMAGE_SETTINGS):
+        if "image" in template:
+            log(f"{name}: has both image and old image settings, the old ones are dropped")
+            replace_settings(template, IMAGE_SETTINGS, "image", None)
+        else:
+            replace_settings(template, IMAGE_SETTINGS, "image", build_image(template, new_map, log))
+        changed = True
+
+    if any(key in template for key in STORAGE_SETTINGS):
+        storage = None
+        if str(template.get("storageAccountNameReferenceType", "new")).lower() == "existing":
+            existing = new_map()
+            copy_if_set(template, "existingStorageAccountName", existing, "name")
+            if template.get("useEntraIdForStorageAccount") not in (None, False):
+                existing["useEntraId"] = template["useEntraIdForStorageAccount"]
+            storage = new_map()
+            storage["existing"] = existing
+        elif template.get("newStorageAccountName"):
+            storage = new_map()
+            storage["new"] = {"name": template["newStorageAccountName"]}
+        # a new storage account with a generated name is the default
+        replace_settings(template, STORAGE_SETTINGS, "storageAccount", storage)
+        changed = True
+
+    retention = template.get("retentionStrategy")
+    if isinstance(retention, dict):
+        for old, new in RETENTION_SYMBOLS.items():
+            if old in retention:
+                renamed = new_map()
+                renamed[new] = retention[old]
+                template["retentionStrategy"] = renamed
+                changed = True
+                break
+    elif isinstance(retention, str) and retention in RETENTION_SYMBOLS:
+        template["retentionStrategy"] = RETENTION_SYMBOLS[retention]
+        changed = True
+    return changed
+
+
+def keep_old_defaults(template, new_map, log):
+    """Writes the settings whose default changed with the value that was used when they were left out."""
+    name = template.get("templateName", "<unnamed>")
+    if "doNotUseMachineIfInitFails" not in template:
+        template["doNotUseMachineIfInitFails"] = False
+        log(f"{name}: doNotUseMachineIfInitFails now defaults to true, set to false as before")
+    if "maximumDeploymentSize" not in template:
+        template["maximumDeploymentSize"] = 0
+        log(f"{name}: maximumDeploymentSize now defaults to 10, set to 0 (no limit) as before")
+    if "retentionStrategy" not in template:
+        # without one, idle agents were kept
+        idle = new_map()
+        idle["idle"] = {"idleTerminationMinutes": 0}
+        template["retentionStrategy"] = idle
+        log(f"{name}: retentionStrategy now defaults to deleting agents idle for 60 minutes, "
+            f"set to keep idle agents as before")
+
+
+def restructure_cloud(cloud, new_map):
+    if not any(key in cloud for key in RESOURCE_GROUP_SETTINGS):
+        return False
+    group = None
+    if str(cloud.get("resourceGroupReferenceType", "new")).lower() == "existing":
+        group = new_map()
+        group["existing"] = {"name": cloud.get("existingResourceGroupName")}
+    elif cloud.get("newResourceGroupName"):
+        group = new_map()
+        group["new"] = {"name": cloud["newResourceGroupName"]}
+    replace_settings(cloud, RESOURCE_GROUP_SETTINGS, "resourceGroup", group)
+    return True
+
+
+def find_clouds(data):
+    """The Azure VM clouds: jenkins.clouds[].azureVM."""
+    jenkins = data.get("jenkins") if isinstance(data, dict) else None
+    clouds = jenkins.get("clouds") if isinstance(jenkins, dict) else None
+    for cloud in clouds if isinstance(clouds, list) else []:
+        azure = cloud.get("azureVM") if isinstance(cloud, dict) else None
+        if isinstance(azure, dict):
+            yield azure
+
+
 def find_templates(data):
     """The agent templates of the Azure VM clouds: jenkins.clouds[].azureVM.vmTemplates[]."""
     jenkins = data.get("jenkins") if isinstance(data, dict) else None
@@ -227,9 +391,16 @@ def main():
     def log(message):
         print(message, file=sys.stderr)
 
-    migrated = sum(migrate_template(t, new_map, not args.apply_built_in_image_settings, log)
-                   for t in find_templates(data))
-    log(f"migrated {migrated} agent template(s)")
+    clouds = sum(restructure_cloud(cloud, new_map) for cloud in find_clouds(data))
+    migrated = 0
+    for template in find_templates(data):
+        changed = migrate_template(template, new_map, not args.apply_built_in_image_settings, log)
+        # before the image settings are moved, which tell what was a built-in image
+        if changed or any(key in template for key in IMAGE_SETTINGS):
+            keep_old_defaults(template, new_map, log)
+        changed = restructure_template(template, new_map, log) or changed
+        migrated += changed
+    log(f"migrated {clouds} cloud(s) and {migrated} agent template(s)")
 
     output = dump(data)
     if args.in_place:

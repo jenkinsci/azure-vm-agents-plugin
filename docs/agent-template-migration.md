@@ -72,8 +72,14 @@ These settings now apply to built-in images too.
 
 ### Configuration as Code: breaking change
 
+The YAML format has been restructured so that settings which go together are nested together, only the settings
+that differ from the defaults need to be written, and an export only contains what was changed.
+YAML using the old attributes fails to load: [`migrate-jcasc.py`](#migration-script) converts it.
+
+#### Operating system
+
 Operating system specific settings moved from the template into `operatingSystem`, with either a `linux` or a
-`windows` block. YAML using the old attributes fails to load.
+`windows` block.
 
 | Before (template attribute)        | After                                                          |
 |------------------------------------|----------------------------------------------------------------|
@@ -104,6 +110,57 @@ Notes:
 * `licenseType` must suit the operating system: `Windows_Client` or `Windows_Server` for Windows, a RHEL or SLES
   type for Linux, or `None`.
 
+#### Image, storage account, resource group and retention
+
+The image settings are replaced by one `image`, with a block for each kind of image. The storage account of a
+template and the resource group of a cloud work the same way: `new` or `existing`.
+
+| Before                                                                 | After                                                        |
+|------------------------------------------------------------------------|--------------------------------------------------------------|
+| `imageTopLevelType: "basic"`, `builtInImage`                           | `image: builtIn: name`                                       |
+| `installGit`, `installMaven`, `installDocker`, `installQemu`           | `image: builtIn: installGit`, ...                            |
+| `imageTopLevelType: "advanced"`, `imageReference: publisher/offer/sku/version` | `image: marketplace: publisher/offer/sku/version`    |
+| `imageReference: galleryName/galleryImageDefinition/galleryImageVersion` | `image: gallery: galleryName/definition/version`           |
+| `imageReference: galleryResourceGroup/gallerySubscriptionId/galleryImageSpecialized` | `image: gallery: resourceGroup/subscriptionId/specialized` |
+| `imageReference: id`                                                   | `image: managed: id`                                         |
+| `imageReference: uri`                                                  | `image: vhd: uri`                                            |
+| `storageAccountNameReferenceType: "new"`, `newStorageAccountName`     | `storageAccount: new: name` (optional, generated if left out)|
+| `storageAccountNameReferenceType: "existing"`, `existingStorageAccountName`, `useEntraIdForStorageAccount` | `storageAccount: existing: name`, `useEntraId` |
+| cloud `resourceGroupReferenceType: "new"`, `newResourceGroupName`     | cloud `resourceGroup: new: name`                             |
+| cloud `resourceGroupReferenceType: "existing"`, `existingResourceGroupName` | cloud `resourceGroup: existing: name`                  |
+| `retentionStrategy: azureVMCloudRetentionStrategy`                    | `retentionStrategy: idle` (the old name still works)         |
+| `retentionStrategy: azureVMCloudPool`                                  | `retentionStrategy: pool` (the old name still works)         |
+| `retentionStrategy: azureVMCloudOnce`                                  | `retentionStrategy: once` (the old name still works)         |
+
+#### Required settings and defaults
+
+A cloud needs `name` and `azureCredentialsId`. A template needs `templateName`, `location`, `virtualMachineSize`,
+`credentialsId` and `image`; everything else has a default, which is not exported:
+
+| Setting                      | Default                                                    | Before, when left out                |
+|------------------------------|------------------------------------------------------------|--------------------------------------|
+| `launcher`                   | `ssh`                                                      | none, the template could not launch  |
+| `image: builtIn: name`       | `Ubuntu 26.04 LTS`                                         |                                      |
+| `image: ...: version`        | `latest`                                                   |                                      |
+| `storageAccount`             | `new`, with a name generated from the resource group and template | the same                      |
+| `storageAccountType`         | `Standard_LRS`                                             | none                                 |
+| `diskType`                   | `managed`                                                  | none                                 |
+| `availabilityType`           | `none`                                                     | none                                 |
+| `noOfParallelJobs`           | `1`                                                        | `1`                                  |
+| `usageMode`                  | `NORMAL`                                                   | none                                 |
+| `javaPath`                   | `java`                                                     | `java`                               |
+| `retentionStrategy`          | `idle`, deleting agents idle for 60 minutes                | agents were kept when idle           |
+| `doNotUseMachineIfInitFails` | `true`                                                     | `false`                              |
+| `maximumDeploymentSize`      | `10`                                                       | `0`, no limit                        |
+| cloud `resourceGroup`        | `new`, named `jenkins`                                     | the same                             |
+| cloud `maxVirtualMachinesLimit` | `10`                                                    | the same                             |
+| cloud `deploymentTimeout`    | `1200` seconds                                             | the same                             |
+
+The script writes the last three template settings with their old value when they were left out, so behaviour
+does not change.
+
+#### Example
+
 Before:
 
 ```yaml
@@ -127,10 +184,9 @@ After:
 ```yaml
 vmTemplates:
   - templateName: "windows"
-    imageTopLevelType: "advanced"
-    imageReference:
-      id: "/subscriptions/.../images/windows-agent"
-    launcher: "ssh"
+    image:
+      managed:
+        id: "/subscriptions/.../images/windows-agent"
     operatingSystem:
       windows:
         preInstallSsh: true
@@ -151,14 +207,23 @@ python3 migrate-jcasc.py jenkins.yaml > jenkins.migrated.yaml
 python3 migrate-jcasc.py --in-place jenkins.yaml
 ```
 
-It finds every `vmTemplates` list in the file and, for each template:
+It changes the Azure VM clouds (`jenkins.clouds[].azureVM`): their resource group becomes `resourceGroup`, and for
+each template it:
 
 * moves the operating system specific settings into `operatingSystem`, using the built-in image or `osType` to
   pick Linux or Windows;
 * moves `preInstallSsh` from the SSH launcher to the Windows settings, keeping its previous value;
 * drops settings for the other operating system, which were never used;
 * for built-in images, resets the settings they used to ignore to the values that were used, so behaviour does not
-  change. Pass `--apply-built-in-image-settings` to keep the configured values and start using them.
+  change. Pass `--apply-built-in-image-settings` to keep the configured values and start using them;
+* replaces the image settings with `image` and the storage account settings with `storageAccount`, dropping the
+  image settings that did not apply to the kind of image (for example an `imageReference` next to a built-in image);
+* renames the retention strategies to `idle`, `pool` and `once`;
+* writes `retentionStrategy`, `doNotUseMachineIfInitFails` and `maximumDeploymentSize` with the value that was used
+  when they were left out, as their defaults changed.
+
+It leaves settings that now have a default as they are: remove them if you like, an export leaves them out.
+Running it on a file it has already migrated changes nothing.
 
 It reports each change on standard error. Review the result before using it.
 
@@ -169,8 +234,15 @@ Alternatively, upgrade the plugin, check the templates in the UI and
 
 For scripts and plugins using the Java API:
 
-* The `AzureVMAgentTemplate` constructor no longer takes `osType` or `executeInitScriptAsRoot`. Set them with
+* The `AzureVMAgentTemplate` constructor only takes the required settings: `templateName`, `location`,
+  `virtualMachineSize`, `credentialsId` and an `AzureImage` (`BuiltInImage`, `MarketplaceImage`, `GalleryImage`,
+  `ManagedImage` or `VhdImage` in `com.microsoft.azure.vmagent.image`). Everything else has a setter. The
+  operating system follows a built-in image; for other images set it with
   `setOperatingSystem(new LinuxOSConfiguration())` or `setOperatingSystem(new WindowsOSConfiguration())`.
+* The `AzureVMCloud` constructor takes the name, credentials and an `AzureResourceGroup` (`NewResourceGroup` or
+  `ExistingResourceGroup` in `com.microsoft.azure.vmagent.resources`). The old constructor is deprecated.
+* Image settings are set with `setImage`, the storage account with `setStorageAccount(new NewStorageAccount(...))`
+  or `ExistingStorageAccount`.
 * The template setters for the settings listed above were removed; set them on the operating system
   configuration. The getters still exist on the template and return the value for the operating system the
   agents run, or the default for the other one.

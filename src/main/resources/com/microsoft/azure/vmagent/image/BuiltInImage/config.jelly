@@ -1,0 +1,24 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="${%Image}" field="name" description="${%description}">
+    <div class="jenkins-select azure-vm-built-in-image">
+      <select name="_.name" class="jenkins-select__input">
+        <j:forEach var="option" items="${descriptor.getNameItems(instance)}">
+          <f:option value="${option.value}" selected="${option.selected}">${option.name}</f:option>
+        </j:forEach>
+      </select>
+    </div>
+  </f:entry>
+  <f:entry title="${%Pre-installed tools}">
+    <f:checkbox title="Git" field="installGit"/>
+  </f:entry>
+  <f:entry field="installMaven">
+    <f:checkbox title="Maven"/>
+  </f:entry>
+  <f:entry field="installDocker">
+    <f:checkbox title="Docker"/>
+  </f:entry>
+  <f:entry field="installQemu">
+    <f:checkbox title="QEMU"/>
+  </f:entry>
+</j:jelly>

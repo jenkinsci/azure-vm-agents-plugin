@@ -3,41 +3,34 @@
     cloudTags:
     - name: "author"
       value: "gavin"
-    deploymentTimeout: 1200
-    existingResourceGroupName: "vm-agents"
-    maxVirtualMachinesLimit: 10
     name: "azure"
-    resourceGroupReferenceType: "existing"
+    resourceGroup:
+      existing:
+        name: "vm-agents"
     vmTemplates:
     - agentWorkspace: "/opt/jenkins"
       availabilityType:
         availabilitySet:
           name: "vm-agents"
-      builtInImage: "Windows Server 2016"
       credentialsId: "admin-cred"
       dataDisks:
       - diskCache: "ReadWrite"
         diskSize: 10
         storageAccountType: "Premium_LRS"
-      diskType: "managed"
-      doNotUseMachineIfInitFails: true
-      imageReference:
-        galleryImageDefinition: "Windows"
-        galleryImageVersion: "latest"
-        galleryName: "gallery"
-        galleryResourceGroup: "gallery"
-        gallerySubscriptionId: "e5587777-5750-4d2e-9e45-d6fbae67b8ea"
-      imageTopLevelType: "advanced"
+      image:
+        gallery:
+          definition: "Windows"
+          galleryName: "gallery"
+          resourceGroup: "gallery"
+          subscriptionId: "e5587777-5750-4d2e-9e45-d6fbae67b8ea"
       initScript: |-
         yum install -y java
         yum install -y nodejs
         cat /etc/hosts
       jvmOptions: "-xmx"
       labels: "linux"
-      launcher: "ssh"
       location: "UK South"
-      newStorageAccountName: "agent-storage"
-      noOfParallelJobs: 1
+      maximumDeploymentSize: 0
       nsgName: "an-nsg"
       operatingSystem:
         windows:
@@ -50,14 +43,14 @@
           preInstallSsh: false
       osDiskSize: 40
       retentionStrategy:
-        azureVMCloudRetentionStrategy:
+        idle:
           idleTerminationMinutes: 40
-      storageAccountNameReferenceType: "new"
-      storageAccountType: "Standard_LRS"
+      storageAccount:
+        new:
+          name: "agent-storage"
       subnetName: "jenkins"
       templateDesc: "desc"
       templateName: "azure"
-      usageMode: NORMAL
       usePrivateIP: true
       virtualMachineSize: "Standard_A2"
       virtualNetworkName: "vm-agent"

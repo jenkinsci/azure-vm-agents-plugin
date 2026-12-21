@@ -36,101 +36,14 @@
   </f:section>
 
   <f:section title="${%Image_Configuration}" icon="symbol-cube">
-    <f:radioBlock name="imageTopLevelType" value="basic" title="${%Built_In_Image}"
-                  checked="${instance == null || instance.isTopLevelType('basic')}"
-                  inline="true">
-      <f:entry title="${%Built_In_Image_Name}" field="builtInImage"
-               description="${%Built_In_Image_description}">
-        <div class="jenkins-select">
-          <select name="_.builtInImage" class="jenkins-select__input">
-            <j:forEach var="option" items="${descriptor.getBuiltInImageItems(instance)}">
-              <f:option value="${option.value}" selected="${option.selected}">${option.name}</f:option>
-            </j:forEach>
-          </select>
-        </div>
-      </f:entry>
-
-      <f:entry title="${%Pre_Installed_Tools}">
-        <f:checkbox title="Git" field="installGit"/>
-      </f:entry>
-      <f:entry field="installMaven">
-        <f:checkbox title="Maven"/>
-      </f:entry>
-      <f:entry field="installDocker">
-        <f:checkbox title="Docker"/>
-      </f:entry>
-      <f:entry field="installQemu">
-        <f:checkbox title="QEMU"/>
-      </f:entry>
-    </f:radioBlock>
-
-    <f:radioBlock name="imageTopLevelType" value="advanced" title="${%Advanced_Image}"
-                  checked="${instance.isTopLevelType('advanced')}" inline="true">
-      <f:dropdownList name="imageReference" title="${%Image_Source}">
-        <f:dropdownListBlock title="${%Marketplace_Image}" value="reference"
-                             selected="${instance == null || instance.isType('reference')}">
-          <f:entry title="${%Image_Publisher}" field="publisher"
-                   help="/plugin/azure-vm-agents/help-imageReference.html">
-            <f:textbox/>
-          </f:entry>
-          <f:entry title="${%Image_Offer}" field="offer"
-                   help="/plugin/azure-vm-agents/help-imageReference.html">
-            <f:textbox/>
-          </f:entry>
-          <f:entry title="${%Image_Sku}" field="sku" help="/plugin/azure-vm-agents/help-imageReference.html">
-            <f:textbox/>
-          </f:entry>
-          <f:entry title="${%Image_Version}" field="version"
-                   help="/plugin/azure-vm-agents/help-imageReference.html">
-            <f:textbox default="latest"/>
-          </f:entry>
-        </f:dropdownListBlock>
-
-        <f:dropdownListBlock title="${%Gallery_Image}" value="gallery" selected="${instance.isType('gallery')}">
-          <f:entry title="${%Gallery_Subscription_Id}" field="gallerySubscriptionId">
-            <f:textbox/>
-          </f:entry>
-          <f:entry title="${%Gallery_Resource_Group}" field="galleryResourceGroup">
-            <f:textbox/>
-          </f:entry>
-          <f:entry title="${%Gallery_Name}" field="galleryName">
-            <f:textbox/>
-          </f:entry>
-          <f:entry title="${%Gallery_Image_Definition}" field="galleryImageDefinition">
-            <f:textbox/>
-          </f:entry>
-          <f:entry title="${%Gallery_Image_Version}" field="galleryImageVersion">
-            <f:textbox/>
-          </f:entry>
-          <f:entry title="${%Gallery_Image_Specialized}" field="galleryImageSpecialized">
-            <f:checkbox/>
-          </f:entry>
-        </f:dropdownListBlock>
-
-        <f:dropdownListBlock title="${%Custom_Managed_Image}" value="customImage"
-                             selected="${instance.isType('customImage')}">
-          <f:entry title="${%Image_Id}" field="id"
-                   help="/plugin/azure-vm-agents/help-customReference.html">
-            <f:textbox/>
-          </f:entry>
-        </f:dropdownListBlock>
-
-        <f:dropdownListBlock title="${%Custom_Image}" value="custom"
-                             selected="${instance.isType('custom')}">
-          <f:entry title="${%Image}" field="uri" help="/plugin/azure-vm-agents/help-image.html">
-            <f:textbox/>
-          </f:entry>
-        </f:dropdownListBlock>
-      </f:dropdownList>
-
-      <div class="azure-vm-launcher" data-inbound="${descriptor.inboundLauncherDisplayName}">
-        <f:dropdownDescriptorSelector
-            title="${%Launch_Method}"
-            field="launcher"
-            default="${descriptor.defaultComputerLauncher}"
-        />
-      </div>
-    </f:radioBlock>
+    <div class="azure-vm-image" data-built-in="${descriptor.builtInImageDisplayName}">
+      <f:dropdownDescriptorSelector title="${%Image_Source}" field="image" default="${descriptor.defaultImage}"/>
+    </div>
+    <!-- built-in images are always launched over SSH -->
+    <div class="azure-vm-launcher" data-inbound="${descriptor.inboundLauncherDisplayName}">
+      <f:dropdownDescriptorSelector title="${%Launch_Method}" field="launcher"
+                                    default="${descriptor.defaultComputerLauncher}"/>
+    </div>
   </f:section>
 
   <f:section title="${%Operating_System}" icon="symbol-computer">
@@ -193,35 +106,11 @@
     <f:entry title="${%Storage_Account_Type}" field="storageAccountType"
              description="${%Storage_Account_Type_description}"
              help="/plugin/azure-vm-agents/help-storageAccountType.html">
-      <f:select/>
+      <f:select default="Standard_LRS"/>
     </f:entry>
 
-    <f:entry title="${%Storage_Account_Name}">
-      <f:radioBlock name="storageAccountNameReferenceType" value="new" title="${%Storage_Account_Create_New}"
-                    checked="${instance == null || instance.isStorageAccountNameReferenceTypeEquals('new')}"
-                    inline="true">
-        <f:entry title="${%Name}" field="newStorageAccountName"
-                 help="/plugin/azure-vm-agents/help-storageAccountName.html">
-          <f:textbox/>
-        </f:entry>
-      </f:radioBlock>
-
-      <f:radioBlock name="storageAccountNameReferenceType" value="existing"
-                    title="${%Storage_Account_Use_Exist}"
-                    checked="${instance.isStorageAccountNameReferenceTypeEquals('existing')}" inline="true">
-        <f:entry title="${%Name}" field="existingStorageAccountName"
-                 help="/plugin/azure-vm-agents/help-storageAccountName.html">
-          <f:select/>
-        </f:entry>
-
-        <f:entry
-            title="${%Use Entra authentication to access storage account}"
-            field="useEntraIdForStorageAccount"
-        >
-          <f:checkbox />
-        </f:entry>
-      </f:radioBlock>
-    </f:entry>
+    <f:dropdownDescriptorSelector title="${%Storage_Account_Name}" field="storageAccount"
+                                  default="${descriptor.defaultStorageAccount}"/>
 
     <f:entry title="${%Disk_Type}" field="diskType" help="/plugin/azure-vm-agents/help-diskType.html">
       <f:select/>
@@ -364,9 +253,14 @@
 
   <l:isAdmin>
     <f:section title="${%Verify_Section}" icon="symbol-check" description="${%Verify_Template_description}">
-      <f:validateButton title="${%Verify_Template}" progress="${%Verifying_Template_MSG}"
-                        method="verifyConfiguration"
-                        with="cloudName,templateName,labels,location,virtualMachineSize,storageAccountNameReferenceType,newStorageAccountName,existingStorageAccountName,useEntraIdForStorageAccount,uamiID,storageAccountType,noOfParallelJobs,imageTopLevelType,builtInImage,image,id,uri,publisher,offer,sku,version,galleryName,galleryImageDefinition,galleryImageVersion,galleryImageSpecialized,gallerySubscriptionId,galleryResourceGroup,sshConfig,initScript,credentialsId,virtualNetworkName,virtualNetworkResourceGroupName,subnetName,usePrivateIP,nsgName,jvmOptions"/>
+      <!-- verifies the template as it is in the form, so it does not need saving first -->
+      <st:adjunct includes="com.microsoft.azure.vmagent.verify-configuration"/>
+      <f:entry>
+        <button type="button" class="jenkins-button azure-vm-verify"
+                data-url="${rootURL}/${descriptor.descriptorUrl}/verifyConfiguration"
+                data-progress="${%Verifying_Template_MSG}">${%Verify_Template}</button>
+        <div class="azure-vm-verify__result"/>
+      </f:entry>
     </f:section>
   </l:isAdmin>
 

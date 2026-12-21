@@ -7,19 +7,13 @@
 Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, function (container) {
   const form = container.closest("form");
   const osSelect = container.querySelector("select.dropdownList");
-  if (!form || !osSelect) {
+  const image = form && form.querySelector(".azure-vm-image");
+  const imageSelect = image && image.querySelector("select.dropdownList");
+  if (!osSelect || !imageSelect) {
     return;
   }
   const windowsImages = (container.dataset.windowsImages || "").split(",");
-
-  function imageTypeRadio(value) {
-    return Array.from(form.querySelectorAll("input.radio-block-control[value='" + value + "']"))
-      .find((radio) => radio.name.endsWith("imageTopLevelType"));
-  }
-
-  function builtInImageSelect() {
-    return form.querySelector("select[name='_.builtInImage']");
-  }
+  const launcher = form.querySelector(".azure-vm-launcher");
 
   function selectOs(osName) {
     const index = Array.from(osSelect.options).findIndex((option) => option.textContent.trim() === osName);
@@ -33,7 +27,6 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     }
   }
 
-  const launcher = form.querySelector(".azure-vm-launcher");
   const launcherSelect = launcher && launcher.querySelector("select.dropdownList");
 
   function isInbound() {
@@ -42,6 +35,7 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
   }
 
   function setClass(name, on) {
+    // classList.toggle with a second argument is not supported everywhere, e.g. HtmlUnit
     if (on) {
       container.classList.add(name);
     } else {
@@ -50,9 +44,10 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
   }
 
   function sync() {
-    const basic = imageTypeRadio("basic");
-    const builtInImage = builtInImageSelect();
-    const builtIn = basic != null && basic.checked;
+    const selected = imageSelect.options[imageSelect.selectedIndex];
+    const builtIn = selected != null && selected.textContent.trim() === image.dataset.builtIn;
+    // the block of an image type is only rendered once it is selected
+    const builtInImage = image.querySelector(".azure-vm-built-in-image select");
     if (builtIn && builtInImage && builtInImage.value) {
       selectOs(windowsImages.includes(builtInImage.value) ? "Windows" : "Linux");
     }
@@ -64,6 +59,10 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     setClass("azure-vm-operating-system--built-in", builtIn);
     // settings for the inbound launch method, which built-in images do not use
     setClass("azure-vm-operating-system--inbound", !builtIn && isInbound());
+    // built-in images are always launched over SSH
+    if (launcher) {
+      launcher.hidden = builtIn;
+    }
   }
 
   if (osSelect.disabled) {
@@ -71,22 +70,16 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     osSelect.setAttribute("data-read-only", "true");
   }
 
-  ["basic", "advanced"].forEach((value) => {
-    const radio = imageTypeRadio(value);
-    if (radio) {
-      radio.addEventListener("change", sync);
-    }
-  });
+  image.addEventListener("change", sync);
   if (launcherSelect) {
     launcherSelect.addEventListener("change", sync);
   }
-  const builtInImage = builtInImageSelect();
-  if (builtInImage) {
-    builtInImage.addEventListener("change", sync);
-    // the built-in image list is filled asynchronously
-    builtInImage.addEventListener("filled", sync);
-  }
+  image.addEventListener("azure-vm-built-in-image-rendered", sync);
   sync();
+});
+
+Behaviour.specify(".azure-vm-built-in-image select", "azure-vm-built-in-image", 0, function (select) {
+  select.dispatchEvent(new Event("azure-vm-built-in-image-rendered", { bubbles: true }));
 });
 
 /*
