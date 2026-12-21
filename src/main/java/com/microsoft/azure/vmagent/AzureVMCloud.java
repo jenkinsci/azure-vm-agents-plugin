@@ -720,6 +720,53 @@ public class AzureVMCloud extends Cloud {
             return new ArrayList<>();
         }
 
+        numberOfAgents = reuseStoppedAgents(template, numberOfAgents, plannedNodes);
+
+        // provision new nodes if required
+        if (numberOfAgents > 0) {
+            if (template.getMaximumDeploymentSize() > 0 && numberOfAgents > template.getMaximumDeploymentSize()) {
+                LOGGER.log(Level.FINE,
+                        "Reduced template {0} deployment from {1} to {2} nodes, due to its maximumDeploymentSize",
+                        new Object[]{template.getTemplateName(), numberOfAgents,
+                                template.getMaximumDeploymentSize()});
+                numberOfAgents = template.getMaximumDeploymentSize();
+            }
+
+            try {
+                // Determine how many agents we can actually provision from here and
+                // adjust our count (before deployment to avoid races)
+                final int adjustedNumberOfAgents;
+                synchronized (this) {
+                    adjustedNumberOfAgents = calculateNumberOfAgentsToRequest(template, numberOfAgents);
+                    adjustApproximateVirtualMachineCount(adjustedNumberOfAgents, template);
+                }
+                if (adjustedNumberOfAgents == 0) {
+                    return plannedNodes;
+                }
+                doProvision(adjustedNumberOfAgents, plannedNodes, template);
+                // wait for deployment completion and then check for created nodes
+            } catch (Exception e) {
+                LOGGER.log(
+                        Level.SEVERE,
+                        String.format("Failure provisioning agents about '%s'", template.getLabels()),
+                        e);
+            }
+        }
+
+        LOGGER.log(Level.INFO, "{0} planned node(s)", plannedNodes.size());
+        return plannedNodes;
+    }
+
+    /**
+     * Starts agents of the template that were stopped when idle, instead of creating new ones.
+     *
+     * @param template       the template
+     * @param numberOfAgents how many agents are wanted
+     * @param plannedNodes   where the started agents are added; they are added to Jenkins when started
+     * @return how many agents are still wanted
+     */
+    int reuseStoppedAgents(final AzureVMAgentTemplate template, int numberOfAgents,
+                           final List<PlannedNode> plannedNodes) {
         // reuse existing nodes if available
         LOGGER.log(Level.FINE, "Checking for node reuse options");
         for (Computer agentComputer : Jenkins.get().getComputers()) {
@@ -787,40 +834,7 @@ public class AzureVMCloud extends Cloud {
                 }
             }
         }
-
-        // provision new nodes if required
-        if (numberOfAgents > 0) {
-            if (template.getMaximumDeploymentSize() > 0 && numberOfAgents > template.getMaximumDeploymentSize()) {
-                LOGGER.log(Level.FINE,
-                        "Reduced template {0} deployment from {1} to {2} nodes, due to its maximumDeploymentSize",
-                        new Object[]{template.getTemplateName(), numberOfAgents,
-                                template.getMaximumDeploymentSize()});
-                numberOfAgents = template.getMaximumDeploymentSize();
-            }
-
-            try {
-                // Determine how many agents we can actually provision from here and
-                // adjust our count (before deployment to avoid races)
-                final int adjustedNumberOfAgents;
-                synchronized (this) {
-                    adjustedNumberOfAgents = calculateNumberOfAgentsToRequest(template, numberOfAgents);
-                    adjustApproximateVirtualMachineCount(adjustedNumberOfAgents, template);
-                }
-                if (adjustedNumberOfAgents == 0) {
-                    return plannedNodes;
-                }
-                doProvision(adjustedNumberOfAgents, plannedNodes, template);
-                // wait for deployment completion and then check for created nodes
-            } catch (Exception e) {
-                LOGGER.log(
-                        Level.SEVERE,
-                        String.format("Failure provisioning agents about '%s'", template.getLabels()),
-                        e);
-            }
-        }
-
-        LOGGER.log(Level.INFO, "{0} planned node(s)", plannedNodes.size());
-        return plannedNodes;
+        return numberOfAgents;
     }
 
     /**

@@ -80,17 +80,20 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
         }
         int current = strategy instanceof AzureVMCloudOnceRetentionStrategy
                 ? AzureVMCloudOnceRetentionStrategy.countSpares(template)
-                : AzureVMCloudBaseRetentionStrategy.countAgents(template, computer -> true);
-        int max = template.getEffectiveMaxVirtualMachinesLimit(cloud.getMaxVirtualMachinesLimit());
-        int total = AzureVMCloudBaseRetentionStrategy.countAgents(template, computer -> true);
-        int deploymentSize = Math.min(minimum - current, max - total);
-        if (template.getMaximumDeploymentSize() > 0) {
-            deploymentSize = Math.min(deploymentSize, template.getMaximumDeploymentSize());
+                : AzureVMCloudBaseRetentionStrategy.countAgents(template, AzureVMCloudBaseRetentionStrategy::isUsable);
+        int wanted = minimum - current;
+        if (wanted <= 0) {
+            return;
         }
-        if (deploymentSize > 0) {
+        // agents stopped when idle are started first, they add themselves to Jenkins
+        wanted = cloud.reuseStoppedAgents(template, wanted, new ArrayList<>());
+        if (template.getMaximumDeploymentSize() > 0) {
+            wanted = Math.min(wanted, template.getMaximumDeploymentSize());
+        }
+        if (wanted > 0) {
             LOGGER.log(Level.INFO, "Provisioning {0} agents for the schedule of template {1}",
-                    new Object[]{deploymentSize, template.getTemplateName()});
-            provisionNodes(cloud, template, deploymentSize);
+                    new Object[]{wanted, template.getTemplateName()});
+            provisionNodes(cloud, template, wanted);
         }
     }
 
@@ -99,6 +102,14 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
             AzureVMCloudVerificationTask.verify(cloud.getCloudName(), template.getTemplateName());
         }
         if (template.retrieveTemplateProvisionStrategy().isVerifiedPass()) {
+            // within the limits of the template and the cloud, as for agents provisioned for builds
+            synchronized (cloud) {
+                newAgents = cloud.calculateNumberOfAgentsToRequest(template, newAgents);
+                cloud.adjustApproximateVirtualMachineCount(newAgents, template);
+            }
+            if (newAgents == 0) {
+                return;
+            }
             cloud.doProvision(newAgents,
                     new ArrayList<>(),
                     template,
@@ -112,6 +123,10 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
 
     @Override
     public void execute(TaskListener arg0) {
+        if (Jenkins.get().isQuietingDown()) {
+            // as for agents provisioned for builds
+            return;
+        }
         for (Cloud cloud : Jenkins.get().clouds) {
             if (cloud instanceof AzureVMCloud) {
                 AzureVMCloud azureVMCloud = (AzureVMCloud) cloud;

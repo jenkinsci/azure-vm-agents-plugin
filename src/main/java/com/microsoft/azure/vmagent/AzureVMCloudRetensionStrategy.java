@@ -86,9 +86,7 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
         final AzureVMAgent agent = agentNode.getNode();
 
         if (canRecycle) {
-            int minimum = currentStrategy(agent).getScheduledMinimumAgents();
-            // keep the agents of an open schedule, see AgentSchedule
-            canRecycle = minimum == 0 || countAgents(agent.getTemplate(), computer -> true) > minimum;
+            canRecycle = keepsScheduledMinimum(agentNode, agent);
         }
 
         if (canRecycle) {
@@ -138,6 +136,26 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
             }
         }
         return 1;
+    }
+
+    /**
+     * Keeps the agents of an open schedule, see AgentSchedule. The agent is taken out of the count before it is
+     * retired, which happens later, so that the next check does not retire one agent too many.
+     *
+     * @return whether the agent may be retired
+     */
+    private static boolean keepsScheduledMinimum(AzureVMComputer computer, AzureVMAgent agent) {
+        int minimum = currentMinimumAgents(agent);
+        if (minimum == 0) {
+            return true;
+        }
+        synchronized (AzureVMCloudRetensionStrategy.class) {
+            if (countAgents(agent.getTemplate(), AzureVMCloudBaseRetentionStrategy::isUsable) <= minimum) {
+                return false;
+            }
+            computer.setAcceptingTasks(false);
+            return true;
+        }
     }
 
     public long getIdleTerminationMinutes() {

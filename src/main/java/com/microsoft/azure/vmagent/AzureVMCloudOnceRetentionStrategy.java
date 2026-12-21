@@ -1,5 +1,6 @@
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -14,6 +15,7 @@ import hudson.slaves.RetentionStrategy;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -51,17 +53,20 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
         if (agent == null) {
             return false;
         }
-        AzureVMCloudBaseRetentionStrategy current = currentStrategy(agent);
-        return !current.getSchedules().isEmpty()
-                && countSpares(agent.getTemplate()) > current.getScheduledMinimumAgents();
+        // also when the schedules have been removed since the agent was created for them
+        List<AgentSchedule> current = currentSchedules(agent);
+        return !(getSchedules().isEmpty() && current.isEmpty())
+                && countSpares(agent.getTemplate()) > currentMinimumAgents(agent);
     }
 
     /**
      * @param template a template
-     * @return how many agents of the template have not run a build yet, and can.
+     * @return how many agents of the template with this strategy have not run a build yet, and can.
      */
     static int countSpares(AzureVMAgentTemplate template) {
-        return countAgents(template, computer -> computer.isIdle() && computer.isAcceptingTasks());
+        return countAgents(template, computer -> computer.isIdle() && isUsable(computer)
+                && computer.getNode() instanceof AzureVMAgent agent
+                && agent.getRetentionStrategy() instanceof AzureVMCloudOnceRetentionStrategy);
     }
 
     @Override
