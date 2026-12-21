@@ -62,7 +62,8 @@ final class DeploymentTemplate {
     private static final Pattern VARIABLE_REFERENCE = Pattern.compile("variables\\('([^']+)'\\)");
 
     /**
-     * What a deployment needs besides the agent template that comes from Azure or Jenkins.
+     * What a deployment needs besides the agent template that comes from Azure or Jenkins. It only lives for one
+     * deployment and is never saved, the credentials are transient to make that clear.
      */
     // CHECKSTYLE:OFF a plain holder, filled in by AzureVMManagementServiceDelegate before the template is built
     static final class Inputs {
@@ -93,7 +94,7 @@ final class DeploymentTemplate {
         String startupScriptName;
         /** The key the custom script extension reads the init script with, unless it uses a managed identity. */
         @CheckForNull
-        String storageAccountKey;
+        transient String storageAccountKey;
         /** The client id of the user assigned identity the custom script extension reads the init script with. */
         @CheckForNull
         String storageIdentityClientId;
@@ -102,17 +103,17 @@ final class DeploymentTemplate {
         String adminUsername;
         /** The password of the admin user, or null if it logs in with a key. */
         @CheckForNull
-        String adminPassword;
+        transient String adminPassword;
         @CheckForNull
-        String adminPublicKey;
+        transient String adminPublicKey;
         @CheckForNull
         String domainJoinUsername;
         @CheckForNull
-        String domainJoinPassword;
+        transient String domainJoinPassword;
         @CheckForNull
         String agentServiceUsername;
         @CheckForNull
-        String agentServicePassword;
+        transient String agentServicePassword;
     }
     // CHECKSTYLE:ON
 
