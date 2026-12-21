@@ -16,10 +16,16 @@ Behaviour.specify("button.azure-vm-verify", "azure-vm-verify", 0, function (butt
       headers: crumb.wrap({ "Content-Type": "application/x-www-form-urlencoded" }),
       body: body,
     })
-      .then((response) => response.text())
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(response.status + " " + response.statusText);
+        }
+        return response.text();
+      })
       .then((html) => {
-        // a FormValidation, rendered by Jenkins
+        // a FormValidation, rendered by Jenkins; its "show details" link needs its behaviour
         result.innerHTML = html;
+        Behaviour.applySubtree(result, true);
       })
       .catch((error) => {
         result.textContent = String(error);

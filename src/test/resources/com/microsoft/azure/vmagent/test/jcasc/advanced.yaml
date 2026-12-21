@@ -58,7 +58,8 @@ jenkins:
               idle:
                 idleTerminationMinutes: 40
             shutdownOnIdle: false
-            storageAccountType: "Standard_LRS"
+            storageAccountType: "Premium_LRS"
+            osDiskStorageAccountType: "Standard_LRS"
             subnetName: "jenkins"
             templateDesc: "desc"
             templateDisabled: false

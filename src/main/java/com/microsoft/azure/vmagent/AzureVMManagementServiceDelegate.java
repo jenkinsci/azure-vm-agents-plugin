@@ -377,7 +377,7 @@ public final class AzureVMManagementServiceDelegate {
             putVariable(tmp, "resourceTag", deploymentRegistrar.getDeploymentTag().get());
             putVariable(tmp, "cloudTag", cloudName);
             putVariable(tmp, "templateTag", template.getTemplateName());
-            putVariable(tmp, "osDiskStorageAccountType", template.getOsDiskStorageAccountType());
+            putVariable(tmp, "osDiskStorageAccountType", template.getEffectiveOsDiskStorageAccountType());
 
             // add purchase plan for image if needed in reference configuration
             // Image Configuration has four choices, isBasic->Built-in Image, useCustomImage->Custom User Image

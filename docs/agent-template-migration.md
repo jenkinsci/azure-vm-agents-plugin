@@ -142,7 +142,7 @@ A cloud needs `name` and `azureCredentialsId`. A template needs `templateName`, 
 | `launcher`                   | `ssh`                                                      | none, the template could not launch  |
 | `image: builtIn: name`       | `Ubuntu 26.04 LTS`                                         |                                      |
 | `image: ...: version`        | `latest`                                                   |                                      |
-| `storageAccount`             | `new`, with a name generated from the resource group and template | the same                      |
+| `storageAccount`             | `new`, with a name generated from the resource group and template, which is then kept and exported, so renaming the template keeps its account | the same |
 | `storageAccountType`         | `Standard_LRS`                                             | none                                 |
 | `diskType`                   | `managed`                                                  | none                                 |
 | `availabilityType`           | `none`                                                     | none                                 |
@@ -221,6 +221,11 @@ each template it:
 * renames the retention strategies to `idle`, `pool` and `once`;
 * writes `retentionStrategy`, `doNotUseMachineIfInitFails` and `maximumDeploymentSize` with the value that was used
   when they were left out, as their defaults changed.
+
+Without `storageAccountNameReferenceType` or `resourceGroupReferenceType`, it uses whichever name is set, like the
+plugin did. Templates already in the new format (with `image`) are left as they are, and so are templates and clouds
+whose `imageTopLevelType`, `builtInImage`, `osType`, `storageAccountNameReferenceType` or `resourceGroupReferenceType`
+is a variable: migrate those by hand.
 
 It leaves settings that now have a default as they are: remove them if you like, an export leaves them out.
 Running it on a file it has already migrated changes nothing.

@@ -204,7 +204,11 @@ public class AzureVMCloud extends Cloud {
      */
     @CheckForNull
     public AzureResourceGroup getResourceGroup() {
-        if (Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(resourceGroupReferenceType)) {
+        // without a type, older configuration has only the name of the group it uses
+        boolean existing = StringUtils.isBlank(resourceGroupReferenceType)
+                ? StringUtils.isBlank(newResourceGroupName) && StringUtils.isNotBlank(existingResourceGroupName)
+                : Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(resourceGroupReferenceType);
+        if (existing) {
             return new ExistingResourceGroup(existingResourceGroupName);
         }
         String name = getResourceGroupName(resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
