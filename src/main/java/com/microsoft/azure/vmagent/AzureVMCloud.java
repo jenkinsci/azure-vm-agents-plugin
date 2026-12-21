@@ -279,20 +279,8 @@ public class AzureVMCloud extends Cloud {
 
     @Override
     public boolean canProvision(CloudState cloudState) {
-        final AzureVMAgentTemplate template = AzureVMCloud.this.getAzureAgentTemplate(cloudState.getLabel());
-        // return false if there is no template for this label.
-        if (template == null) {
-            // Avoid logging this, it happens a lot and is just noisy in logs.
-            return false;
-        } else if (template.isTemplateDisabled()) {
-            // Log this.  It's not terribly noisy and can be useful
-            LOGGER.log(Level.INFO,
-                    "AzureVMCloud: canProvision: template {0} is marked has disabled, cannot provision agents",
-                    template.getTemplateName());
-            return false;
-        }
-
-        return template.retrieveTemplateProvisionStrategy().isEnabled();
+        // Avoid logging when no template has the label, it happens a lot and is just noisy in logs.
+        return getAzureAgentTemplates(cloudState.getLabel()).stream().anyMatch(this::isProvisionable);
 
     }
 
@@ -541,30 +529,50 @@ public class AzureVMCloud extends Cloud {
      * @return Agent template that has the label assigned
      */
     public AzureVMAgentTemplate getAzureAgentTemplate(Label label) {
-        LOGGER.log(Level.FINE,
-                "AzureVMCloud: getAzureAgentTemplate: Retrieving agent template with label {0}",
-                label);
-        for (AzureVMAgentTemplate agentTemplate : vmTemplates) {
-            LOGGER.log(Level.FINE,
-                    "AzureVMCloud: getAzureAgentTemplate: Found agent template {0}",
-                    agentTemplate.getTemplateName());
-            if (agentTemplate.getUsageMode() == Node.Mode.NORMAL) {
-                if (label == null || label.matches(agentTemplate.getLabelDataSet())) {
-                    LOGGER.log(Level.FINE,
-                            "AzureVMCloud: getAzureAgentTemplate: {0} matches!",
-                            agentTemplate.getTemplateName());
-                    return agentTemplate;
-                }
-            } else if (agentTemplate.getUsageMode() == Node.Mode.EXCLUSIVE) {
-                if (label != null && label.matches(agentTemplate.getLabelDataSet())) {
-                    LOGGER.log(Level.FINE,
-                            "AzureVMCloud: getAzureAgentTemplate: {0} matches!",
-                            agentTemplate.getTemplateName());
-                    return agentTemplate;
-                }
+        List<AzureVMAgentTemplate> templates = getAzureAgentTemplates(label);
+        return templates.isEmpty() ? null : templates.get(0);
+    }
+
+    /**
+     * When several templates have the label, agents come from the first one that can provision them, so later
+     * templates act as fallbacks, for example in another region or with another VM size.
+     *
+     * @param label Label to use for search
+     * @return the agent templates that have the label, in the configured order
+     */
+    public List<AzureVMAgentTemplate> getAzureAgentTemplates(Label label) {
+        List<AzureVMAgentTemplate> templates = new ArrayList<>();
+        for (AzureVMAgentTemplate agentTemplate : getVmTemplates()) {
+            Node.Mode mode = agentTemplate.getUsageMode();
+            if (mode == Node.Mode.NORMAL && (label == null || label.matches(agentTemplate.getLabelDataSet()))
+                    || mode == Node.Mode.EXCLUSIVE && label != null
+                    && label.matches(agentTemplate.getLabelDataSet())) {
+                templates.add(agentTemplate);
             }
         }
-        return null;
+        return templates;
+    }
+
+    /**
+     * @param template a template of this cloud
+     * @return whether the template can provision an agent now: it is enabled, not waiting to retry after a failed
+     *     deployment, such as one for lack of capacity, and below its maximum number of virtual machines
+     */
+    boolean isProvisionable(AzureVMAgentTemplate template) {
+        if (template.isTemplateDisabled()) {
+            LOGGER.log(Level.FINE, "Template {0} is disabled", template.getTemplateName());
+            return false;
+        }
+        if (!template.retrieveTemplateProvisionStrategy().isEnabled()) {
+            LOGGER.log(Level.FINE, "Template {0} is waiting to retry after a failure", template.getTemplateName());
+            return false;
+        }
+        if (getApproximateVirtualMachineCountForTemplate(template)
+                >= template.getEffectiveTemplateMaxVirtualMachinesLimit()) {
+            LOGGER.log(Level.FINE, "Template {0} is at its maximum", template.getTemplateName());
+            return false;
+        }
+        return true;
     }
 
     @SuppressWarnings("unused") // called by jelly
@@ -703,11 +711,36 @@ public class AzureVMCloud extends Cloud {
             return Collections.emptyList();
         }
 
-        final AzureVMAgentTemplate template = AzureVMCloud.this.getAzureAgentTemplate(cloudState.getLabel());
+        // the first templates for the label that can provision now, see #canProvision
+        final List<PlannedNode> plannedNodes = new ArrayList<>();
+        int remaining = workLoad;
+        for (AzureVMAgentTemplate template : getAzureAgentTemplates(cloudState.getLabel())) {
+            if (remaining <= 0) {
+                break;
+            }
+            if (!isProvisionable(template)) {
+                continue;
+            }
+            int before = plannedNodes.size();
+            provisionFromTemplate(template, remaining, plannedNodes);
+            remaining -= (plannedNodes.size() - before) * template.getNoOfParallelJobs();
+        }
 
+        LOGGER.log(Level.INFO, "{0} planned node(s)", plannedNodes.size());
+        return plannedNodes;
+    }
+
+    /**
+     * Plans agents from one template, reusing stopped agents first.
+     *
+     * @param template     the template
+     * @param workLoad     the number of executors wanted
+     * @param plannedNodes where the planned agents are added
+     */
+    private void provisionFromTemplate(final AzureVMAgentTemplate template, int workLoad,
+                                       final List<PlannedNode> plannedNodes) {
         // round up the number of required machine
         int numberOfAgents = (workLoad + template.getNoOfParallelJobs() - 1) / template.getNoOfParallelJobs();
-        final List<PlannedNode> plannedNodes = new ArrayList<>(numberOfAgents);
 
         if (!template.retrieveTemplateProvisionStrategy().isVerifiedPass()) {
             AzureVMCloudVerificationTask.verify(this.name, template.getTemplateName());
@@ -717,7 +750,7 @@ public class AzureVMCloud extends Cloud {
             if (StringUtils.isNotBlank(template.getTemplateStatusDetails())) {
                 LOGGER.log(Level.INFO, template.getTemplateStatusDetails());
             }
-            return new ArrayList<>();
+            return;
         }
 
         numberOfAgents = reuseStoppedAgents(template, numberOfAgents, plannedNodes);
@@ -741,7 +774,7 @@ public class AzureVMCloud extends Cloud {
                     adjustApproximateVirtualMachineCount(adjustedNumberOfAgents, template);
                 }
                 if (adjustedNumberOfAgents == 0) {
-                    return plannedNodes;
+                    return;
                 }
                 doProvision(adjustedNumberOfAgents, plannedNodes, template);
                 // wait for deployment completion and then check for created nodes
@@ -752,9 +785,6 @@ public class AzureVMCloud extends Cloud {
                         e);
             }
         }
-
-        LOGGER.log(Level.INFO, "{0} planned node(s)", plannedNodes.size());
-        return plannedNodes;
     }
 
     /**
