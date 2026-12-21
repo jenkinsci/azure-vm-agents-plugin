@@ -202,13 +202,18 @@ class OperatingSystemMigrationTest {
         linux.setLicenseType("RHEL_BYOS");
         template.setOperatingSystem(linux);
 
-        AzureVMAgentTemplate copy = new AzureVMTemplateBuilder(template)
+        AzureVMTemplateBuilder builder = new AzureVMTemplateBuilder(template);
+        AzureVMAgentTemplate first = builder.build();
+        AzureVMAgentTemplate copy = builder
                 .addNewAdvancedImageLike(template.getAdvancedImageInside())
                 .withRunScriptAsRoot(false)
                 .endAdvancedImage()
                 .build();
 
         assertThat(copy.getExecuteInitScriptAsRoot(), is(false));
+        // each template built gets its own copy
+        assertThat(first.getExecuteInitScriptAsRoot(), is(true));
+        assertThat(template.getExecuteInitScriptAsRoot(), is(true));
         // the builder has no method for it, so it comes from the copied template
         assertThat(copy.getLicenseType(), is("RHEL_BYOS"));
     }

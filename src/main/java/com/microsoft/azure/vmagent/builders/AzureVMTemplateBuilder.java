@@ -95,11 +95,8 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
             fluent.withBuiltInImage(template.getBuiltInImageInside());
         }
         fluent.withDisableWindowsUpdates(template.isDisableWindowsUpdates());
-        if (template.getOperatingSystem() != null) {
-            // a copy, so that the templates do not share it
-            operatingSystem = (AzureOSConfiguration) Jenkins.XSTREAM2.fromXML(
-                    Jenkins.XSTREAM2.toXML(template.getOperatingSystem()));
-        }
+        // copied for each template built, see mergeOperatingSystem
+        operatingSystem = template.getOperatingSystem();
     }
 
     public AzureVMAgentTemplate build() {
@@ -183,14 +180,16 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         if (operatingSystem == null || !operatingSystem.getOsType().equals(built.getOsType())) {
             return built;
         }
-        if (operatingSystem instanceof WindowsOSConfiguration copied && built instanceof WindowsOSConfiguration w) {
+        // a copy for each template built, so that they do not share it
+        AzureOSConfiguration merged = (AzureOSConfiguration) Jenkins.XSTREAM2.fromXML(
+                Jenkins.XSTREAM2.toXML(operatingSystem));
+        if (merged instanceof WindowsOSConfiguration copied && built instanceof WindowsOSConfiguration w) {
             copied.setPreInstallSsh(w.isPreInstallSsh());
             copied.setDisableWindowsUpdates(w.isDisableWindowsUpdates());
-        } else if (operatingSystem instanceof LinuxOSConfiguration copied
-                && built instanceof LinuxOSConfiguration linux) {
+        } else if (merged instanceof LinuxOSConfiguration copied && built instanceof LinuxOSConfiguration linux) {
             copied.setExecuteInitScriptAsRoot(linux.isExecuteInitScriptAsRoot());
         }
-        return operatingSystem;
+        return merged;
     }
 
     private AzureOSConfiguration buildOperatingSystem() {
