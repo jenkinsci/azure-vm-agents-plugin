@@ -397,7 +397,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private DescribableList<NodeProperty<?>, NodePropertyDescriptor> nodeProperties =
             new DescribableList<>(Saveable.NOOP);
 
-
     @DataBoundConstructor
     public AzureVMAgentTemplate(
             String templateName,
@@ -577,7 +576,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     public String getVersion() {
         return imageReference != null ? imageReference.getVersion() : null;
     }
-
 
     public int getMaxVirtualMachinesLimit() {
         return maxVirtualMachinesLimit;
@@ -1828,6 +1826,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
         @SuppressWarnings("unused") // Used by jelly
         @Restricted(DoNotUse.class) // Used by jelly
+        public String getInboundLauncherDisplayName() {
+            return Jenkins.get().getDescriptorByType(AzureInboundLauncher.DescriptorImpl.class).getDisplayName();
+        }
+
         public AzureComputerLauncher getDefaultComputerLauncher() {
             return new AzureSSHLauncher();
         }
@@ -1907,10 +1909,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return model;
         }
 
-        // the first is the default; Windows Server 2016 is no longer offered, only kept for templates using it
-        public ListBoxModel getBuiltInImageItems(AzureVMAgentTemplate template) {
-            String current = template != null && template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
-                    ? template.getBuiltInImage() : null;
+        // the first is the default; Windows Server 2016 is only kept for templates using it. instance: template or form
+        public ListBoxModel getBuiltInImageItems(Object instance) {
+            String current = instance instanceof AzureVMAgentTemplate template
+                    && template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC) ? template.getBuiltInImage() : null;
             ListBoxModel model = new ListBoxModel();
             for (String image : List.of(Constants.UBUNTU_2604_LTS, Constants.UBUNTU_2404_LTS, Constants.UBUNTU_2204_LTS,
                     Constants.WINDOWS_SERVER_2025, Constants.WINDOWS_SERVER_2022, Constants.WINDOWS_SERVER_2019)) {

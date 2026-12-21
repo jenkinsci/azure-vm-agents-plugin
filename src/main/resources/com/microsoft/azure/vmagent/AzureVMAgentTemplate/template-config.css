@@ -16,3 +16,7 @@
 .azure-vm-init-script__samples[hidden] {
   display: none;
 }
+
+.azure-vm-operating-system:not(.azure-vm-operating-system--inbound) .azure-vm-agent-service {
+  display: none;
+}

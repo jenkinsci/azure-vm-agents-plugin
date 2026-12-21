@@ -12,7 +12,7 @@
     <f:select/>
   </f:entry>
 
-  <f:entry title="${%Agent_Service_Credentials}" field="agentServiceCredentialsId">
+  <f:entry title="${%Agent_Service_Credentials}" field="agentServiceCredentialsId" class="azure-vm-agent-service">
     <c:select expressionAllowed="false"/>
   </f:entry>
 

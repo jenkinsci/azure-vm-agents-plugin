@@ -158,7 +158,7 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
                 return FormValidation.ok();
             }
             if (Util.fixEmpty(value) != null && Util.fixEmptyAndTrim(initScript) == null) {
-                return FormValidation.warning(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript());
+                return FormValidation.error(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript());
             }
             return FormValidation.ok();
         }

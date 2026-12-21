@@ -123,11 +123,13 @@
         </f:dropdownListBlock>
       </f:dropdownList>
 
-      <f:dropdownDescriptorSelector
-          title="${%Launch_Method}"
-          field="launcher"
-          default="${descriptor.defaultComputerLauncher}"
-      />
+      <div class="azure-vm-launcher" data-inbound="${descriptor.inboundLauncherDisplayName}">
+        <f:dropdownDescriptorSelector
+            title="${%Launch_Method}"
+            field="launcher"
+            default="${descriptor.defaultComputerLauncher}"
+        />
+      </div>
     </f:radioBlock>
   </f:section>
 

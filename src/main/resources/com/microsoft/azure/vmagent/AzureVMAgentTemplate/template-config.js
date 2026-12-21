@@ -33,6 +33,22 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     }
   }
 
+  const launcher = form.querySelector(".azure-vm-launcher");
+  const launcherSelect = launcher && launcher.querySelector("select.dropdownList");
+
+  function isInbound() {
+    const selected = launcherSelect && launcherSelect.options[launcherSelect.selectedIndex];
+    return selected != null && selected.textContent.trim() === launcher.dataset.inbound;
+  }
+
+  function setClass(name, on) {
+    if (on) {
+      container.classList.add(name);
+    } else {
+      container.classList.remove(name);
+    }
+  }
+
   function sync() {
     const basic = imageTypeRadio("basic");
     const builtInImage = builtInImageSelect();
@@ -45,7 +61,9 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
       osSelect.disabled = builtIn;
     }
     // settings that do not apply to built-in images, e.g. installing OpenSSH, which they always do
-    container.classList.toggle("azure-vm-operating-system--built-in", builtIn);
+    setClass("azure-vm-operating-system--built-in", builtIn);
+    // settings for the inbound launch method, which built-in images do not use
+    setClass("azure-vm-operating-system--inbound", !builtIn && isInbound());
   }
 
   if (osSelect.disabled) {
@@ -59,6 +77,9 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
       radio.addEventListener("change", sync);
     }
   });
+  if (launcherSelect) {
+    launcherSelect.addEventListener("change", sync);
+  }
   const builtInImage = builtInImageSelect();
   if (builtInImage) {
     builtInImage.addEventListener("change", sync);
@@ -81,17 +102,20 @@ Behaviour.specify(".azure-vm-init-script__samples", "azure-vm-init-script-sample
     samples.hidden = textarea.value !== "" || textarea.disabled || textarea.readOnly;
   }
 
+  // only the sample picked last is used, whichever loads first
+  let latest = 0;
   samples.addEventListener("change", () => {
     const name = samples.value;
     samples.selectedIndex = 0;
     if (!name) {
       return;
     }
+    const request = ++latest;
     fetch(samples.dataset.url + "?name=" + encodeURIComponent(name))
       .then((response) => (response.ok ? response.text() : Promise.reject(response.status)))
       .then((text) => {
-        // the user may have started typing while the sample loaded
-        if (textarea.value !== "" || textarea.disabled || textarea.readOnly) {
+        // the user may have started typing, or picked another sample, while the sample loaded
+        if (request !== latest || textarea.value !== "" || textarea.disabled || textarea.readOnly) {
           return;
         }
         textarea.value = text;

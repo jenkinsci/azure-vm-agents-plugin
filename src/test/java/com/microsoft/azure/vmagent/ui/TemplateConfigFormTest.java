@@ -15,6 +15,7 @@ import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import hudson.util.FormValidation;
 import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlCheckBoxInput;
+import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlRadioButtonInput;
@@ -28,6 +29,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 
 /**
  * Saving the agent template form keeps the operating system specific settings.
@@ -136,6 +138,41 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void newTemplateOffersTheBuiltInImages(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/new");
+            HtmlForm form = page.getFormByName("config");
+            form.getInputByName("name").setValue("brand-new");
+            HtmlPage template = j.submit(form);
+
+            HtmlSelect builtInImage = template.getFormByName("config").getSelectByName("_.builtInImage");
+            assertThat(builtInImage.getOptionSize(), is(6));
+            assertThat(builtInImage.getSelectedOptions().get(0).getValueAttribute(), is(Constants.UBUNTU_2604_LTS));
+        }
+    }
+
+    @Test
+    @LocalData
+    void agentServiceCredentialsOnlyForInboundAgents(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-windows/");
+            HtmlElement os = page.querySelector(".azure-vm-operating-system");
+            assertThat(os.getAttribute("class"), not(containsString("azure-vm-operating-system--inbound")));
+
+            HtmlSelect launcher = page.querySelector(".azure-vm-launcher select.dropdownList");
+            launcher.setSelectedAttribute(launcher.getOptionByText("Launch agent by connecting it to the controller"), true);
+            wc.waitForBackgroundJavaScript(1000);
+            assertThat(os.getAttribute("class"), containsString("azure-vm-operating-system--inbound"));
+
+            // built-in images always use SSH
+            HtmlPage builtIn = wc.goTo("cloud/azure/template/basic-windows/");
+            HtmlElement builtInOs = builtIn.querySelector(".azure-vm-operating-system");
+            assertThat(builtInOs.getAttribute("class"), not(containsString("azure-vm-operating-system--inbound")));
+        }
+    }
+
+    @Test
+    @LocalData
     void enableToggleInAppBar(JenkinsRule j) throws Exception {
         submit(j, "advanced-linux");
         assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(false));
@@ -179,7 +216,7 @@ class TemplateConfigFormTest {
         assertThat(domainJoin.doCheckDomainName("example.com").kind, is(FormValidation.Kind.OK));
         assertThat(domainJoin.doCheckCredentialsId("").kind, is(FormValidation.Kind.ERROR));
         assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "").kind,
-                is(FormValidation.Kind.WARNING));
+                is(FormValidation.Kind.ERROR));
         assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "Start-Agent").kind,
                 is(FormValidation.Kind.OK));
 
