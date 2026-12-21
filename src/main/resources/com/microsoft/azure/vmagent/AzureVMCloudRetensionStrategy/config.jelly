@@ -6,4 +6,8 @@
         <f:textbox default="60"/>
     </f:entry>
 
+    <f:entry title="${%Schedules}" field="schedules">
+        <f:repeatableProperty field="schedules" add="${%Add_Schedule}" header="${%Schedule}"/>
+    </f:entry>
+
 </j:jelly>

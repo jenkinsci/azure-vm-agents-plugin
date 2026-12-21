@@ -36,6 +36,11 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
     private boolean singleUseAgents;
 
     /**
+     * Minutes after which idle agents above the pool size are deleted, 0 to keep them while under the maximum.
+     */
+    private int idleTerminationMinutes;
+
+    /**
      * Enable dynamic buffer sizing based on workload.
      */
     private boolean dynamicBufferEnabled;
@@ -140,15 +145,17 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
             return 1;
         }
 
-        final int currentPoolSize
-                = ((AzureVMCloudPoolRetentionStrategy) currentTemplate.getRetentionStrategy()).getPoolSize();
+        final AzureVMCloudPoolRetentionStrategy currentStrategy =
+                (AzureVMCloudPoolRetentionStrategy) currentTemplate.getRetentionStrategy();
+        final int currentPoolSize = currentStrategy.getScheduledPoolSize();
+        final long idleTerminationMillis = TimeUnit.MINUTES.toMillis(currentStrategy.getIdleTerminationMinutes());
         final int effectiveMaxVMs = currentTemplate.getEffectiveMaxVirtualMachinesLimit(
                 currentCloud.getMaxVirtualMachinesLimit());
 
         Computer.threadPoolForRemoting.submit(new Runnable() {
             @Override
             public void run() {
-                checkPoolSizeAndDelete(agentComputer, currentPoolSize, effectiveMaxVMs);
+                checkPoolSizeAndDelete(agentComputer, currentPoolSize, effectiveMaxVMs, idleTerminationMillis);
             }
         });
 
@@ -156,9 +163,13 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
     }
 
     private static void tryDeleteWhenIdle(final AzureVMComputer agentComputer) {
+        tryDeleteWhenIdle(agentComputer, IDLE_LIMIT_MILLIS);
+    }
+
+    private static void tryDeleteWhenIdle(final AzureVMComputer agentComputer, long idleLimitMillis) {
         final AzureVMAgent agentNode = agentComputer.getNode();
         if (agentComputer.isIdle() && agentNode != null) {
-            if (System.currentTimeMillis() - agentComputer.getIdleStartMilliseconds() > IDLE_LIMIT_MILLIS) {
+            if (System.currentTimeMillis() - agentComputer.getIdleStartMilliseconds() > idleLimitMillis) {
                 try {
                     agentNode.blockCleanUpAction();
                     agentNode.deprovision(Messages._Idle_Timeout_Delete());
@@ -188,9 +199,10 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
      * @param agentComputer The computer to potentially delete
      * @param poolSize The minimum pool size (agents maintained by pool task)
      * @param effectiveMaxVMs The effective maximum VMs (from template.getEffectiveMaxVirtualMachinesLimit)
+     * @param idleTerminationMillis how long agents above the pool size may be idle, 0 for no limit
      */
     private static synchronized void checkPoolSizeAndDelete(
-            AzureVMComputer agentComputer, int poolSize, int effectiveMaxVMs) {
+            AzureVMComputer agentComputer, int poolSize, int effectiveMaxVMs, long idleTerminationMillis) {
         AzureVMAgent templateAgentNode = agentComputer.getNode();
         if (templateAgentNode == null) {
             return;
@@ -220,6 +232,8 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
                             + "effectiveMaxVMs={3}, effectiveLimit={4}",
                     new Object[]{agentComputer, count, poolSize, effectiveMaxVMs, effectiveLimit});
             tryDeleteWhenIdle(agentComputer);
+        } else if (count > poolSize && idleTerminationMillis > 0) {
+            tryDeleteWhenIdle(agentComputer, idleTerminationMillis);
         }
     }
 
@@ -229,6 +243,22 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
 
     public int getPoolSize() {
         return poolSize;
+    }
+
+    /**
+     * @return the pool size now: the configured one, or the minimum of an open schedule if that is larger.
+     */
+    public int getScheduledPoolSize() {
+        return Math.max(poolSize, getScheduledMinimumAgents());
+    }
+
+    public int getIdleTerminationMinutes() {
+        return idleTerminationMinutes;
+    }
+
+    @DataBoundSetter
+    public void setIdleTerminationMinutes(int idleTerminationMinutes) {
+        this.idleTerminationMinutes = Math.max(idleTerminationMinutes, 0);
     }
 
     public boolean isDynamicBufferEnabled() {
@@ -277,8 +307,9 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
      * @return The effective pool size (minimum idle machines to maintain)
      */
     public int calculateEffectivePoolSize(int busyMachines, int queueLength) {
+        int basePoolSize = getScheduledPoolSize();
         if (!dynamicBufferEnabled) {
-            return poolSize;
+            return basePoolSize;
         }
 
         // Calculate buffer based on percentage of busy machines
@@ -295,7 +326,7 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         calculatedBuffer = Math.min(calculatedBuffer, maximumBuffer);
 
         // The effective pool size is the base pool size plus the dynamic buffer
-        return poolSize + calculatedBuffer;
+        return basePoolSize + calculatedBuffer;
     }
 
     @Override
@@ -371,13 +402,15 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         return o instanceof AzureVMCloudPoolRetentionStrategy that && retentionMillis == that.retentionMillis
                 && poolSize == that.poolSize && singleUseAgents == that.singleUseAgents
                 && dynamicBufferEnabled == that.dynamicBufferEnabled && bufferPercentage == that.bufferPercentage
-                && minimumBuffer == that.minimumBuffer && maximumBuffer == that.maximumBuffer;
+                && minimumBuffer == that.minimumBuffer && maximumBuffer == that.maximumBuffer
+                && idleTerminationMinutes == that.idleTerminationMinutes
+                && getSchedules().equals(that.getSchedules());
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(retentionMillis, poolSize, singleUseAgents, dynamicBufferEnabled, bufferPercentage,
-                minimumBuffer, maximumBuffer);
+                minimumBuffer, maximumBuffer, idleTerminationMinutes, getSchedules());
     }
 
     @Extension

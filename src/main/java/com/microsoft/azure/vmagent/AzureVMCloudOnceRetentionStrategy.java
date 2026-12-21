@@ -37,9 +37,31 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
             final long idleMilliseconds = System.currentTimeMillis() - agentComputer.getIdleStartMilliseconds();
             if (!neverConnected && idleMilliseconds > IDLE_MILLIS) {
                 done(agentComputer);
+            } else if (neverConnected && idleMilliseconds > IDLE_MILLIS && agentComputer.isAcceptingTasks()
+                    && isSurplusSpare(agentComputer)) {
+                // a spare created for a schedule that has closed
+                done(agentComputer);
             }
         }
         return 1;
+    }
+
+    private boolean isSurplusSpare(AzureVMComputer agentComputer) {
+        AzureVMAgent agent = agentComputer.getNode();
+        if (agent == null) {
+            return false;
+        }
+        AzureVMCloudBaseRetentionStrategy current = currentStrategy(agent);
+        return !current.getSchedules().isEmpty()
+                && countSpares(agent.getTemplate()) > current.getScheduledMinimumAgents();
+    }
+
+    /**
+     * @param template a template
+     * @return how many agents of the template have not run a build yet, and can.
+     */
+    static int countSpares(AzureVMAgentTemplate template) {
+        return countAgents(template, computer -> computer.isIdle() && computer.isAcceptingTasks());
     }
 
     @Override
@@ -97,12 +119,12 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof AzureVMCloudOnceRetentionStrategy;
+        return o instanceof AzureVMCloudOnceRetentionStrategy that && getSchedules().equals(that.getSchedules());
     }
 
     @Override
     public int hashCode() {
-        return AzureVMCloudOnceRetentionStrategy.class.hashCode();
+        return getSchedules().hashCode();
     }
 
     @Extension
