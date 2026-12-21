@@ -231,6 +231,18 @@ def uses_variable(mapping, keys):
     return any("${" in str(mapping.get(key)) for key in keys if mapping.get(key) is not None)
 
 
+def is_ambiguous_template(template):
+    """Whether a variable decides the image or storage account, which is only known when JCasC loads the file."""
+    if uses_variable(template, SELECTORS):
+        return True
+    # the first image setting that is set decides the kind of custom image
+    if uses_variable(template.get("imageReference") or {}, ["uri", "id", "galleryName"]):
+        return True
+    # without the type, whichever storage account name is set decides
+    return template.get("storageAccountNameReferenceType") in (None, "") and uses_variable(
+        template, ["newStorageAccountName", "existingStorageAccountName"])
+
+
 def is_existing(mapping, type_key, new_key, existing_key):
     """Whether new or existing is selected; without the type, the plugin uses whichever name is set."""
     reference_type = mapping.get(type_key)
@@ -361,8 +373,10 @@ def keep_old_defaults(template, new_map, log):
 def restructure_cloud(cloud, new_map, log):
     if not any(key in cloud for key in RESOURCE_GROUP_SETTINGS):
         return False
-    if uses_variable(cloud, ["resourceGroupReferenceType"]):
-        log(f"{cloud.get('name', '<unnamed>')}: resourceGroupReferenceType uses a variable, left unchanged: "
+    # without the type, whichever name is set decides
+    if uses_variable(cloud, ["resourceGroupReferenceType"]) or cloud.get("resourceGroupReferenceType") in (None, "") \
+            and uses_variable(cloud, ["newResourceGroupName", "existingResourceGroupName"]):
+        log(f"{cloud.get('name', '<unnamed>')}: a variable decides the resource group, left unchanged: "
             f"migrate it by hand, see agent-template-migration.md")
         return False
     group = None
@@ -417,8 +431,8 @@ def main():
     clouds = sum(restructure_cloud(cloud, new_map, log) for cloud in find_clouds(data))
     migrated = 0
     for template in find_templates(data):
-        if uses_variable(template, SELECTORS):
-            log(f"{template.get('templateName', '<unnamed>')}: {', '.join(SELECTORS)} use a variable, "
+        if is_ambiguous_template(template):
+            log(f"{template.get('templateName', '<unnamed>')}: a variable decides the image or storage account, "
                 f"left unchanged: migrate it by hand, see agent-template-migration.md")
             continue
         changed = migrate_template(template, new_map, not args.apply_built_in_image_settings, log)

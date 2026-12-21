@@ -1,5 +1,6 @@
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.builders.AzureVMCloudBuilder;
 import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
 import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
@@ -52,6 +53,29 @@ class TemplateSettingsTest {
         FieldUtils.writeField(cloud, "existingResourceGroupName", "existing-rg", true);
 
         assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void olderSettingsWithOnlyAnExistingResourceGroupKeepIt(JenkinsRule j) throws Exception {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", "5", "1200", null, null, "existing-rg", null);
+        assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
+
+        // a copy of a cloud loaded from older configuration, without the type
+        FieldUtils.writeField(cloud, "resourceGroupReferenceType", null, true);
+        AzureVMCloud copy = new AzureVMCloudBuilder(cloud).build();
+        assertThat(copy.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
+        assertThat(new AzureVMCloudBuilder().withCloudName("new").build().getResourceGroupName(),
+                is(Constants.DEFAULT_RESOURCE_GROUP_NAME));
+    }
+
+    @Test
+    void negativeVirtualMachineLimitKeepsTheDefault(JenkinsRule j) {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", null);
+        cloud.setMaxVirtualMachinesLimit(-1);
+        assertThat(cloud.getMaxVirtualMachinesLimit(), is(Constants.DEFAULT_MAX_VM_LIMIT));
+        cloud.setMaxVirtualMachinesLimit(0);
+        assertThat(cloud.getEffectiveCloudMaxVirtualMachinesLimit(), is(Integer.MAX_VALUE));
     }
 
     @Test

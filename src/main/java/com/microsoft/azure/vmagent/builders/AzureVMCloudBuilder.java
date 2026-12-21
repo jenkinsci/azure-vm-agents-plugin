@@ -3,8 +3,6 @@ package com.microsoft.azure.vmagent.builders;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.resources.AzureResourceGroup;
-import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
-import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.util.Constants;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
@@ -134,10 +132,8 @@ public class AzureVMCloudBuilder {
     //CHECKSTYLE:ON
 
     public AzureVMCloud build() {
-        AzureResourceGroup resourceGroup =
-                Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(resourceGroupReferenceType)
-                        ? new ExistingResourceGroup(existingResourceGroupName)
-                        : new NewResourceGroup(newResourceGroupName);
+        AzureResourceGroup resourceGroup = AzureVMCloud.resourceGroup(
+                resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
         AzureVMCloud cloud = new AzureVMCloud(StringUtils.defaultString(cloudName),
                 StringUtils.defaultString(azureCredentialsId), resourceGroup);
         cloud.setMaxVirtualMachinesLimit(maxVirtualMachinesLimit);

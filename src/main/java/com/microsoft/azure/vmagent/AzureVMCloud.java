@@ -185,10 +185,7 @@ public class AzureVMCloud extends Cloud {
             String existingResourceGroupName,
             List<AzureVMAgentTemplate> vmTemplates) {
         this(name, azureCredentialsId,
-                Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(resourceGroupReferenceType)
-                ? new ExistingResourceGroup(existingResourceGroupName)
-                : new NewResourceGroup(getResourceGroupName(
-                        resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName)));
+                resourceGroup(resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName));
         setMaxVirtualMachinesLimit(NumberUtils.toInt(maxVirtualMachinesLimit, Constants.DEFAULT_MAX_VM_LIMIT));
         setDeploymentTimeout(NumberUtils.toInt(deploymentTimeout, Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC));
         setVmTemplates(vmTemplates == null ? Collections.emptyList() : vmTemplates);
@@ -204,20 +201,34 @@ public class AzureVMCloud extends Cloud {
      */
     @CheckForNull
     public AzureResourceGroup getResourceGroup() {
-        // without a type, older configuration has only the name of the group it uses
-        boolean existing = StringUtils.isBlank(resourceGroupReferenceType)
+        AzureResourceGroup group =
+                resourceGroup(resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
+        return group instanceof NewResourceGroup && Constants.DEFAULT_RESOURCE_GROUP_NAME.equals(group.getName())
+                ? null : group;
+    }
+
+    /**
+     * @param referenceType         new or existing; without it, older configuration has only the name of the group it
+     *                              uses
+     * @param newResourceGroupName  the name of a new group
+     * @param existingResourceGroupName the name of an existing group
+     * @return the resource group of the older settings
+     */
+    public static AzureResourceGroup resourceGroup(String referenceType, String newResourceGroupName,
+                                                   String existingResourceGroupName) {
+        boolean existing = StringUtils.isBlank(referenceType)
                 ? StringUtils.isBlank(newResourceGroupName) && StringUtils.isNotBlank(existingResourceGroupName)
-                : Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(resourceGroupReferenceType);
-        if (existing) {
-            return new ExistingResourceGroup(existingResourceGroupName);
-        }
-        String name = getResourceGroupName(resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
-        return Constants.DEFAULT_RESOURCE_GROUP_NAME.equals(name) ? null : new NewResourceGroup(name);
+                : Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(referenceType);
+        return existing ? new ExistingResourceGroup(existingResourceGroupName)
+                : new NewResourceGroup(getResourceGroupName(referenceType, newResourceGroupName,
+                        existingResourceGroupName));
     }
 
     @DataBoundSetter
     public void setMaxVirtualMachinesLimit(int maxVirtualMachinesLimit) {
-        this.maxVirtualMachinesLimit = Math.max(maxVirtualMachinesLimit, 0);
+        // 0 is no limit, a negative limit is not valid and keeps the default, as it always has
+        this.maxVirtualMachinesLimit = maxVirtualMachinesLimit < 0 ? Constants.DEFAULT_MAX_VM_LIMIT
+                : maxVirtualMachinesLimit;
     }
 
     @DataBoundSetter
