@@ -1,2 +1,8 @@
-<p>Use a spot instance.</p>
-<a href="https://docs.microsoft.com/en-us/azure/virtual-machines/spot-vms">Learn more about Spot VMs</a>.
+<div>
+  <p>Use a spot instance, which costs less but can be evicted by Azure when it needs the capacity back. An evicted
+    virtual machine is deleted.</p>
+  <p>When a spot agent goes offline because Azure evicted it, the agent is removed straight away. Freestyle builds
+    that were running on it are scheduled again. Pipeline builds can retry on another agent with
+    <code>retry(count: 2, conditions: [agent()]) { node('label') { ... } }</code>.</p>
+  <a href="https://learn.microsoft.com/en-us/azure/virtual-machines/spot-vms">Learn more about Spot VMs</a>.
+</div>
