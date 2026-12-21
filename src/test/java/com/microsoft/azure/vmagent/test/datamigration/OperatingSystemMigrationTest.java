@@ -9,6 +9,7 @@ import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.util.TemplateUtil;
 import hudson.model.Items;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -272,6 +273,13 @@ class OperatingSystemMigrationTest {
         // saved configuration
         AzureVMAgentTemplate reloaded = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(xml);
         assertThat(reloaded.getBuiltInImage(), is("Ubuntu 22.04 LTS"));
+
+        // the copy kept by an agent created with Ubuntu 20.04 no longer matches, so the pool replaces the agent
+        AzureVMAgentTemplate current = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(xml);
+        current.setBuiltInImage(current.getBuiltInImage());
+        assertThat(TemplateUtil.checkSame(current, reloaded), is(false));
+        AzureVMAgentTemplate newAgent = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(Items.XSTREAM2.toXML(current));
+        assertThat(TemplateUtil.checkSame(current, newAgent), is(true));
 
         // Configuration as Code and the form
         template.setBuiltInImage("Ubuntu 20.04 LTS");

@@ -8,6 +8,10 @@ import java.util.Objects;
 public final class TemplateUtil {
 
     public static boolean checkSame(AzureVMAgentTemplate a, AzureVMAgentTemplate b) {
+        if (a.isReplacedUbuntu2004() || b.isReplacedUbuntu2004()) {
+            // an agent created with Ubuntu 20.04, which is no longer offered, is replaced
+            return false;
+        }
         if (StringUtils.equals(a.getTemplateName(), b.getTemplateName())
                 && StringUtils.equals(a.getLabels(), b.getLabels())
                 && StringUtils.equals(a.getAgentWorkspace(), b.getAgentWorkspace())
@@ -39,7 +43,7 @@ public final class TemplateUtil {
                 && StringUtils.equals(a.getImageReference().getSku(), b.getImageReference().getSku())
                 && StringUtils.equals(a.getImageReference().getVersion(),
                 b.getImageReference().getVersion())
-                && a.getLauncher().equals(b.getLauncher())
+                && Objects.equals(a.getLauncher(), b.getLauncher())
                 && StringUtils.equals(a.getInitScript(), b.getInitScript())
                 && StringUtils.equals(a.getTerminateScript(), b.getTerminateScript())
                 && a.getExecuteInitScriptAsRoot() == b.getExecuteInitScriptAsRoot()

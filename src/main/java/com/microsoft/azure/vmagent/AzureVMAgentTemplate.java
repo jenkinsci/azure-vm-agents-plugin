@@ -278,6 +278,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private ImageReferenceTypeClass imageReference;
 
     private String builtInImage;
+    private transient boolean replacedUbuntu2004; // see isReplacedUbuntu2004
 
     private boolean installGit;
 
@@ -499,6 +500,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     public void setBuiltInImage(String builtInImage) {
         // Ubuntu 20.04 is no longer offered
         this.builtInImage = Constants.UBUNTU_2004_LTS.equals(builtInImage) ? Constants.UBUNTU_2204_LTS : builtInImage;
+        replacedUbuntu2004 = false;
+    }
+
+    /** Whether this was saved with Ubuntu 20.04, by an agent created with it, so that the pool replaces the agent. */
+    public boolean isReplacedUbuntu2004() {
+        return replacedUbuntu2004;
     }
 
     /** Used by jelly for loading the data, not written to. */
@@ -654,16 +661,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.operatingSystem = operatingSystem == null ? new LinuxOSConfiguration() : operatingSystem;
     }
 
-    /**
-     * @return the Windows settings if the agents run Windows, otherwise {@code null}.
-     */
+    /** @return the Windows settings if the agents run Windows, otherwise {@code null}. */
     public WindowsOSConfiguration getWindowsConfiguration() {
         return getEffectiveOperatingSystem() instanceof WindowsOSConfiguration w ? w : null;
     }
 
-    /**
-     * @return the Linux settings if the agents run Linux, otherwise {@code null}.
-     */
+    /** @return the Linux settings if the agents run Linux, otherwise {@code null}. */
     public LinuxOSConfiguration getLinuxConfiguration() {
         return getEffectiveOperatingSystem() instanceof LinuxOSConfiguration l ? l : null;
     }
@@ -696,9 +699,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return windows == null ? null : windows.getAgentServiceCredentialsId();
     }
 
-    /**
-     * Whether OpenSSH should be installed on a Windows VM when it is launched over SSH.
-     */
+    /** Whether OpenSSH should be installed on a Windows VM when it is launched over SSH. */
     public boolean isPreInstallSsh() {
         WindowsOSConfiguration windows = getWindowsConfiguration();
         return windows != null && windows.isPreInstallSsh();
@@ -941,7 +942,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             }
             builtInImage = Constants.WINDOWS_SERVER_2016;
         }
+        boolean ubuntu2004 = Constants.UBUNTU_2004_LTS.equals(builtInImage);
         setBuiltInImage(builtInImage);
+        replacedUbuntu2004 = ubuntu2004;
 
         if (configVersion < 1) {
             migrateToOperatingSystemConfiguration();
@@ -1342,16 +1345,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.templateStatusDetails = templateStatusDetails;
     }
 
-    /**
-     * @return whether the last verification or provisioning attempt failed, see {@link #getTemplateStatusDetails()}.
-     */
+    /** @return whether the last verification or provisioning attempt failed, see {@link #getTemplateStatusDetails}. */
     public boolean isProvisioningFailing() {
         return templateProvisionStrategy != null && templateProvisionStrategy.isVerifiedFailed();
     }
 
-    /**
-     * Clears the last failure so that agents are provisioned again without waiting for the retry interval.
-     */
+    /** Clears the last failure so that agents are provisioned again without waiting for the retry interval. */
     @POST
     public HttpResponse doRetryProvisioning() {
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
