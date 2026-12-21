@@ -278,7 +278,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private ImageReferenceTypeClass imageReference;
 
     private String builtInImage;
-    private transient boolean replacedUbuntu2004; // see isReplacedUbuntu2004
+    private Boolean replacedUbuntu2004; // see isReplacedUbuntu2004, kept in the copies of agents
 
     private boolean installGit;
 
@@ -500,12 +500,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     public void setBuiltInImage(String builtInImage) {
         // Ubuntu 20.04 is no longer offered
         this.builtInImage = Constants.UBUNTU_2004_LTS.equals(builtInImage) ? Constants.UBUNTU_2204_LTS : builtInImage;
-        replacedUbuntu2004 = false;
+        replacedUbuntu2004 = null;
     }
 
     /** Whether this was saved with Ubuntu 20.04, by an agent created with it, so that the pool replaces the agent. */
     public boolean isReplacedUbuntu2004() {
-        return replacedUbuntu2004;
+        return Boolean.TRUE.equals(replacedUbuntu2004);
     }
 
     /** Used by jelly for loading the data, not written to. */
@@ -694,9 +694,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return windows == null || windows.getDomainJoin() == null ? null : windows.getDomainJoin().getCredentialsId();
     }
 
+    /** @return the credentials, only used for a custom Windows image launched inbound, which the form shows it for. */
     public String getAgentServiceCredentialsId() {
         WindowsOSConfiguration windows = getWindowsConfiguration();
-        return windows == null ? null : windows.getAgentServiceCredentialsId();
+        return windows == null || isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
+                || !(getLauncher() instanceof AzureInboundLauncher)
+                ? null : windows.getAgentServiceCredentialsId();
     }
 
     /** Whether OpenSSH should be installed on a Windows VM when it is launched over SSH. */
@@ -942,9 +945,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             }
             builtInImage = Constants.WINDOWS_SERVER_2016;
         }
-        boolean ubuntu2004 = Constants.UBUNTU_2004_LTS.equals(builtInImage);
+        boolean ubuntu2004 = isReplacedUbuntu2004() || Constants.UBUNTU_2004_LTS.equals(builtInImage)
+                && isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
         setBuiltInImage(builtInImage);
-        replacedUbuntu2004 = ubuntu2004;
+        replacedUbuntu2004 = ubuntu2004 ? Boolean.TRUE : null;
 
         if (configVersion < 1) {
             migrateToOperatingSystemConfiguration();
@@ -1632,12 +1636,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         if (form == null) {
             return null;
         }
-        // the enable / disable toggle in the app bar
-        if (form.has("templateEnabled")) {
-            form.put("templateDisabled", !form.getBoolean("templateEnabled"));
-            form.remove("templateEnabled");
-        }
-        return getDescriptor().newInstance(req, form);
+        return getDescriptor().newInstance(req, AzureVMCloud.applyEnabledToggle(form));
     }
 
     @Extension

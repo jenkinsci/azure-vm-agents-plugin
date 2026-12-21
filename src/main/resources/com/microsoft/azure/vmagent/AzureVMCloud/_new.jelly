@@ -6,8 +6,19 @@
     <l:breadcrumb title="${%New agent template}"/>
     <st:include page="sidepanel.jelly" it="${it}"/>
     <l:main-panel>
-      <h1>${%New agent template}</h1>
       <f:form method="post" action="doCreate" name="config" class="jenkins-form">
+        <l:app-bar title="${%New agent template}">
+          <l:isAdmin>
+            <!-- as on the template page, so that a template can be created disabled -->
+            <f:toggleSwitch id="enable-disable-template"
+                            name="templateEnabled"
+                            title="${%Disabled}"
+                            checkedTitle="${%Enabled}"
+                            checked="true"
+                            invertLabel="true"
+                            tooltip="${%Enable_Tooltip}"/>
+          </l:isAdmin>
+        </l:app-bar>
         <!-- main body of the configuration -->
 
         <j:set var="descriptor" value="${it.templateDescriptor}"/>

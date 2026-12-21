@@ -1160,7 +1160,8 @@ public class AzureVMCloud extends Cloud {
     public HttpResponse doDoCreate(StaplerRequest2 req) throws Descriptor.FormException, IOException, ServletException {
         Jenkins j = Jenkins.get();
         j.checkPermission(Jenkins.ADMINISTER);
-        AzureVMAgentTemplate newTemplate = getTemplateDescriptor().newInstance(req, req.getSubmittedForm());
+        AzureVMAgentTemplate newTemplate =
+                getTemplateDescriptor().newInstance(req, applyEnabledToggle(req.getSubmittedForm()));
 
         if (StringUtils.isBlank(newTemplate.getTemplateName())) {
             throw new Descriptor.FormException("Template name is mandatory", "templateName");
@@ -1177,6 +1178,20 @@ public class AzureVMCloud extends Cloud {
         return FormApply.success("templates");
     }
 
+
+    /**
+     * Turns the enable / disable toggle in the app bar of the template pages into the template's setting.
+     *
+     * @param form the submitted template form
+     * @return the form
+     */
+    static JSONObject applyEnabledToggle(JSONObject form) {
+        if (form.has("templateEnabled")) {
+            form.put("templateDisabled", !form.getBoolean("templateEnabled"));
+            form.remove("templateEnabled");
+        }
+        return form;
+    }
 
     private void handleNewVmAgentTemplatePage(
             String name,

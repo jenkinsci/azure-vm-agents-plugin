@@ -19,6 +19,7 @@ import java.util.Map;
 import jenkins.model.JenkinsLocationConfiguration;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.apache.commons.lang3.reflect.FieldUtils;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -104,7 +105,7 @@ class OperatingSystemMigrationTest {
         assertThat(windows.getAgentServiceCredentialsId(), is("agent-service"));
         assertThat(windows.getLicenseType(), is("Windows_Client"));
         assertThat(template.isPreInstallSsh(), is(false));
-        assertThat(template.getAgentServiceCredentialsId(), is("agent-service"));
+        assertThat(template.getWindowsConfiguration().getAgentServiceCredentialsId(), is("agent-service"));
         assertThat(((AzureSSHLauncher) template.getLauncher()).getSshConfig(), is("Port 2222"));
 
         // unchanged for custom images
@@ -147,7 +148,7 @@ class OperatingSystemMigrationTest {
         assertThat(reloaded.getNoOfParallelJobs(), is(3));
         assertThat(reloaded.getOsType(), is("Windows"));
         assertThat(reloaded.isPreInstallSsh(), is(false));
-        assertThat(reloaded.getAgentServiceCredentialsId(), is("agent-service"));
+        assertThat(reloaded.getWindowsConfiguration().getAgentServiceCredentialsId(), is("agent-service"));
     }
 
     @Test
@@ -262,6 +263,26 @@ class OperatingSystemMigrationTest {
     }
 
     @Test
+    void agentServiceCredentialsOnlyApplyToCustomInboundWindowsTemplates(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = new AzureVMTemplateBuilder().build();
+        WindowsOSConfiguration windows = new WindowsOSConfiguration();
+        windows.setAgentServiceCredentialsId("agent-service");
+        FieldUtils.writeField(template, "imageTopLevelType", "advanced", true);
+        template.setOperatingSystem(windows);
+        FieldUtils.writeField(template, "launcher", new AzureInboundLauncher(), true);
+        assertThat(template.getAgentServiceCredentialsId(), is("agent-service"));
+
+        // hidden in the form, so not applied, but kept for switching back
+        FieldUtils.writeField(template, "launcher", new AzureSSHLauncher(), true);
+        assertThat(template.getAgentServiceCredentialsId(), nullValue());
+        FieldUtils.writeField(template, "launcher", new AzureInboundLauncher(), true);
+        FieldUtils.writeField(template, "imageTopLevelType", "basic", true);
+        assertThat(template.getAgentServiceCredentialsId(), nullValue());
+        FieldUtils.writeField(template, "imageTopLevelType", "advanced", true);
+        assertThat(template.getAgentServiceCredentialsId(), is("agent-service"));
+    }
+
+    @Test
     void ubuntu2004IsReplacedWith2204(JenkinsRule j) {
         AzureVMAgentTemplate template = new AzureVMAgentTemplate(
                 "old-ubuntu", null, "linux", null, null, null, null, null, null, null, null, "1",
@@ -280,6 +301,21 @@ class OperatingSystemMigrationTest {
         assertThat(TemplateUtil.checkSame(current, reloaded), is(false));
         AzureVMAgentTemplate newAgent = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(Items.XSTREAM2.toXML(current));
         assertThat(TemplateUtil.checkSame(current, newAgent), is(true));
+
+        // the copy stays marked when the agent is saved again
+        AzureVMAgentTemplate savedAgain = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(Items.XSTREAM2.toXML(reloaded));
+        assertThat(savedAgain.getBuiltInImage(), is("Ubuntu 22.04 LTS"));
+        assertThat(TemplateUtil.checkSame(current, savedAgain), is(false));
+
+        // a custom image template that still holds the old built-in image keeps its agents
+        String customXml = xml.replace("<imageTopLevelType>basic</imageTopLevelType>",
+                "<imageTopLevelType>advanced</imageTopLevelType>");
+        assertThat(customXml, containsString("advanced"));
+        AzureVMAgentTemplate customAgent = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(customXml);
+        AzureVMAgentTemplate customCurrent = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(customXml);
+        customCurrent.setBuiltInImage(customCurrent.getBuiltInImage());
+        assertThat(customAgent.isReplacedUbuntu2004(), is(false));
+        assertThat(TemplateUtil.checkSame(customCurrent, customAgent), is(true));
 
         // Configuration as Code and the form
         template.setBuiltInImage("Ubuntu 20.04 LTS");

@@ -48,7 +48,7 @@ class TemplateConfigFormTest {
         assertThat(after.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
         assertThat(after.getOperatingSystem(), is(before.getOperatingSystem()));
         assertThat(after.isPreInstallSsh(), is(false));
-        assertThat(after.getAgentServiceCredentialsId(), is("agent-service"));
+        assertThat(after.getWindowsConfiguration().getAgentServiceCredentialsId(), is("agent-service"));
         assertThat(after.getLicenseType(), is("Windows_Client"));
         assertThat(after.getNoOfParallelJobs(), is(3));
         assertThat(after.getJvmOptions(), is("-Xmx2g"));
@@ -149,6 +149,22 @@ class TemplateConfigFormTest {
             assertThat(builtInImage.getOptionSize(), is(6));
             assertThat(builtInImage.getSelectedOptions().get(0).getValueAttribute(), is(Constants.UBUNTU_2604_LTS));
         }
+    }
+
+    @Test
+    @LocalData
+    void newTemplateCanBeCreatedDisabled(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/new");
+            HtmlForm form = page.getFormByName("config");
+            form.getInputByName("name").setValue("brand-new");
+            HtmlForm template = j.submit(form).getFormByName("config");
+            HtmlCheckBoxInput enabled = template.getInputByName("templateEnabled");
+            assertThat(enabled.isChecked(), is(true));
+            enabled.setChecked(false);
+            j.submit(template);
+        }
+        assertThat(template(j, "brand-new").isTemplateDisabled(), is(true));
     }
 
     @Test
