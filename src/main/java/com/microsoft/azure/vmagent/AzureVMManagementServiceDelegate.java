@@ -103,28 +103,20 @@ public final class AzureVMManagementServiceDelegate {
 
     private static final Logger LOGGER = Logger.getLogger(AzureVMManagementServiceDelegate.class.getName());
 
-    private static final Map<String, List<String>> AVAILABLE_ROLE_SIZES = getAvailableRoleSizes();
 
     private static final Set<String> AVAILABLE_LOCATIONS_STD = getAvailableLocationsStandard();
 
     private static final Set<String> AVAILABLE_LOCATIONS_CHINA = getAvailableLocationsChina();
 
-    private static final List<String> DEFAULT_VM_SIZES = Arrays.asList(
-            "Standard_A0", "Standard_A1", "Standard_A2", "Standard_A3",
-            "Standard_A4", "Standard_A5", "Standard_A6", "Standard_A7",
-            "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-            "Standard_DS1_v2", "Standard_DS2_v2", "Standard_DS3_v2", "Standard_DS4_v2", "Standard_DS5_v2",
-            "Standard_DS11_v2", "Standard_DS12_v2", "Standard_DS13_v2", "Standard_DS14_v2", "Standard_DS15_v2",
-            "Standard_DS1", "Standard_DS2", "Standard_DS3", "Standard_DS4",
-            "Standard_DS11", "Standard_DS12", "Standard_DS13", "Standard_DS14",
-            "Standard_F1s", "Standard_F2s", "Standard_F4s", "Standard_F8s", "Standard_F16s",
-            "Standard_D1", "Standard_D2", "Standard_D3", "Standard_D4",
-            "Standard_D11", "Standard_D12", "Standard_D13", "Standard_D14",
-            "Standard_A1_v2", "Standard_A2m_v2", "Standard_A2_v2", "Standard_A4m_v2",
-            "Standard_A4_v2", "Standard_A8m_v2", "Standard_A8_v2", "Standard_D1_v2",
-            "Standard_D2_v2", "Standard_D3_v2", "Standard_D4_v2", "Standard_D5_v2",
-            "Standard_D11_v2", "Standard_D12_v2", "Standard_D13_v2", "Standard_D14_v2",
-            "Standard_D15_v2", "Standard_F1", "Standard_F2", "Standard_F4", "Standard_F8", "Standard_F16");
+    /**
+     * Common VM sizes, offered when the sizes of a location can't be listed.
+     */
+    static final List<String> COMMON_VM_SIZES = List.of(
+            // recommended by the Ubuntu image publisher
+            "Standard_D2s_v3", "Standard_D4s_v3", "Standard_E2s_v3",
+            // most used by Azure users
+            "Standard_D2as_v4", "Standard_B2s", "Standard_B2ms", "Standard_DS2_v2", "Standard_B4ms",
+            "Standard_DS3_v2");
 
     public static final Map<String, Map<String, String>> DEFAULT_IMAGE_PROPERTIES = getDefaultImageProperties();
 
@@ -784,262 +776,6 @@ public final class AzureVMManagementServiceDelegate {
         return locations;
     }
 
-    /**
-     * Creates a map containing location -> vm role size list. This is hard
-     * coded and should be removed eventually once a transition to the 1.0.0 SDK
-     * is made
-     * <p>
-     * TODO: load SKU size from Azure dynamically
-     *
-     * @return New map
-     */
-    private static Map<String, List<String>> getAvailableRoleSizes() {
-        final Map<String, List<String>> sizes = new HashMap<>();
-        sizes.put("East US", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1", "Standard_D1",
-                "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2",
-                "Standard_D2", "Standard_D2_v2", "Standard_D3", "Standard_D3_v2",
-                "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2",
-                "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s",
-                "Standard_F1s", "Standard_F2", "Standard_F2s", "Standard_F4",
-                "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("West US", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2",
-                "Standard_D12", "Standard_D12_v2", "Standard_D13", "Standard_D13_v2",
-                "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2",
-                "Standard_D5_v2", "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s",
-                "Standard_G1", "Standard_G2", "Standard_G3", "Standard_G4", "Standard_G5",
-                "Standard_GS1", "Standard_GS2", "Standard_GS3", "Standard_GS4", "Standard_GS5"));
-        sizes.put("South Central US", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2",
-                "Standard_D12", "Standard_D12_v2", "Standard_D13", "Standard_D13_v2",
-                "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2",
-                "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s",
-                "Standard_F1s", "Standard_F2", "Standard_F2s", "Standard_F4", "Standard_F4s",
-                "Standard_F8", "Standard_F8s"));
-        sizes.put("Central US", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2",
-                "Standard_D12", "Standard_D12_v2", "Standard_D13", "Standard_D13_v2",
-                "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2", "Standard_D3", "Standard_D3_v2",
-                "Standard_D4", "Standard_D4_v2", "Standard_D5_v2", "Standard_DS1", "Standard_DS1_v2",
-                "Standard_DS11", "Standard_DS11_v2", "Standard_DS12", "Standard_DS12_v2",
-                "Standard_DS13", "Standard_DS13_v2", "Standard_DS14", "Standard_DS14_v2",
-                "Standard_DS2", "Standard_DS2_v2", "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2",
-                "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s",
-                "Standard_F1s", "Standard_F2", "Standard_F2s", "Standard_F4", "Standard_F4s",
-                "Standard_F8", "Standard_F8s"));
-        sizes.put("North Central US", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1_v2", "Standard_DS11_v2", "Standard_DS12_v2", "Standard_DS13_v2", "Standard_DS14_v2",
-                "Standard_DS2_v2", "Standard_DS3_v2", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("East US 2", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2",
-                "Standard_GS3", "Standard_GS4", "Standard_GS5"));
-        sizes.put("North Europe", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("West Europe", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2", "Standard_GS3",
-                "Standard_GS4", "Standard_GS5"));
-        sizes.put("Southeast Asia", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2",
-                "Standard_D12", "Standard_D12_v2", "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2",
-                "Standard_D2", "Standard_D2_v2", "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2",
-                "Standard_D5_v2", "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2", "Standard_GS3",
-                "Standard_GS4", "Standard_GS5"));
-        sizes.put("East Asia", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2", "Standard_DS1",
-                "Standard_DS11", "Standard_DS12", "Standard_DS13", "Standard_DS14", "Standard_DS2", "Standard_DS3",
-                "Standard_DS4", "Standard_F1", "Standard_F16", "Standard_F2", "Standard_F4", "Standard_F8"));
-        sizes.put("Japan West", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("Japan East", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("Brazil South", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1_v2", "Standard_DS11_v2", "Standard_DS12_v2", "Standard_DS13_v2", "Standard_DS14_v2",
-                "Standard_DS2_v2", "Standard_DS3_v2", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("Australia Southeast", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("Australia East", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2", "Standard_GS3",
-                "Standard_GS4", "Standard_GS5"));
-        sizes.put("Central India", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1", "Standard_D1_v2",
-                "Standard_D11_v2", "Standard_D12_v2", "Standard_D13_v2", "Standard_D14_v2", "Standard_D2_v2",
-                "Standard_D3_v2", "Standard_D4_v2", "Standard_D5_v2", "Standard_DS1_v2", "Standard_DS11_v2",
-                "Standard_DS12_v2", "Standard_DS13_v2", "Standard_DS14_v2", "Standard_DS2_v2", "Standard_DS3_v2",
-                "Standard_DS4_v2", "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s",
-                "Standard_F2", "Standard_F2s", "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("South India", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4", "Standard_A4",
-                "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1", "Standard_D1_v2", "Standard_D11_v2",
-                "Standard_D12_v2", "Standard_D13_v2", "Standard_D14_v2", "Standard_D2_v2", "Standard_D3_v2",
-                "Standard_D4_v2", "Standard_D5_v2", "Standard_DS1_v2", "Standard_DS11_v2", "Standard_DS12_v2",
-                "Standard_DS13_v2", "Standard_DS14_v2", "Standard_DS2_v2", "Standard_DS3_v2", "Standard_DS4_v2",
-                "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2",
-                "Standard_F2s", "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("West India", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4", "Standard_A4",
-                "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1", "Standard_D1_v2", "Standard_D11_v2",
-                "Standard_D12_v2", "Standard_D13_v2", "Standard_D14_v2", "Standard_D2_v2", "Standard_D3_v2",
-                "Standard_D4_v2", "Standard_D5_v2", "Standard_F1", "Standard_F16", "Standard_F2", "Standard_F4",
-                "Standard_F8"));
-
-        // China sizes, may not be exact
-        sizes.put("China North", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2", "Standard_GS3",
-                "Standard_GS4", "Standard_GS5"));
-        sizes.put("China East", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS11", "Standard_DS12", "Standard_DS13", "Standard_DS14",
-                "Standard_DS2", "Standard_DS3", "Standard_DS4", "Standard_F1", "Standard_F16", "Standard_F2",
-                "Standard_F4", "Standard_F8"));
-
-        return sizes;
-    }
-
     private static Map<String, Map<String, String>> getDefaultImageProperties() {
         final Map<String, Map<String, String>> imageProperties = new HashMap<>();
         imageProperties.put(Constants.WINDOWS_SERVER_2016,
@@ -1173,7 +909,7 @@ public final class AzureVMManagementServiceDelegate {
     public Set<String> getVMSizes(String location) {
         if (location == null || location.isEmpty()) {
             //if the location is not available we'll just return a default list with some of the most common VM sizes
-            return new TreeSet<>(DEFAULT_VM_SIZES);
+            return new TreeSet<>(COMMON_VM_SIZES);
         }
 
         return vmSizesByLocation.get(location, location1 -> {
@@ -1185,7 +921,7 @@ public final class AzureVMManagementServiceDelegate {
                 return ret;
             } catch (Exception e) {
                 LOGGER.log(Level.WARNING, "Error while fetching the VM sizes {0}. Will return default list", e);
-                return new TreeSet<>(AVAILABLE_ROLE_SIZES.get(location1));
+                return new TreeSet<>(COMMON_VM_SIZES);
             }
         });
     }

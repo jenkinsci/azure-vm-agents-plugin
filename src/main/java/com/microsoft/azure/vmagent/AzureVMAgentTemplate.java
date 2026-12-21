@@ -1674,13 +1674,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return list;
         }
 
-        private static final Set<String> RECOMMENDED_IMAGES = Set.of(
-                // recommended by Ubuntu image publisher
-                "Standard_D2s_v3", "Standard_D4s_v3", "Standard_E2s_v3",
-                // most used by Azure users
-                "Standard_D2as_v4", "Standard_B2s", "Standard_B2ms", "Standard_DS2_v2", "Standard_B4ms",
-                "Standard_DS3_v2"
-        );
+        private static final Set<String> RECOMMENDED_IMAGES =
+                Set.copyOf(AzureVMManagementServiceDelegate.COMMON_VM_SIZES);
 
         @POST
         public ListBoxModel doFillNsgNameItems(
