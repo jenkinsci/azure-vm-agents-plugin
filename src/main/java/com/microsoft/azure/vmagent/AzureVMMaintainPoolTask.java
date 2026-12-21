@@ -35,38 +35,20 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
         AzureVMCloudPoolRetentionStrategy retentionStrategy =
                 (AzureVMCloudPoolRetentionStrategy) template.getRetentionStrategy();
 
-        // Calculate current metrics using the utility class
-        DynamicBufferCalculator.BufferMetrics metrics =
-                DynamicBufferCalculator.calculateBufferMetrics(template);
-
-        // Calculate the effective pool size (static or dynamic based on configuration)
-        final int effectivePoolSize = retentionStrategy.calculateEffectivePoolSize(
-                metrics.busyMachines(),
-                metrics.queuedItems());
-
-        LOGGER.log(getNormalLoggingLevel(),
-                "Template {0}: busy={1}, idle={2}, total={3}, queued={4}, effectivePoolSize={5}",
-                new Object[]{
-                        template.getTemplateName(),
-                        metrics.busyMachines(),
-                        metrics.idleMachines(),
-                        metrics.totalMachines(),
-                        metrics.queuedItems(),
-                        effectivePoolSize
-                });
-
-        int currentSize = metrics.totalMachines();
-
-        if (currentSize < effectivePoolSize) {
-            // Determine how many nodes to provision
-            int deploymentSize = effectivePoolSize - currentSize;
-            if (template.getMaximumDeploymentSize() > 0 && deploymentSize > template.getMaximumDeploymentSize()) {
-                deploymentSize = template.getMaximumDeploymentSize();
-            }
-            LOGGER.log(getNormalLoggingLevel(), "Prepare for provisioning {0} agents for template {1}",
-                    new Object[]{deploymentSize, template.getTemplateName()});
-            provisionNodes(cloud, template, deploymentSize);
+        // the buffer depends on the busy agents and the queue, which needs to look at every agent
+        final int effectivePoolSize;
+        if (retentionStrategy.isDynamicBufferEnabled()) {
+            DynamicBufferCalculator.BufferMetrics metrics = DynamicBufferCalculator.calculateBufferMetrics(template);
+            effectivePoolSize = retentionStrategy.calculateEffectivePoolSize(
+                    metrics.busyMachines(), metrics.queuedItems());
+        } else {
+            effectivePoolSize = retentionStrategy.getScheduledPoolSize();
         }
+
+        int current = countUsableAgents(cloud, template);
+        LOGGER.log(getNormalLoggingLevel(), "Template {0}: usable={1}, effectivePoolSize={2}",
+                new Object[]{template.getTemplateName(), current, effectivePoolSize});
+        topUp(cloud, template, effectivePoolSize - current, false);
     }
 
     /**
@@ -84,28 +66,47 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
                 ? AzureVMCloudOnceRetentionStrategy.countSpares(cloud.getCloudName(), template)
                 : AzureVMCloudBaseRetentionStrategy.countAgents(cloud.getCloudName(), template,
                         AzureVMCloudBaseRetentionStrategy::isUsable);
-        int wanted = minimum - current;
+        topUp(cloud, template, minimum - current, once);
+    }
+
+    /**
+     * @return how many agents of the template in the cloud can run builds: not stopped, retiring or taken offline by
+     *     a user
+     */
+    int countUsableAgents(AzureVMCloud cloud, AzureVMAgentTemplate template) {
+        return AzureVMCloudBaseRetentionStrategy.countAgents(cloud.getCloudName(), template,
+                AzureVMCloudBaseRetentionStrategy::isUsable);
+    }
+
+    /**
+     * Starts stopped agents of the template, then creates new ones, within the limits.
+     *
+     * @param wanted how many more usable agents the template needs
+     * @param once   whether only agents created with the once strategy count
+     */
+    private void topUp(AzureVMCloud cloud, AzureVMAgentTemplate template, int wanted, boolean once) {
         if (wanted <= 0) {
             return;
         }
-        // agents stopped when idle are started first, they add themselves to Jenkins
+        // agents stopped when idle are started first, they add themselves to Jenkins;
         // only agents that count towards the minimum once started
         wanted = cloud.reuseStoppedAgents(template, wanted, new ArrayList<>(),
-                agent -> countsTowardsSchedule(cloud.getCloudName(), template, once, agent));
+                agent -> countsTowardsMinimum(cloud.getCloudName(), template, once, agent));
         if (template.getMaximumDeploymentSize() > 0) {
             wanted = Math.min(wanted, template.getMaximumDeploymentSize());
         }
         if (wanted > 0) {
-            LOGGER.log(Level.INFO, "Provisioning {0} agents for the schedule of template {1}",
+            LOGGER.log(Level.INFO, "Provisioning {0} agents for template {1}",
                     new Object[]{wanted, template.getTemplateName()});
             provisionNodes(cloud, template, wanted);
         }
     }
 
     /**
-     * @return whether the agent, once started again, counts towards the minimum of the schedule of the template
+     * @return whether the agent, once started again, counts towards the pool size or the minimum of a schedule of
+     *     the template
      */
-    static boolean countsTowardsSchedule(String cloudName, AzureVMAgentTemplate template, boolean once,
+    static boolean countsTowardsMinimum(String cloudName, AzureVMAgentTemplate template, boolean once,
                                          AzureVMAgent agent) {
         return cloudName.equals(agent.getCloudName())
                 && TemplateUtil.checkSame(agent.getTemplate(), template)

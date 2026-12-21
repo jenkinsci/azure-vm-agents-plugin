@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -76,6 +77,19 @@ class ScheduledAgentsTest {
         AzureVMCloudPoolRetentionStrategy larger = withSchedules(new AzureVMCloudPoolRetentionStrategy(0, 5),
                 open(4));
         assertThat(larger.getScheduledPoolSize(), is(5));
+    }
+
+    @Test
+    void poolIsToppedUpToItsSizeInUsableAgents(JenkinsRule j) {
+        // agents that are retiring, stopped, offline or of another cloud are not counted, see countAgents and isUsable
+        AzureVMAgentTemplate template = template(
+                withSchedules(new AzureVMCloudPoolRetentionStrategy(0, 3), open(5)), j);
+        AzureVMMaintainPoolTask task = task();
+        doReturn(2).when(task).countUsableAgents(any(), eq(template));
+
+        task.execute(null);
+
+        verify(task).provisionNodes(any(), eq(template), eq(3));
     }
 
     @Test
@@ -235,11 +249,11 @@ class ScheduledAgentsTest {
         AzureVMAgent agent = agentComputer("azure", template).getNode();
         when(agent.getRetentionStrategy()).thenReturn(new AzureVMCloudRetensionStrategy(1));
 
-        assertThat(AzureVMMaintainPoolTask.countsTowardsSchedule("azure", template, false, agent), is(true));
-        assertThat(AzureVMMaintainPoolTask.countsTowardsSchedule("other", template, false, agent), is(false));
+        assertThat(AzureVMMaintainPoolTask.countsTowardsMinimum("azure", template, false, agent), is(true));
+        assertThat(AzureVMMaintainPoolTask.countsTowardsMinimum("other", template, false, agent), is(false));
         // an agent created with the idle strategy before the template changed to the once strategy
-        assertThat(AzureVMMaintainPoolTask.countsTowardsSchedule("azure", template, true, agent), is(false));
+        assertThat(AzureVMMaintainPoolTask.countsTowardsMinimum("azure", template, true, agent), is(false));
         AzureVMAgentTemplate otherTemplate = new AzureVMAgentTemplate("other", null, null, null, null);
-        assertThat(AzureVMMaintainPoolTask.countsTowardsSchedule("azure", otherTemplate, false, agent), is(false));
+        assertThat(AzureVMMaintainPoolTask.countsTowardsMinimum("azure", otherTemplate, false, agent), is(false));
     }
 }
