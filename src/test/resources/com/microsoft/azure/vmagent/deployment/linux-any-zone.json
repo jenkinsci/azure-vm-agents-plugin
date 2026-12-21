@@ -1,0 +1,205 @@
+{
+  "parameters" : {
+    "adminPasswordOrKey" : {
+      "value" : "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCeFJ0uDHabut+BFDhEqbSrK1U2nysJzfze3pLgDfnegmETJi6+Ia0Q45CansHaAkMQgVvLpSwBakNLpQxULZVJijYluATqLON9n0OBQ13zzcEPRTAcNeT+zaiXfbPwwgtPiF2PjskYfjHek3/TrL6csz/HjLAJOjLO2BoX00KuY5bipa5AReqW2nmWAHD+FyuA2mQPLE1xkh5RCiLxUwPFfkZQg6TQ39kWHhM7BRmj+uAosbeXSjt/bBFaLnECVDP8tAJPs1pU+NMRo0tfmFvBLHBPTQrhnJhkZjoGemHLCgXJxMsO9JRw3t+Ol67ttvHsGFzVzwjlF3/bJsycBM6b"
+    },
+    "adminUsername" : {
+      "value" : "azureuser"
+    },
+    "authenticationType" : {
+      "value" : "key"
+    }
+  },
+  "template" : {
+    "$schema" : "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json",
+    "contentVersion" : "2.0.0.0",
+    "parameters" : {
+      "adminPasswordOrKey" : {
+        "type" : "secureString"
+      },
+      "adminUsername" : {
+        "type" : "string"
+      },
+      "authenticationType" : {
+        "type" : "string"
+      },
+      "count" : {
+        "defaultValue" : 2,
+        "type" : "int"
+      }
+    },
+    "resources" : [ {
+      "apiVersion" : "2022-07-01",
+      "copy" : {
+        "count" : "[parameters('count')]",
+        "name" : "vmcopy"
+      },
+      "dependsOn" : [ "[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]", "[concat('Microsoft.Network/publicIPAddresses/',variables('vmName'), copyIndex(), 'IPName')]" ],
+      "location" : "[variables('location')]",
+      "name" : "[concat(variables('vmName'), copyIndex(), 'NIC')]",
+      "properties" : {
+        "ipConfigurations" : [ {
+          "name" : "ipconfig1",
+          "properties" : {
+            "privateIPAllocationMethod" : "Dynamic",
+            "publicIPAddress" : {
+              "id" : "[resourceId('Microsoft.Network/publicIPAddresses', concat(variables('vmName'), copyIndex(), 'IPName'))]",
+              "properties" : {
+                "deleteOption" : "Delete"
+              }
+            },
+            "subnet" : {
+              "id" : "[variables('subnetRef')]"
+            }
+          }
+        } ]
+      },
+      "tags" : {
+        "JenkinsManagedTag" : "[variables('jenkinsTag')]",
+        "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "owner" : "platform"
+      },
+      "type" : "Microsoft.Network/networkInterfaces"
+    }, {
+      "apiVersion" : "2024-11-01",
+      "copy" : {
+        "count" : "[parameters('count')]",
+        "name" : "vmcopy"
+      },
+      "dependsOn" : [ "[concat('Microsoft.Network/networkInterfaces/', variables('vmName'), copyIndex(), 'NIC')]" ],
+      "location" : "[variables('location')]",
+      "name" : "[concat(variables('vmName'), copyIndex())]",
+      "placement" : {
+        "zonePlacementPolicy" : "Any"
+      },
+      "properties" : {
+        "hardwareProfile" : {
+          "vmSize" : "[variables('vmSize')]"
+        },
+        "networkProfile" : {
+          "networkInterfaces" : [ {
+            "id" : "[resourceId('Microsoft.Network/networkInterfaces', concat(variables('vmName'), copyIndex(), 'NIC'))]",
+            "properties" : {
+              "deleteOption" : "Delete"
+            }
+          } ]
+        },
+        "osProfile" : {
+          "adminPassword" : "[if(equals(parameters('authenticationType'), 'password'), parameters('adminPasswordOrKey'), null())]",
+          "adminUsername" : "[parameters('adminUsername')]",
+          "computerName" : "[concat(variables('vmName'), copyIndex())]",
+          "linuxConfiguration" : "[if(equals(parameters('authenticationType'), 'password'), null(), variables('linuxConfiguration'))]"
+        },
+        "securityProfile" : {
+          "encryptionAtHost" : "[if(bool(variables('encryptionAtHost')), json('true'), json('null'))]"
+        },
+        "storageProfile" : {
+          "imageReference" : {
+            "offer" : "[variables('imageOffer')]",
+            "publisher" : "[variables('imagePublisher')]",
+            "sku" : "[variables('imageSku')]",
+            "version" : "[variables('imageVersion')]"
+          },
+          "osDisk" : {
+            "caching" : "[if(bool(variables('ephemeralOSDisk')), 'ReadOnly', json('null'))]",
+            "createOption" : "FromImage",
+            "diffDiskSettings" : "[if(bool(variables('ephemeralOSDisk')), json('{\"option\": \"Local\"}'), json('null'))]",
+            "managedDisk" : {
+              "storageAccountType" : "[variables('osDiskStorageAccountType')]"
+            }
+          }
+        }
+      },
+      "tags" : {
+        "JenkinsCloudTag" : "[variables('cloudTag')]",
+        "JenkinsImageId" : "Canonical::ubuntu-24_04-lts::server::latest",
+        "JenkinsManagedTag" : "[variables('jenkinsTag')]",
+        "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "JenkinsTemplateTag" : "[variables('templateTag')]",
+        "owner" : "platform"
+      },
+      "type" : "Microsoft.Compute/virtualMachines"
+    }, {
+      "apiVersion" : "2019-04-01",
+      "location" : "[variables('location')]",
+      "name" : "[variables('virtualNetworkName')]",
+      "properties" : {
+        "addressSpace" : {
+          "addressPrefixes" : [ "10.0.0.0/16" ]
+        },
+        "subnets" : [ {
+          "name" : "[variables('subnetName')]",
+          "properties" : {
+            "addressPrefix" : "10.0.0.0/24"
+          }
+        } ]
+      },
+      "tags" : {
+        "JenkinsManagedTag" : "[variables('jenkinsTag')]",
+        "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "owner" : "platform"
+      },
+      "type" : "Microsoft.Network/virtualNetworks"
+    }, {
+      "apiVersion" : "2024-03-01",
+      "copy" : {
+        "count" : "[parameters('count')]",
+        "name" : "vmcopy"
+      },
+      "location" : "[variables('location')]",
+      "name" : "[concat(variables('vmName'), copyIndex(), 'IPName')]",
+      "properties" : {
+        "dnsSettings" : {
+          "domainNameLabel" : "[concat(variables('vmName'), copyIndex())]"
+        },
+        "publicIPAllocationMethod" : "Static"
+      },
+      "sku" : {
+        "name" : "Standard",
+        "tier" : "Regional"
+      },
+      "tags" : {
+        "JenkinsManagedTag" : "[variables('jenkinsTag')]",
+        "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "owner" : "platform"
+      },
+      "type" : "Microsoft.Network/publicIPAddresses"
+    } ],
+    "variables" : {
+      "blobEndpointSuffix" : ".blob.core.windows.net/",
+      "cloudTag" : "azure",
+      "encryptionAtHost" : "false",
+      "ephemeralOSDisk" : "false",
+      "imageOffer" : "ubuntu-24_04-lts",
+      "imagePublisher" : "Canonical",
+      "imageSku" : "server",
+      "imageVersion" : "latest",
+      "jenkinsTag" : "ManagedByAzureVMAgents",
+      "linuxConfiguration" : {
+        "disablePasswordAuthentication" : true,
+        "ssh" : {
+          "publicKeys" : [ {
+            "keyData" : "[parameters('adminPasswordOrKey')]",
+            "path" : "[format('/home/{0}/.ssh/authorized_keys', parameters('adminUsername'))]"
+          } ]
+        }
+      },
+      "location" : "uksouth",
+      "nsgName" : "",
+      "osDiskStorageAccountType" : "Standard_LRS",
+      "osType" : "Linux",
+      "resourceTag" : "<deployment tag>",
+      "storageAccountContainerName" : "vhds",
+      "storageAccountName" : "agentstore",
+      "storageAccountType" : "Standard_LRS",
+      "subnetName" : "jenkinsarm-snet",
+      "subnetRef" : "[concat(variables('vnetID'),'/subnets/',variables('subnetName'))]",
+      "templateTag" : "agent",
+      "virtualNetworkName" : "jenkinsarm-vnet",
+      "virtualNetworkResourceGroupName" : "agents-rg",
+      "vmName" : "<vm>",
+      "vmSize" : "Standard_D2s_v5",
+      "vnetID" : "[resourceId(variables('virtualNetworkResourceGroupName'), 'Microsoft.Network/virtualNetworks', variables('virtualNetworkName'))]"
+    }
+  }
+}
