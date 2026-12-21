@@ -53,6 +53,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         fluent.withWorkspace(template.getAgentWorkspace());
         fluent.withShutdownOnIdle(template.isShutdownOnIdle());
         fluent.withMaxVirtualMachinesLimit(template.getMaxVirtualMachinesLimit());
+        fluent.withMaximumDeploymentSize(template.getMaximumDeploymentSize());
 
         copyImageAndOperatingSystem(template);
         fluent.withTags(template.getTags());
@@ -84,6 +85,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         fluent.withWorkspace(template.getAgentWorkspace());
         fluent.withShutdownOnIdle(template.isShutdownOnIdle());
         fluent.withMaxVirtualMachinesLimit(template.getMaxVirtualMachinesLimit());
+        fluent.withMaximumDeploymentSize(template.getMaximumDeploymentSize());
 
         copyImageAndOperatingSystem(template);
         fluent.withTags(template.getTags());
@@ -150,6 +152,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setEnableUAMI(fluent.getAdvancedImage().isEnableUAMI());
         azureVMAgentTemplate.setUamiID(fluent.getAdvancedImage().getUamiID());
         azureVMAgentTemplate.setMaxVirtualMachinesLimit(fluent.getMaxVirtualMachinesLimit());
+        azureVMAgentTemplate.setMaximumDeploymentSize(fluent.getMaximumDeploymentSize());
         azureVMAgentTemplate.setTags(fluent.getCloudTags());
         return azureVMAgentTemplate;
     }

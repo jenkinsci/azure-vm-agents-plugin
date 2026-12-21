@@ -470,21 +470,41 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.installMaven = builtIn != null && builtIn.isInstallMaven();
         this.installDocker = builtIn != null && builtIn.isInstallDocker();
         this.installQemu = builtIn != null && builtIn.isInstallQemu();
+        followBuiltInImage();
+    }
+
+    /**
+     * A built-in image decides the operating system, and is launched over SSH.
+     */
+    private void followBuiltInImage() {
+        if (!isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
+            return;
+        }
+        String imageOsType = getOsType();
+        if (operatingSystem == null || !operatingSystem.getOsType().equals(imageOsType)) {
+            operatingSystem = Constants.OS_TYPE_WINDOWS.equals(imageOsType)
+                    ? new WindowsOSConfiguration() : new LinuxOSConfiguration();
+        }
+        if (!(launcher instanceof AzureSSHLauncher)) {
+            launcher = new AzureSSHLauncher();
+        }
     }
 
     /**
      * @return the storage account, built from the fields the template stores it in
      */
     public AzureStorageAccount getStorageAccount() {
-        if (Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(storageAccountNameReferenceType)) {
-            ExistingStorageAccount existing = new ExistingStorageAccount(existingStorageAccountName);
-            existing.setUseEntraId(useEntraIdForStorageAccount);
-            return existing;
+        // without a type, older configuration has only the name of the account it uses
+        boolean existing = StringUtils.isBlank(storageAccountNameReferenceType)
+                ? StringUtils.isBlank(newStorageAccountName) && StringUtils.isNotBlank(existingStorageAccountName)
+                : Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(storageAccountNameReferenceType);
+        if (existing) {
+            ExistingStorageAccount account = new ExistingStorageAccount(existingStorageAccountName);
+            account.setUseEntraId(useEntraIdForStorageAccount);
+            return account;
         }
-        boolean generated = azureCloud != null && StringUtils.equals(newStorageAccountName,
-                generateUniqueStorageAccountName(azureCloud.getResourceGroupName(), templateName));
-        // a generated name is generated again, so it is left out like when it was configured
-        return new NewStorageAccount(generated ? null : newStorageAccountName);
+        // a generated name is kept too, so renaming the template does not move it to another account
+        return new NewStorageAccount(newStorageAccountName);
     }
 
     @DataBoundSetter
@@ -534,6 +554,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @DataBoundSetter
     public void setLauncher(AzureComputerLauncher launcher) {
         this.launcher = launcher == null ? new AzureSSHLauncher() : launcher;
+        followBuiltInImage();
     }
 
     @DataBoundSetter
@@ -673,6 +694,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @DataBoundSetter
     public void setOperatingSystem(AzureOSConfiguration operatingSystem) {
         this.operatingSystem = operatingSystem == null ? new LinuxOSConfiguration() : operatingSystem;
+        followBuiltInImage();
     }
 
     /** @return the Windows settings if the agents run Windows, otherwise {@code null}. */
@@ -1039,11 +1061,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return StringUtils.isBlank(storageAccountType) ? SkuName.STANDARD_LRS.toString() : storageAccountType;
     }
 
+    /**
+     * @return the configured OS disk type, null to use the storage account type, see
+     *         {@link #getEffectiveOsDiskStorageAccountType()}
+     */
     public String getOsDiskStorageAccountType() {
-        if (StringUtils.isBlank(osDiskStorageAccountType)) {
-            return getStorageAccountType();
-        }
-        return osDiskStorageAccountType;
+        return Util.fixEmptyAndTrim(osDiskStorageAccountType);
+    }
+
+    public String getEffectiveOsDiskStorageAccountType() {
+        return StringUtils.defaultIfBlank(osDiskStorageAccountType, getStorageAccountType());
     }
 
     @DataBoundSetter
@@ -1464,7 +1491,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 )
                 .withNumberOfExecutors(String.valueOf(getNoOfParallelJobs()))
                 .withOsType(getOsType())
-                .withOSDiskStorageAccountType(getOsDiskStorageAccountType())
+                .withOSDiskStorageAccountType(getEffectiveOsDiskStorageAccountType())
                 .withLaunchMethod(isSSH ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP)
                 .withPreInstallSsh(isPreInstallSsh())
                 .withSshConfig(sshConfigLocal)

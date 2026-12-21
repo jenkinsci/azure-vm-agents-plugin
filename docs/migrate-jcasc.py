@@ -95,6 +95,9 @@ def is_windows_built_in_image(name):
 
 def migrate_template(template, new_map, keep_built_in_behaviour, log):
     name = template.get("templateName", "<unnamed>")
+    if "image" in template:
+        # already in the current format, where operatingSystem can be left out
+        return False
     if "operatingSystem" in template:
         if any(key in template for key in LEGACY_SETTINGS):
             log(f"{name}: has both operatingSystem and old settings, left unchanged")
@@ -205,6 +208,8 @@ def migrate_template(template, new_map, keep_built_in_behaviour, log):
     return True
 
 
+# settings that decide what other settings mean
+SELECTORS = ["imageTopLevelType", "builtInImage", "osType", "storageAccountNameReferenceType"]
 IMAGE_SETTINGS = ["imageTopLevelType", "builtInImage", "installGit", "installMaven", "installDocker",
                   "installQemu", "imageReference"]
 STORAGE_SETTINGS = ["storageAccountNameReferenceType", "newStorageAccountName", "existingStorageAccountName",
@@ -219,6 +224,19 @@ RETENTION_SYMBOLS = {
     "azureVMCloudOnce": "once",
     "azureVMCloudOnceRetentionStrategy": "once",
 }
+
+
+def uses_variable(mapping, keys):
+    """Whether one of the settings is a variable, only known when JCasC loads the file."""
+    return any("${" in str(mapping.get(key)) for key in keys if mapping.get(key) is not None)
+
+
+def is_existing(mapping, type_key, new_key, existing_key):
+    """Whether new or existing is selected; without the type, the plugin uses whichever name is set."""
+    reference_type = mapping.get(type_key)
+    if reference_type in (None, ""):
+        return not mapping.get(new_key) and bool(mapping.get(existing_key))
+    return str(reference_type).lower() == "existing"
 
 
 def replace_settings(mapping, old_keys, new_key, value):
@@ -292,7 +310,8 @@ def restructure_template(template, new_map, log):
 
     if any(key in template for key in STORAGE_SETTINGS):
         storage = None
-        if str(template.get("storageAccountNameReferenceType", "new")).lower() == "existing":
+        if is_existing(template, "storageAccountNameReferenceType", "newStorageAccountName",
+                       "existingStorageAccountName"):
             existing = new_map()
             copy_if_set(template, "existingStorageAccountName", existing, "name")
             if template.get("useEntraIdForStorageAccount") not in (None, False):
@@ -339,11 +358,15 @@ def keep_old_defaults(template, new_map, log):
             f"set to keep idle agents as before")
 
 
-def restructure_cloud(cloud, new_map):
+def restructure_cloud(cloud, new_map, log):
     if not any(key in cloud for key in RESOURCE_GROUP_SETTINGS):
         return False
+    if uses_variable(cloud, ["resourceGroupReferenceType"]):
+        log(f"{cloud.get('name', '<unnamed>')}: resourceGroupReferenceType uses a variable, left unchanged: "
+            f"migrate it by hand, see agent-template-migration.md")
+        return False
     group = None
-    if str(cloud.get("resourceGroupReferenceType", "new")).lower() == "existing":
+    if is_existing(cloud, "resourceGroupReferenceType", "newResourceGroupName", "existingResourceGroupName"):
         group = new_map()
         group["existing"] = {"name": cloud.get("existingResourceGroupName")}
     elif cloud.get("newResourceGroupName"):
@@ -391,9 +414,13 @@ def main():
     def log(message):
         print(message, file=sys.stderr)
 
-    clouds = sum(restructure_cloud(cloud, new_map) for cloud in find_clouds(data))
+    clouds = sum(restructure_cloud(cloud, new_map, log) for cloud in find_clouds(data))
     migrated = 0
     for template in find_templates(data):
+        if uses_variable(template, SELECTORS):
+            log(f"{template.get('templateName', '<unnamed>')}: {', '.join(SELECTORS)} use a variable, "
+                f"left unchanged: migrate it by hand, see agent-template-migration.md")
+            continue
         changed = migrate_template(template, new_map, not args.apply_built_in_image_settings, log)
         # before the image settings are moved, which tell what was a built-in image
         if changed or any(key in template for key in IMAGE_SETTINGS):

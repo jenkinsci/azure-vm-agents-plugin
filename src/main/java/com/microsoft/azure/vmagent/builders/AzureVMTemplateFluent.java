@@ -60,6 +60,8 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
 
     private int maxVirtualMachinesLimit;
 
+    private int maximumDeploymentSize;
+
     private List<AzureTagPair> cloudTags;
 
     public AzureVMTemplateFluent() {
@@ -70,6 +72,8 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
         diskType = Constants.DISK_MANAGED;
         osDiskSize = 0;
         maxVirtualMachinesLimit = 0;
+        // no limit, as before templates defaulted to 10
+        maximumDeploymentSize = 0;
         retentionStrategy = new AzureVMCloudRetensionStrategy(Constants.DEFAULT_IDLE_RETENTION_TIME);
         shutdownOnIdle = false;
         usageMode = Node.Mode.NORMAL;
@@ -228,6 +232,11 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
         this.maxVirtualMachinesLimit = maxVirtualMachinesLimit;
         return (T) this;
     }
+
+    public T withMaximumDeploymentSize(int maximumDeploymentSize) {
+        this.maximumDeploymentSize = maximumDeploymentSize;
+        return (T) this;
+    }
     //CHECKSTYLE:ON
 
     public String getName() {
@@ -324,6 +333,10 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
 
     public int getMaxVirtualMachinesLimit() {
         return maxVirtualMachinesLimit;
+    }
+
+    public int getMaximumDeploymentSize() {
+        return maximumDeploymentSize;
     }
 
     List<AzureTagPair> getCloudTags() {

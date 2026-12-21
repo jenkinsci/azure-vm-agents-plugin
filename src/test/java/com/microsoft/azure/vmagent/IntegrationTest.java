@@ -425,7 +425,7 @@ class IntegrationTest {
         when(templateMock.getUsePrivateIP()).thenReturn(!usePrivateIP);
         when(templateMock.getNsgName()).thenReturn(nsgName);
         when(templateMock.getStorageAccountType()).thenReturn(storageType);
-        when(templateMock.getOsDiskStorageAccountType()).thenReturn(storageType);
+        when(templateMock.getEffectiveOsDiskStorageAccountType()).thenReturn(storageType);
         when(templateMock.getDiskType()).thenReturn(Constants.DISK_MANAGED);
         when(templateMock.getOsDiskSize()).thenReturn(testEnv.osDiskSize);
         when(templateMock.isEnableMSI()).thenReturn(enableMSI);

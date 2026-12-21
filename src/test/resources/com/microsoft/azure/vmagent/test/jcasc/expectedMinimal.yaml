@@ -7,6 +7,9 @@
         builtIn:
           name: "Ubuntu 24.04 LTS"
       location: "East US"
+      storageAccount:
+        new:
+          name: "jnvqtz6cwt1q5zc1ra4kviyw"
       templateName: "linux"
       virtualMachineSize: "Standard_D2s_v5"
     - credentialsId: "admin-cred"
@@ -16,5 +19,8 @@
           publisher: "canonical"
           sku: "server"
       location: "East US"
+      storageAccount:
+        new:
+          name: "jnzfaxhlc62ruaydkctadaeg"
       templateName: "marketplace"
       virtualMachineSize: "Standard_D2s_v5"

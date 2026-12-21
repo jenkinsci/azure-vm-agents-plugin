@@ -102,7 +102,8 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.isShutdownOnIdle(), is(false));
 
         assertThat(template.getStorageAccountNameReferenceType(), is("new"));
-        assertThat(template.getStorageAccountType(), is("Standard_LRS"));
+        assertThat(template.getStorageAccountType(), is("Premium_LRS"));
+        assertThat(template.getOsDiskStorageAccountType(), is("Standard_LRS"));
 
         assertThat(template.isTemplateDisabled(), is(false));
         assertThat(template.getTemplateName(), is("azure"));

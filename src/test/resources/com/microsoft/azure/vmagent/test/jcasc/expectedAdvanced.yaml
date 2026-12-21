@@ -42,12 +42,14 @@
             domainName: "example.com"
           preInstallSsh: false
       osDiskSize: 40
+      osDiskStorageAccountType: "Standard_LRS"
       retentionStrategy:
         idle:
           idleTerminationMinutes: 40
       storageAccount:
         new:
           name: "agent-storage"
+      storageAccountType: "Premium_LRS"
       subnetName: "jenkins"
       templateDesc: "desc"
       templateName: "azure"
