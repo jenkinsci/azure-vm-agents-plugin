@@ -72,12 +72,9 @@
             default="${descriptor.defaultAvailabilityType}"
     />
 
-    <f:optionalBlock title="${%Spot instance}" field="spotInstance" inline="true"
-                     help="/descriptor/com.microsoft.azure.vmagent.AzureVMAgentTemplate/help/spotInstance">
-      <f:entry title="${%Spot maximum price}" field="spotMaxPrice">
-        <f:number min="0" step="any" clazz="positive-number"/>
-      </f:entry>
-    </f:optionalBlock>
+    <f:entry title="${%Spot instance}" field="spotInstance">
+      <f:checkbox/>
+    </f:entry>
 
     <f:entry title="${%Use Trusted Launch}" field="trustedLaunch">
       <f:checkbox/>

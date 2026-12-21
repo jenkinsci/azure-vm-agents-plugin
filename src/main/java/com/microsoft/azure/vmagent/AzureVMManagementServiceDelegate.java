@@ -719,7 +719,7 @@ public final class AzureVMManagementServiceDelegate {
             }
 
             if (template.isSpotInstance()) {
-                addSpotInstance(tmp, template.getSpotMaxPrice());
+                addSpotInstance(tmp);
             }
             
             if (template.isTrustedLaunch()) {
@@ -883,7 +883,7 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    static void addSpotInstance(JsonNode template, Double maxPrice) {
+    private void addSpotInstance(JsonNode template) {
         ArrayNode resources = (ArrayNode) template.get("resources");
         for (JsonNode resource : resources) {
             String type = resource.get("type").asText();
@@ -891,10 +891,6 @@ public final class AzureVMManagementServiceDelegate {
                 ObjectNode properties = (ObjectNode) resource.get("properties");
                 properties.put("priority", "Spot");
                 properties.put("evictionPolicy", "Delete");
-                if (maxPrice != null) {
-                    // -1, the default, is up to the price of a regular VM
-                    properties.putObject("billingProfile").put("maxPrice", maxPrice);
-                }
             }
         }
     }

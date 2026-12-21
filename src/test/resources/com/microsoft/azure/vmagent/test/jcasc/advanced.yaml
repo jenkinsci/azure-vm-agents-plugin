@@ -65,8 +65,6 @@ jenkins:
                     timeZone: "Europe/London"
                   - minimumAgents: 1
             shutdownOnIdle: false
-            spotInstance: true
-            spotMaxPrice: 0.05
             storageAccountType: "Premium_LRS"
             osDiskStorageAccountType: "Standard_LRS"
             subnetName: "jenkins"
