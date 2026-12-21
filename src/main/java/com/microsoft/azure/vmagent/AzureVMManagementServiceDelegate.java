@@ -72,7 +72,6 @@ import hudson.util.Secret;
 import io.jenkins.plugins.azuresdk.HttpClientRetriever;
 import jenkins.model.Jenkins;
 import jenkins.slaves.JnlpAgentReceiver;
-import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
 import org.kohsuke.accmod.Restricted;
@@ -81,9 +80,6 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.concurrent.*;
@@ -103,10 +99,15 @@ public final class AzureVMManagementServiceDelegate {
 
     private static final Logger LOGGER = Logger.getLogger(AzureVMManagementServiceDelegate.class.getName());
 
+    /**
+     * Regions offered when the regions of the cloud can't be listed.
+     */
+    private static final Set<String> AVAILABLE_LOCATIONS_STD = Set.of("UK South", "UK West", "East US", "West US",
+            "South Central US", "Central US", "North Central US", "North Europe", "West Europe", "Southeast Asia",
+            "East Asia", "Japan West", "Japan East", "Brazil South", "Australia Southeast", "Australia East",
+            "Central India", "South India", "West India");
 
-    private static final Set<String> AVAILABLE_LOCATIONS_STD = getAvailableLocationsStandard();
-
-    private static final Set<String> AVAILABLE_LOCATIONS_CHINA = getAvailableLocationsChina();
+    private static final Set<String> AVAILABLE_LOCATIONS_CHINA = Set.of("China North", "China East");
 
     /**
      * Common VM sizes, offered when the sizes of a location can't be listed.
@@ -117,30 +118,6 @@ public final class AzureVMManagementServiceDelegate {
             // most used by Azure users
             "Standard_D2as_v4", "Standard_B2s", "Standard_B2ms", "Standard_DS2_v2", "Standard_B4ms",
             "Standard_DS3_v2");
-
-    public static final Map<String, Map<String, String>> DEFAULT_IMAGE_PROPERTIES = getDefaultImageProperties();
-
-    public static final Map<String, Map<String, String>> PRE_INSTALLED_TOOLS_SCRIPT = getPreInstalledToolsScript();
-
-    private static final String INSTALL_JNLP_WINDOWS_FILENAME = "windowsInstallJnlpScript.ps1";
-
-    private static final String INSTALL_GIT_WINDOWS_FILENAME = "windowsInstallGitScript.ps1";
-
-    private static final String INSTALL_JAVA_WINDOWS_FILENAME = "windowsInstallJavaScript.ps1";
-
-    private static final String INSTALL_MAVEN_WINDOWS_FILENAME = "windowsInstallMavenScript.ps1";
-
-    private static final String INSTALL_QEMU_WINDOWS_FILENAME = "windowsInstallQemuScript.ps1";
-
-    private static final String INSTALL_GIT_UBUNTU_FILENAME = "ubuntuInstallGitScript.sh";
-
-    private static final String INSTALL_JAVA_UBUNTU_FILENAME = "ubuntuInstallJavaScript.sh";
-
-    private static final String INSTALL_MAVEN_UBUNTU_FILENAME = "ubuntuInstallMavenScript.sh";
-
-    private static final String INSTALL_DOCKER_UBUNTU_FILENAME = "ubuntuInstallDockerScript.sh";
-
-    private static final String INSTALL_QEMU_UBUNTU_FILENAME = "ubuntuInstallQemuScript.sh";
 
     private static final String PRE_INSTALL_SSH_FILENAME = "sshInit.ps1";
 
@@ -252,7 +229,7 @@ public final class AzureVMManagementServiceDelegate {
                         + (Constants.OS_TYPE_WINDOWS.equals(template.getOsType()) ? "init.ps1" : "init.sh");
                 String initScript;
                 if (DeploymentTemplate.preInstallsSsh(template)) {
-                    initScript = loadScript(PRE_INSTALL_SSH_FILENAME);
+                    initScript = BuiltInImages.script(PRE_INSTALL_SSH_FILENAME);
                 } else {
                     initScript = (String) properties.get("initScript");
                 }
@@ -738,143 +715,6 @@ public final class AzureVMManagementServiceDelegate {
         } catch (FormException | IOException e) {
             throw AzureCloudException.create("Exception occurred while creating agent object", e);
         }
-    }
-
-    /**
-     * Gets a map of available locations mapping display name -> name (usable in
-     * template).
-     *
-     */
-    private static Set<String> getAvailableLocationsStandard() {
-        final Set<String> locations = new HashSet<>();
-        locations.add("UK South");
-        locations.add("UK West");
-        locations.add("East US");
-        locations.add("West US");
-        locations.add("South Central US");
-        locations.add("Central US");
-        locations.add("North Central US");
-        locations.add("North Europe");
-        locations.add("West Europe");
-        locations.add("Southeast Asia");
-        locations.add("East Asia");
-        locations.add("Japan West");
-        locations.add("Japan East");
-        locations.add("Brazil South");
-        locations.add("Australia Southeast");
-        locations.add("Australia East");
-        locations.add("Central India");
-        locations.add("South India");
-        locations.add("West India");
-        return locations;
-    }
-
-    private static Set<String> getAvailableLocationsChina() {
-        final Set<String> locations = new HashSet<>();
-        locations.add("China North");
-        locations.add("China East");
-        return locations;
-    }
-
-    private static Map<String, Map<String, String>> getDefaultImageProperties() {
-        final Map<String, Map<String, String>> imageProperties = new HashMap<>();
-        imageProperties.put(Constants.WINDOWS_SERVER_2016,
-                imageProperties("MicrosoftWindowsServer", "WindowsServer", "2016-Datacenter", "2016-Datacenter-with-Containers", Constants.OS_TYPE_WINDOWS));
-        imageProperties.put(Constants.WINDOWS_SERVER_2019,
-                imageProperties("MicrosoftWindowsServer", "WindowsServer", "2019-Datacenter", "2019-Datacenter-with-Containers", Constants.OS_TYPE_WINDOWS));
-        imageProperties.put(Constants.WINDOWS_SERVER_2022,
-                imageProperties("MicrosoftWindowsServer", "WindowsServer", "2022-datacenter-azure-edition-core", "2022-datacenter-azure-edition-core", Constants.OS_TYPE_WINDOWS));
-        imageProperties.put(Constants.WINDOWS_SERVER_2025,
-                imageProperties("MicrosoftWindowsServer", "WindowsServer", "2025-datacenter-azure-edition-core", "2025-datacenter-azure-edition-core", Constants.OS_TYPE_WINDOWS));
-        imageProperties.put(Constants.UBUNTU_2204_LTS,
-                imageProperties("canonical", "0001-com-ubuntu-server-jammy", "22_04-lts-gen2", "22_04-lts-gen2", Constants.OS_TYPE_LINUX));
-        imageProperties.put(Constants.UBUNTU_2404_LTS,
-                imageProperties("canonical", "ubuntu-24_04-lts", "server", "server", Constants.OS_TYPE_LINUX));
-        imageProperties.put(Constants.UBUNTU_2604_LTS,
-                imageProperties("canonical", "ubuntu-26_04-lts", "server", "server", Constants.OS_TYPE_LINUX));
-
-        return imageProperties;
-    }
-
-    private static Map<String, String> imageProperties(
-            String defaultImagePublisher,
-            String offer,
-            String sku,
-            String dockerImageSku,
-            String osType
-    ) {
-        Map<String, String> properties = new HashMap<>();
-        properties.put(Constants.DEFAULT_IMAGE_PUBLISHER, defaultImagePublisher);
-        properties.put(Constants.DEFAULT_IMAGE_OFFER, offer);
-        properties.put(Constants.DEFAULT_IMAGE_SKU, sku);
-        properties.put(Constants.DEFAULT_DOCKER_IMAGE_SKU, dockerImageSku);
-        properties.put(Constants.DEFAULT_IMAGE_VERSION, "latest");
-        properties.put(Constants.DEFAULT_OS_TYPE, osType);
-        properties.put(Constants.DEFAULT_LAUNCH_METHOD, Constants.LAUNCH_METHOD_SSH);
-        return properties;
-    }
-
-    private static Map<String, Map<String, String>> getPreInstalledToolsScript() {
-        final Map<String, Map<String, String>> tools = new HashMap<>();
-        tools.put(Constants.WINDOWS_SERVER_2016, new HashMap<>());
-        tools.put(Constants.WINDOWS_SERVER_2019, new HashMap<>());
-        tools.put(Constants.WINDOWS_SERVER_2022, new HashMap<>());
-        tools.put(Constants.WINDOWS_SERVER_2025, new HashMap<>());
-        tools.put(Constants.UBUNTU_2204_LTS, new HashMap<>());
-        tools.put(Constants.UBUNTU_2404_LTS, new HashMap<>());
-        tools.put(Constants.UBUNTU_2604_LTS, new HashMap<>());
-        try {
-            windows(Constants.WINDOWS_SERVER_2016, tools);
-            windows(Constants.WINDOWS_SERVER_2019, tools);
-            windows(Constants.WINDOWS_SERVER_2022, tools);
-            windows(Constants.WINDOWS_SERVER_2025, tools);
-            ubuntu(Constants.UBUNTU_2204_LTS, tools);
-            ubuntu(Constants.UBUNTU_2404_LTS, tools);
-            ubuntu(Constants.UBUNTU_2604_LTS, tools);
-
-            return tools;
-        } catch (IOException e) {
-            LOGGER.log(Level.WARNING,
-                    "Get pre-installed tools script {0} failed.",
-                    e);
-            return tools;
-        }
-    }
-
-    private static void ubuntu(String imageName, Map<String, Map<String, String>> tools) throws IOException {
-        tools.get(imageName).put(
-                Constants.INSTALL_JAVA,
-                loadScript(INSTALL_JAVA_UBUNTU_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_MAVEN,
-                loadScript(INSTALL_MAVEN_UBUNTU_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_QEMU,
-                loadScript(INSTALL_QEMU_UBUNTU_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_GIT,
-                loadScript(INSTALL_GIT_UBUNTU_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_DOCKER,
-                loadScript(INSTALL_DOCKER_UBUNTU_FILENAME));
-    }
-
-    private static void windows(String imageName, Map<String, Map<String, String>> tools) throws IOException {
-        tools.get(imageName).put(
-                Constants.INSTALL_JAVA,
-                loadScript(INSTALL_JAVA_WINDOWS_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_MAVEN,
-                loadScript(INSTALL_MAVEN_WINDOWS_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_QEMU,
-                loadScript(INSTALL_QEMU_WINDOWS_FILENAME));                
-        tools.get(imageName).put(
-                Constants.INSTALL_GIT,
-                loadScript(INSTALL_GIT_WINDOWS_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_JNLP,
-                loadScript(INSTALL_JNLP_WINDOWS_FILENAME));
     }
 
     /**
@@ -2066,28 +1906,4 @@ public final class AzureVMManagementServiceDelegate {
         return Stream.concat(cloudTags.stream(), templateTags.stream()).collect(Collectors.toList());
     }
 
-    private static String loadScript(String scriptName) throws IOException {
-
-        String scriptFolder = System.getProperty(
-                "com.microsoft.azure.vmagent.AzureVMManagementServiceDelegate.scriptFolder");
-
-        if (scriptFolder == null) {
-            return loadScriptFromClassPath(scriptName);
-        }
-
-        Path script = Paths.get(scriptFolder, scriptName);
-        if (Files.exists(script)) {
-            return IOUtils.toString(script.toUri(), StandardCharsets.UTF_8);
-        }
-
-        return loadScriptFromClassPath(scriptName);
-    }
-
-    private static String loadScriptFromClassPath(String scriptName) throws IOException {
-
-        String classPathResource = "/scripts/" + scriptName;
-
-        return IOUtils.toString(AzureVMManagementServiceDelegate.class.getResourceAsStream(classPathResource),
-                StandardCharsets.UTF_8);
-    }
 }

@@ -764,7 +764,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         Map<String, Object> templateProperties = new HashMap<>();
         String builtInImage = template.getBuiltInImage();
         Map<String, String> defaultProperties =
-                AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.get(builtInImage);
+                BuiltInImages.PROPERTIES.get(builtInImage);
         boolean isBasic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
         String imageSkuName =
                 template.isInstallDocker() ? Constants.DEFAULT_DOCKER_IMAGE_SKU : Constants.DEFAULT_IMAGE_SKU;
@@ -838,30 +838,30 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         try {
             String builtInImage = template.getBuiltInImage();
             stringBuilder.append(
-                    AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                    BuiltInImages.TOOL_SCRIPTS
                             .get(builtInImage).get(Constants.INSTALL_JAVA));
             if (template.isInstallMaven()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
-                        AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                        BuiltInImages.TOOL_SCRIPTS
                                 .get(builtInImage).get(Constants.INSTALL_MAVEN));
             }
             if (template.isInstallQemu()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
-                        AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                        BuiltInImages.TOOL_SCRIPTS
                                 .get(builtInImage).get(Constants.INSTALL_QEMU));
             }
             if (template.isInstallGit()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
-                        AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                        BuiltInImages.TOOL_SCRIPTS
                                 .get(builtInImage).get(Constants.INSTALL_GIT));
             }
             if (builtInImage.startsWith("Ubuntu") && template.isInstallDocker()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
-                        AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                        BuiltInImages.TOOL_SCRIPTS
                                 .get(builtInImage).get(Constants.INSTALL_DOCKER)
                                 .replace("${ADMIN}",
                                         template.getVMCredentials().getUsername()));
@@ -1039,7 +1039,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private String getBuiltInImageOsType() {
         Map<String, String> defaults = builtInImage == null
-                ? null : AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.get(builtInImage);
+                ? null : BuiltInImages.PROPERTIES.get(builtInImage);
         return defaults == null ? null : defaults.get(Constants.DEFAULT_OS_TYPE);
     }
 
@@ -1772,7 +1772,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
          */
         @Restricted(DoNotUse.class) // Used by jelly
         public String getWindowsBuiltInImages() {
-            return String.join(",", AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.entrySet().stream()
+            return String.join(",", BuiltInImages.PROPERTIES.entrySet().stream()
                     .filter(e -> Constants.OS_TYPE_WINDOWS.equals(e.getValue().get(Constants.DEFAULT_OS_TYPE)))
                     .map(Map.Entry::getKey)
                     .sorted()

@@ -4,7 +4,7 @@ import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
-import com.microsoft.azure.vmagent.AzureVMManagementServiceDelegate;
+import com.microsoft.azure.vmagent.BuiltInImages;
 import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
@@ -324,7 +324,7 @@ class OperatingSystemMigrationTest {
                 .filter(option -> option.value.equals("Windows Server 2016")).findFirst().orElseThrow();
         assertThat(windows2016.selected, is(true));
         assertThat(windows2016.name, containsString("no longer supported"));
-        assertThat(AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.keySet(), hasItem("Ubuntu 26.04 LTS"));
+        assertThat(BuiltInImages.PROPERTIES.keySet(), hasItem("Ubuntu 26.04 LTS"));
     }
 
     private static AzureVMAgentTemplate template(String name, String labels, String imageTopLevelType,

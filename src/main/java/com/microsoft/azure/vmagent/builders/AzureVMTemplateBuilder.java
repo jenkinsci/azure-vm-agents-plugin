@@ -2,7 +2,7 @@ package com.microsoft.azure.vmagent.builders;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
-import com.microsoft.azure.vmagent.AzureVMManagementServiceDelegate;
+import com.microsoft.azure.vmagent.BuiltInImages;
 import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
@@ -200,7 +200,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
     private AzureOSConfiguration buildOperatingSystem() {
         String osType = fluent.getAdvancedImage().getOsType();
         if (Constants.IMAGE_TOP_LEVEL_BASIC.equals(fluent.getImageTopLevelType())) {
-            Map<String, String> defaults = AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES
+            Map<String, String> defaults = BuiltInImages.PROPERTIES
                     .get(fluent.getBuiltInImage().getBuiltInImage());
             if (defaults != null) {
                 osType = defaults.get(Constants.DEFAULT_OS_TYPE);
