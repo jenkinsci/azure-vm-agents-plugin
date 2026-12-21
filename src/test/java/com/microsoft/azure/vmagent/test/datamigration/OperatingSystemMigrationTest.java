@@ -187,6 +187,30 @@ class OperatingSystemMigrationTest {
         assertThat(copy.getUamiID(), is("/subscriptions/x/uami"));
         assertThat(copy.getOperatingSystem(), is(windows));
         assertThat(copy.getOperatingSystem(), not(sameInstance(windows)));
+        // no launcher means SSH
+        assertThat(copy.getLauncher(), instanceOf(AzureSSHLauncher.class));
+    }
+
+    @Test
+    void builderOverridesApplyToACopiedTemplate(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "original", null, "linux", null, null, null, "new", null, null, null, null, "1",
+                null, "advanced", null, null, null, null, null, null, null, null, null, null, null,
+                null, false);
+        LinuxOSConfiguration linux = new LinuxOSConfiguration();
+        linux.setExecuteInitScriptAsRoot(true);
+        linux.setLicenseType("RHEL_BYOS");
+        template.setOperatingSystem(linux);
+
+        AzureVMAgentTemplate copy = new AzureVMTemplateBuilder(template)
+                .addNewAdvancedImageLike(template.getAdvancedImageInside())
+                .withRunScriptAsRoot(false)
+                .endAdvancedImage()
+                .build();
+
+        assertThat(copy.getExecuteInitScriptAsRoot(), is(false));
+        // the builder has no method for it, so it comes from the copied template
+        assertThat(copy.getLicenseType(), is("RHEL_BYOS"));
     }
 
     @Test

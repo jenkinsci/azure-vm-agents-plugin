@@ -1449,10 +1449,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     }
 
     public AdvancedImage getAdvancedImageInside() {
-        boolean isSSH = launcher instanceof AzureSSHLauncher;
-        boolean preInstallSshLocal = isSSH && isPreInstallSsh();
-        String sshConfigLocal = launcher != null
-                && isSSH ? ((AzureSSHLauncher) launcher).getSshConfig() : null;
+        // a template without a launcher uses SSH
+        boolean isSSH = launcher == null || launcher instanceof AzureSSHLauncher;
+        String sshConfigLocal = launcher instanceof AzureSSHLauncher ssh ? ssh.getSshConfig() : null;
         return new AdvancedImageBuilder()
                 .withCustomImage(imageReference.uri)
                 .withCustomManagedImage(imageReference.id)
@@ -1474,7 +1473,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 .withOsType(getOsType())
                 .withOSDiskStorageAccountType(getOsDiskStorageAccountType())
                 .withLaunchMethod(isSSH ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP)
-                .withPreInstallSsh(preInstallSshLocal)
+                .withPreInstallSsh(isPreInstallSsh())
                 .withSshConfig(sshConfigLocal)
                 .withInitScript(getInitScript())
                 .withVirtualNetworkName(getVirtualNetworkName())

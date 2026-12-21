@@ -94,6 +94,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         if (template.getImageTopLevelType().equalsIgnoreCase(Constants.IMAGE_TOP_LEVEL_BASIC)) {
             fluent.withBuiltInImage(template.getBuiltInImageInside());
         }
+        fluent.withDisableWindowsUpdates(template.isDisableWindowsUpdates());
         if (template.getOperatingSystem() != null) {
             // a copy, so that the templates do not share it
             operatingSystem = (AzureOSConfiguration) Jenkins.XSTREAM2.fromXML(
@@ -152,10 +153,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
                 fluent.getRetentionStrategy(),
                 fluent.getAdvancedImage().isDoNotUseMachineIfInitFails()
                 );
-        AzureOSConfiguration builtOperatingSystem = buildOperatingSystem();
-        azureVMAgentTemplate.setOperatingSystem(operatingSystem != null
-                && operatingSystem.getOsType().equals(builtOperatingSystem.getOsType())
-                ? operatingSystem : builtOperatingSystem);
+        azureVMAgentTemplate.setOperatingSystem(mergeOperatingSystem(buildOperatingSystem()));
         azureVMAgentTemplate.setShutdownOnIdle(fluent.isShutdownOnIdle());
         azureVMAgentTemplate.setEphemeralOSDisk(fluent.isEphemeralOSDisk());
         azureVMAgentTemplate.setOsDiskSize(fluent.getOsDiskSize());
@@ -175,6 +173,24 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.getImageReference().setGalleryImageSpecialized(
             fluent.getAdvancedImage().getGalleryImageSpecialized());
         return azureVMAgentTemplate;
+    }
+
+    /**
+     * Keeps the settings of the copied template that the builder has no methods for, such as auto-logon and domain
+     * join, and takes the rest from the builder so that they can be overridden after copying.
+     */
+    private AzureOSConfiguration mergeOperatingSystem(AzureOSConfiguration built) {
+        if (operatingSystem == null || !operatingSystem.getOsType().equals(built.getOsType())) {
+            return built;
+        }
+        if (operatingSystem instanceof WindowsOSConfiguration copied && built instanceof WindowsOSConfiguration w) {
+            copied.setPreInstallSsh(w.isPreInstallSsh());
+            copied.setDisableWindowsUpdates(w.isDisableWindowsUpdates());
+        } else if (operatingSystem instanceof LinuxOSConfiguration copied
+                && built instanceof LinuxOSConfiguration linux) {
+            copied.setExecuteInitScriptAsRoot(linux.isExecuteInitScriptAsRoot());
+        }
+        return operatingSystem;
     }
 
     private AzureOSConfiguration buildOperatingSystem() {

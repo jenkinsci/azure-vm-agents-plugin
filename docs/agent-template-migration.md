@@ -55,6 +55,9 @@ These settings now apply to built-in images too.
 * **Configuration as Code** is not migrated. A built-in image template in YAML that sets, for example,
   `noOfParallelJobs: 2` or `jvmOptions` will start using those values. The migration script below resets
   them to the values that were used before, unless you pass `--apply-built-in-image-settings`.
+  Leaving a setting out also counts: a built-in image template without `doNotUseMachineIfInitFails` now gets
+  `false`, so VMs whose initialization script fails are kept. Set `doNotUseMachineIfInitFails: true`, or run
+  the script, which adds it.
 
 "Disable template" already applied to built-in images, and they are still always launched over SSH.
 

@@ -199,18 +199,16 @@ def migrate_template(template, new_map, keep_built_in_behaviour, log):
     return True
 
 
-def find_templates(node):
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "vmTemplates" and isinstance(value, list):
-                for template in value:
-                    if isinstance(template, dict):
-                        yield template
-            else:
-                yield from find_templates(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from find_templates(item)
+def find_templates(data):
+    """The agent templates of the Azure VM clouds: jenkins.clouds[].azureVM.vmTemplates[]."""
+    jenkins = data.get("jenkins") if isinstance(data, dict) else None
+    clouds = jenkins.get("clouds") if isinstance(jenkins, dict) else None
+    for cloud in clouds if isinstance(clouds, list) else []:
+        azure = cloud.get("azureVM") if isinstance(cloud, dict) else None
+        templates = azure.get("vmTemplates") if isinstance(azure, dict) else None
+        for template in templates if isinstance(templates, list) else []:
+            if isinstance(template, dict):
+                yield template
 
 
 def main():
