@@ -7,10 +7,12 @@ import hudson.Util;
 import hudson.model.AbstractDescribableImpl;
 import hudson.model.Descriptor;
 import hudson.util.FormValidation;
+import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.verb.POST;
 
 import java.io.Serializable;
 import java.time.DateTimeException;
@@ -208,19 +210,27 @@ public class AgentSchedule extends AbstractDescribableImpl<AgentSchedule> implem
             return Messages.AgentSchedule_DisplayName();
         }
 
+        @POST
         public FormValidation doCheckMinimumAgents(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             return FormValidation.validateNonNegativeInteger(value);
         }
 
+        @POST
         public FormValidation doCheckFrom(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             return checkTime(value);
         }
 
+        @POST
         public FormValidation doCheckTo(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             return checkTime(value);
         }
 
+        @POST
         public FormValidation doCheckDays(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             try {
                 parseDays(value);
                 return FormValidation.ok();
@@ -229,7 +239,9 @@ public class AgentSchedule extends AbstractDescribableImpl<AgentSchedule> implem
             }
         }
 
+        @POST
         public FormValidation doCheckTimeZone(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             if (Util.fixEmptyAndTrim(value) == null) {
                 return FormValidation.ok(Messages.AgentSchedule_ControllerTimeZone(ZoneId.systemDefault()));
             }
