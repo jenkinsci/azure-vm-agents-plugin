@@ -150,7 +150,8 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
             return true;
         }
         synchronized (AzureVMCloudRetensionStrategy.class) {
-            if (countAgents(agent.getTemplate(), AzureVMCloudBaseRetentionStrategy::isUsable) <= minimum) {
+            if (countAgents(agent.getCloudName(), agent.getTemplate(), AzureVMCloudBaseRetentionStrategy::isUsable)
+                    <= minimum) {
                 return false;
             }
             computer.setAcceptingTasks(false);

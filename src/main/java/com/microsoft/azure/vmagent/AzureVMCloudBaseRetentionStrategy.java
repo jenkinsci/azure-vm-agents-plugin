@@ -3,6 +3,7 @@ package com.microsoft.azure.vmagent;
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
 import hudson.model.Computer;
+import hudson.slaves.OfflineCause;
 import hudson.slaves.RetentionStrategy;
 import jenkins.model.Jenkins;
 import org.kohsuke.stapler.DataBoundSetter;
@@ -11,6 +12,7 @@ import java.io.Serializable;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
@@ -41,18 +43,22 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
     }
 
     /**
-     * @param template a template, of a cloud
-     * @param filter   which agents to count
-     * @return how many agents of the template in its cloud exist and match the filter.
+     * @param cloudName the cloud of the agents, as the template of an agent has no cloud after a restart
+     * @param template  a template
+     * @param filter    which agents to count
+     * @return how many agents of the template in the cloud exist and match the filter.
      */
-    static int countAgents(AzureVMAgentTemplate template, Predicate<AzureVMComputer> filter) {
-        AzureVMCloud cloud = template.retrieveAzureCloudReference();
-        String cloudName = cloud == null ? null : cloud.getCloudName();
+    static int countAgents(String cloudName, AzureVMAgentTemplate template, Predicate<AzureVMComputer> filter) {
+        return countAgents(cloudName, template, filter, Jenkins.get().getComputers());
+    }
+
+    static int countAgents(String cloudName, AzureVMAgentTemplate template, Predicate<AzureVMComputer> filter,
+                           Computer... computers) {
         int count = 0;
-        for (Computer computer : Jenkins.get().getComputers()) {
+        for (Computer computer : computers) {
             if (computer instanceof AzureVMComputer azureComputer) {
                 AzureVMAgent agent = azureComputer.getNode();
-                if (agent != null && (cloudName == null || cloudName.equals(agent.getCloudName()))
+                if (agent != null && Objects.equals(cloudName, agent.getCloudName())
                         && TemplateUtil.checkSame(agent.getTemplate(), template)
                         && filter.test(azureComputer)) {
                     count++;
@@ -64,11 +70,14 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
 
     /**
      * @param computer an agent
-     * @return whether the agent can run builds, or will once it is connected: not stopped when idle, nor retiring
+     * @return whether the agent can run builds, or will once it is connected or started again: not stopped when
+     *     idle, retiring or taken offline by a user
      */
     static boolean isUsable(AzureVMComputer computer) {
         AzureVMAgent agent = computer.getNode();
-        return agent != null && computer.isAcceptingTasks() && !(computer.isOffline() && agent.isEligibleForReuse());
+        return agent != null && computer.isAcceptingTasks()
+                && !(computer.getOfflineCause() instanceof OfflineCause.UserCause)
+                && !(computer.isOffline() && agent.isEligibleForReuse() && !AzureVMCloud.isStarting(agent));
     }
 
     /**

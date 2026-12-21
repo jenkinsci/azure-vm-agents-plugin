@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.util.DynamicBufferCalculator;
 import com.microsoft.azure.vmagent.util.PoolLock;
+import com.microsoft.azure.vmagent.util.TemplateUtil;
 import hudson.Extension;
 import hudson.model.AsyncPeriodicWork;
 import hudson.model.TaskListener;
@@ -78,15 +79,19 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
         if (minimum == 0 || PoolLock.checkProvisionLock(template)) {
             return;
         }
-        int current = strategy instanceof AzureVMCloudOnceRetentionStrategy
-                ? AzureVMCloudOnceRetentionStrategy.countSpares(template)
-                : AzureVMCloudBaseRetentionStrategy.countAgents(template, AzureVMCloudBaseRetentionStrategy::isUsable);
+        boolean once = strategy instanceof AzureVMCloudOnceRetentionStrategy;
+        int current = once
+                ? AzureVMCloudOnceRetentionStrategy.countSpares(cloud.getCloudName(), template)
+                : AzureVMCloudBaseRetentionStrategy.countAgents(cloud.getCloudName(), template,
+                        AzureVMCloudBaseRetentionStrategy::isUsable);
         int wanted = minimum - current;
         if (wanted <= 0) {
             return;
         }
         // agents stopped when idle are started first, they add themselves to Jenkins
-        wanted = cloud.reuseStoppedAgents(template, wanted, new ArrayList<>());
+        // only agents that count towards the minimum once started
+        wanted = cloud.reuseStoppedAgents(template, wanted, new ArrayList<>(),
+                agent -> countsTowardsSchedule(cloud.getCloudName(), template, once, agent));
         if (template.getMaximumDeploymentSize() > 0) {
             wanted = Math.min(wanted, template.getMaximumDeploymentSize());
         }
@@ -95,6 +100,16 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
                     new Object[]{wanted, template.getTemplateName()});
             provisionNodes(cloud, template, wanted);
         }
+    }
+
+    /**
+     * @return whether the agent, once started again, counts towards the minimum of the schedule of the template
+     */
+    static boolean countsTowardsSchedule(String cloudName, AzureVMAgentTemplate template, boolean once,
+                                         AzureVMAgent agent) {
+        return cloudName.equals(agent.getCloudName())
+                && TemplateUtil.checkSame(agent.getTemplate(), template)
+                && (!once || agent.getRetentionStrategy() instanceof AzureVMCloudOnceRetentionStrategy);
     }
 
     public void provisionNodes(AzureVMCloud cloud, AzureVMAgentTemplate template, int newAgents) {

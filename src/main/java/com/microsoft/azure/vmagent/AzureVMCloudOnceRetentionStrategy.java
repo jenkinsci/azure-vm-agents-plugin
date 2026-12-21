@@ -56,15 +56,16 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
         // also when the schedules have been removed since the agent was created for them
         List<AgentSchedule> current = currentSchedules(agent);
         return !(getSchedules().isEmpty() && current.isEmpty())
-                && countSpares(agent.getTemplate()) > currentMinimumAgents(agent);
+                && countSpares(agent.getCloudName(), agent.getTemplate()) > currentMinimumAgents(agent);
     }
 
     /**
-     * @param template a template
-     * @return how many agents of the template with this strategy have not run a build yet, and can.
+     * @param cloudName the cloud of the agents
+     * @param template  a template
+     * @return how many agents of the template in the cloud with this strategy have not run a build yet, and can.
      */
-    static int countSpares(AzureVMAgentTemplate template) {
-        return countAgents(template, computer -> computer.isIdle() && isUsable(computer)
+    static int countSpares(String cloudName, AzureVMAgentTemplate template) {
+        return countAgents(cloudName, template, computer -> computer.isIdle() && isUsable(computer)
                 && computer.getNode() instanceof AzureVMAgent agent
                 && agent.getRetentionStrategy() instanceof AzureVMCloudOnceRetentionStrategy);
     }

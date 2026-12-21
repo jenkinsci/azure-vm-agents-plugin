@@ -15,13 +15,10 @@ import hudson.model.DescriptorVisibilityFilter;
 import hudson.slaves.Cloud;
 import hudson.slaves.AbstractCloudComputer;
 import hudson.slaves.RetentionStrategy;
-import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 
-import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -148,11 +145,16 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
 
         final AzureVMCloudPoolRetentionStrategy currentStrategy =
                 (AzureVMCloudPoolRetentionStrategy) currentTemplate.getRetentionStrategy();
-        // the same size the maintenance task keeps, with the dynamic buffer
-        final DynamicBufferCalculator.BufferMetrics metrics =
-                DynamicBufferCalculator.calculateBufferMetrics(currentTemplate);
-        final int currentPoolSize =
-                currentStrategy.calculateEffectivePoolSize(metrics.busyMachines(), metrics.queuedItems());
+        // the same size the maintenance task keeps, with the dynamic buffer, which needs to look at every agent
+        final int currentPoolSize;
+        if (currentStrategy.isDynamicBufferEnabled()) {
+            final DynamicBufferCalculator.BufferMetrics metrics =
+                    DynamicBufferCalculator.calculateBufferMetrics(currentTemplate);
+            currentPoolSize =
+                    currentStrategy.calculateEffectivePoolSize(metrics.busyMachines(), metrics.queuedItems());
+        } else {
+            currentPoolSize = currentStrategy.getScheduledPoolSize();
+        }
         final long idleTerminationMillis = TimeUnit.MINUTES.toMillis(currentStrategy.getIdleTerminationMinutes());
         final int effectiveMaxVMs = currentTemplate.getEffectiveMaxVirtualMachinesLimit(
                 currentCloud.getMaxVirtualMachinesLimit());
@@ -213,17 +215,8 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
             return;
         }
 
-        int count = 0;
-        List<Computer> computers = Arrays.asList(Jenkins.get().getComputers());
-        for (Computer computer : computers) {
-            if (computer instanceof AzureVMComputer) {
-                AzureVMAgent patternAgentNode = ((AzureVMComputer) computer).getNode();
-                if (patternAgentNode != null
-                        && TemplateUtil.checkSame(patternAgentNode.getTemplate(), templateAgentNode.getTemplate())) {
-                    count++;
-                }
-            }
-        }
+        // the limits are those of the cloud of the agent
+        int count = countAgents(templateAgentNode.getCloudName(), templateAgentNode.getTemplate(), computer -> true);
 
         // Use the effective max if it's set and greater than poolSize,
         // otherwise fall back to poolSize for backwards compatibility

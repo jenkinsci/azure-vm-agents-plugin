@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
+import hudson.slaves.OfflineCause;
 import hudson.slaves.RetentionStrategy;
 import java.time.DayOfWeek;
 import java.time.ZonedDateTime;
@@ -101,11 +102,13 @@ class ScheduledAgentsTest {
 
     @Test
     void scheduledAgentsStayWithinTheLimitsOfTheTemplateAndCloud(JenkinsRule j) {
-        AzureVMAgentTemplate template = template(
-                withSchedules(new AzureVMCloudOnceRetentionStrategy(), open(5)), j);
+        // not added to Jenkins, where the verification task would mark the template failed as the cloud is not set up
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("scheduled", null, null, null, null);
+        template.setRetentionStrategy(withSchedules(new AzureVMCloudOnceRetentionStrategy(), open(5)));
+        AzureVMCloud cloud = spy(new AzureVMCloud("azure", null, null));
+        cloud.setVmTemplates(List.of(template));
         template.retrieveTemplateProvisionStrategy().success();
         template.setMaxVirtualMachinesLimit(4);
-        AzureVMCloud cloud = spy(template.retrieveAzureCloudReference());
         doNothing().when(cloud).doProvision(anyInt(), anyList(), any(), anyBoolean());
         cloud.setMaxVirtualMachinesLimit(10);
         // other templates use 7 of the 10 virtual machines of the cloud
@@ -175,6 +178,68 @@ class ScheduledAgentsTest {
         when(computer.getNode()).thenReturn(agent);
         when(agent.getTemplate()).thenReturn(template);
         when(agent.getCloud()).thenReturn(template.retrieveAzureCloudReference());
+        when(agent.getCloudName()).thenReturn("azure");
         return computer;
+    }
+
+    private static AzureVMComputer agentComputer(String cloudName, AzureVMAgentTemplate template) {
+        AzureVMComputer computer = mock(AzureVMComputer.class);
+        AzureVMAgent agent = mock(AzureVMAgent.class);
+        when(computer.getNode()).thenReturn(agent);
+        when(computer.isAcceptingTasks()).thenReturn(true);
+        when(agent.getNodeName()).thenReturn(cloudName + "-agent");
+        when(agent.getCloudName()).thenReturn(cloudName);
+        when(agent.getTemplate()).thenReturn(template);
+        return computer;
+    }
+
+    @Test
+    void onlyAgentsOfTheCloudAreCounted(JenkinsRule j) {
+        // the template of an agent has no cloud after a restart
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("scheduled", null, null, null, null);
+        AzureVMComputer[] computers = {agentComputer("azure", template), agentComputer("other", template)};
+
+        assertThat(AzureVMCloudBaseRetentionStrategy.countAgents("azure", template, c -> true, computers), is(1));
+    }
+
+    @Test
+    void agentsTakenOfflineByAUserAreNotUsable(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("scheduled", null, null, null, null);
+        AzureVMComputer computer = agentComputer("azure", template);
+        assertThat(AzureVMCloudBaseRetentionStrategy.isUsable(computer), is(true));
+
+        when(computer.isOffline()).thenReturn(true);
+        when(computer.getOfflineCause()).thenReturn(new OfflineCause.UserCause(null, "maintenance"));
+        assertThat(AzureVMCloudBaseRetentionStrategy.isUsable(computer), is(false));
+    }
+
+    @Test
+    void stoppedAgentsCountOnlyWhileStarting(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("scheduled", null, null, null, null);
+        AzureVMComputer computer = agentComputer("azure", template);
+        when(computer.isOffline()).thenReturn(true);
+        when(computer.getNode().isEligibleForReuse()).thenReturn(true);
+        assertThat(AzureVMCloudBaseRetentionStrategy.isUsable(computer), is(false));
+
+        AzureVMCloud.STARTING_AGENTS.add("azure-agent");
+        try {
+            assertThat(AzureVMCloudBaseRetentionStrategy.isUsable(computer), is(true));
+        } finally {
+            AzureVMCloud.STARTING_AGENTS.remove("azure-agent");
+        }
+    }
+
+    @Test
+    void schedulesOnlyStartAgentsThatCountTowardsThem(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("scheduled", null, null, null, null);
+        AzureVMAgent agent = agentComputer("azure", template).getNode();
+        when(agent.getRetentionStrategy()).thenReturn(new AzureVMCloudRetensionStrategy(1));
+
+        assertThat(AzureVMMaintainPoolTask.countsTowardsSchedule("azure", template, false, agent), is(true));
+        assertThat(AzureVMMaintainPoolTask.countsTowardsSchedule("other", template, false, agent), is(false));
+        // an agent created with the idle strategy before the template changed to the once strategy
+        assertThat(AzureVMMaintainPoolTask.countsTowardsSchedule("azure", template, true, agent), is(false));
+        AzureVMAgentTemplate otherTemplate = new AzureVMAgentTemplate("other", null, null, null, null);
+        assertThat(AzureVMMaintainPoolTask.countsTowardsSchedule("azure", otherTemplate, false, agent), is(false));
     }
 }
