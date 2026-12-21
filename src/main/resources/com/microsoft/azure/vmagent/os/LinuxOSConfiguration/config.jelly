@@ -1,0 +1,10 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="${%Run initialization script as root}" field="executeInitScriptAsRoot">
+    <f:checkbox default="true"/>
+  </f:entry>
+
+  <f:entry title="${%License type}" field="licenseType">
+    <f:select/>
+  </f:entry>
+</j:jelly>

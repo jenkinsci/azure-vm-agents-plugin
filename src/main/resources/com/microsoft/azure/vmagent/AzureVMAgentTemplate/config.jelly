@@ -1,12 +1,14 @@
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:c="/lib/credentials"
+<j:jelly xmlns:j="jelly:core" xmlns:c="/lib/credentials" xmlns:st="jelly:stapler"
          xmlns:f="/lib/form" xmlns:l="/lib/layout">
+  <st:adjunct includes="com.microsoft.azure.vmagent.AzureVMAgentTemplate.template-config"/>
+
   <f:entry title="${%Template_Name}" field="templateName"
            help="/plugin/azure-vm-agents/help-templateName.html">
     <f:textbox/>
   </f:entry>
-  <f:section title="${%General_Configuration}">
 
+  <f:section title="${%General_Configuration}" icon="symbol-details">
     <f:entry title="${%Template_Description}" field="templateDesc"
              help="/plugin/azure-vm-agents/help-templateDesc.html">
       <f:textbox/>
@@ -16,232 +18,55 @@
       <f:textbox/>
     </f:entry>
 
-    <f:entry title="${%Admin_Credentials}" field="credentialsId"
-             help="/plugin/azure-vm-agents/help-credentials.html">
-      <c:select expressionAllowed="false"/>
-    </f:entry>
-
-    <f:entry title="${%Max_Virtual_Machines_Limit}" field="maxVirtualMachinesLimit"
-             help="/plugin/azure-vm-agents/help-maxVirtualMachinesLimit.html">
-      <f:number/>
-    </f:entry>
-
-    <f:entry title="${%Custom_Tag}" field="tags">
-      <f:repeatableProperty field="tags" noAddButton="${!h.hasPermission(app.ADMINISTER)}">
-        <l:isAdmin>
-          <f:entry>
-            <div align="right">
-              <f:repeatableDeleteButton/>
-            </div>
-          </f:entry>
-        </l:isAdmin>
-      </f:repeatableProperty>
-    </f:entry>
-
-    <f:entry title="${%Agent_Workspace}" field="agentWorkspace"
-             help="/plugin/azure-vm-agents/help-agentWorkspace.html">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Location}" field="location" help="/plugin/azure-vm-agents/help-location.html">
-      <f:select/>
-    </f:entry>
-
-    <f:entry title="${%Virtual_Machine_Size}" field="virtualMachineSize"
-             help="/plugin/azure-vm-agents/help-virtualMachineSize.html">
-      <f:textbox data-maxsuggestions="20" placeholder="${%Type for suggestions}" />
-    </f:entry>
-
-    <f:dropdownDescriptorSelector
-            title="${%Availability_Options}"
-            field="availabilityType"
-            default="${descriptor.defaultAvailabilityType}"
-    />
-
-    <f:entry title="${%Storage_Account_Type}" field="storageAccountType"
-             help="/plugin/azure-vm-agents/help-storageAccountType.html">
-      <f:select/>
-    </f:entry>
-
-    <f:entry title="${%Storage_Account_Name}">
-      <f:radioBlock name="storageAccountNameReferenceType" value="new" title="${%Storage_Account_Create_New}"
-                    checked="${instance == null || instance.isStorageAccountNameReferenceTypeEquals('new')}"
-                    inline="true">
-        <f:entry title="${%Name}" field="newStorageAccountName"
-                 help="/plugin/azure-vm-agents/help-storageAccountName.html">
-          <f:textbox/>
-        </f:entry>
-      </f:radioBlock>
-
-      <f:radioBlock name="storageAccountNameReferenceType" value="existing"
-                    title="${%Storage_Account_Use_Exist}"
-                    checked="${instance.isStorageAccountNameReferenceTypeEquals('existing')}" inline="true">
-        <f:entry title="${%Name}" field="existingStorageAccountName"
-                 help="/plugin/azure-vm-agents/help-storageAccountName.html">
-          <f:select/>
-        </f:entry>
-
-        <f:entry
-            title="${%Use Entra authentication to access storage account}"
-            field="useEntraIdForStorageAccount"
-        >
-          <f:checkbox />
-        </f:entry>
-      </f:radioBlock>
-    </f:entry>
-
-    <f:entry title="${%Disk_Type}" field="diskType" help="/plugin/azure-vm-agents/help-diskType.html">
-      <f:select/>
-    </f:entry>
-
-    <f:entry title="${%OS disk storage account type}" field="osDiskStorageAccountType">
-      <f:select/>
-    </f:entry>
-
-    <f:entry title="${%Use_Ephemeral_OS_Disk}" field="ephemeralOSDisk">
-      <f:checkbox/>
-    </f:entry>
-
-    <f:entry title="${%OS_Disk_Size}" field="osDiskSize" help="/plugin/azure-vm-agents/help-osDiskSize.html">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Data_Disks}" field="dataDisks">
-      <f:repeatableProperty field="dataDisks" noAddButton="${!h.hasPermission(app.ADMINISTER)}">
-        <l:isAdmin>
-          <f:repeatableDeleteButton/>
-        </l:isAdmin>
-      </f:repeatableProperty>
-    </f:entry>
-
-    <f:entry title="${%Enable_Encryption_At_Host}" field="encryptionAtHost">
-      <f:checkbox/>
-    </f:entry>
-
-    <f:dropdownDescriptorSelector field="retentionStrategy" title="${%Retention_Strategy}"
-                                  descriptors="${descriptor.azureVMRetentionStrategy}"/>
-
-    <f:entry title="${%shutdownOnIdle}" field="shutdownOnIdle"
-             help="/plugin/azure-vm-agents/help-shutdownOnIdle.html">
-      <f:checkbox/>
-    </f:entry>
-
     <f:entry title="${%Usage}" field="usageMode" help="/plugin/azure-vm-agents/help-slaveMode.html">
       <f:select/>
     </f:entry>
 
-    <f:entry title="${%Maximum_Deployment_Size}" field="maximumDeploymentSize">
-      <f:number default="10"/>
+    <f:entry title="${%noOfParallelJobs}" field="noOfParallelJobs"
+             help="/plugin/azure-vm-agents/help-noOfParallelJobs.html">
+      <f:number min="1" default="${descriptor.getDefaultNoOfExecutors()}"/>
     </f:entry>
 
-    <f:entry title="${%Spot instance}" field="spotInstance">
-      <f:checkbox/>
-    </f:entry>
-    
-    <f:entry title="${%Use Trusted Launch}" field="trustedLaunch">
-      <f:checkbox/>
+    <f:entry title="${%Max_Virtual_Machines_Limit}" field="maxVirtualMachinesLimit"
+             description="${%Max_Virtual_Machines_Limit_description}"
+             help="/plugin/azure-vm-agents/help-maxVirtualMachinesLimit.html">
+      <f:number min="0"/>
     </f:entry>
 
-    <f:entry title="${%Enable_MSI}" field="enableMSI">
-      <f:checkbox/>
-    </f:entry>
-
-    <f:optionalBlock title="${%Enable_UAMI}" field="enableUAMI" inline="true">
-      <f:entry title="${%UAMI_ID}" field="uamiID">
-        <f:textbox/>
-      </f:entry>
-    </f:optionalBlock>
-
-    <f:entry title="${%Use_Uppercase_Computer_Name}" field="useUppercaseComputerName">
+    <f:entry title="${%Template_Is_Disabled}" field="templateDisabled"
+             help="/plugin/azure-vm-agents/help-templateDisabled.html">
       <f:checkbox/>
     </f:entry>
   </f:section>
 
-  <f:section title="${%Networking}"
-             description="${%Networking_description}">
-    <f:entry title="${%VirtualNetwork_Name}" field="virtualNetworkName"
-             help="/plugin/azure-vm-agents/help-virtualNetworkName.html">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Use_Private_Ip}" field="usePrivateIP"
-             help="/plugin/azure-vm-agents/help-agentPrivateIp.html">
-      <f:checkbox default="false"/>
-    </f:entry>
-
-    <f:entry title="${%NSG_Name}"
-             field="nsgName"
-             description="${%Ensure you create a rule allowing the Jenkins controller to access on port 22}"
-             help="/plugin/azure-vm-agents/help-nsgName.html">
-      <f:select/>
-    </f:entry>
-
-    <f:entry title="${%VirtualNetworkResourceGroup_Name}"
-             field="virtualNetworkResourceGroupName"
-             description="${%Defaults to the resource group of the template if not specified}"
-             help="/plugin/azure-vm-agents/help-virtualNetworkResourceGroupName.html">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Subnet_Name}" field="subnetName" help="/plugin/azure-vm-agents/help-subnetName.html">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Enable_Accelerated_Networking}" field="acceleratedNetworking">
-      <f:checkbox/>
-    </f:entry>
-  </f:section>
-
-  <f:descriptorList title="${%Node Properties}" field="nodeProperties" descriptors="${descriptor.nodePropertyDescriptors}" />
-
-  <f:section title="${%Image_Configuration}">
-
+  <f:section title="${%Image_Configuration}" icon="symbol-cube">
     <f:radioBlock name="imageTopLevelType" value="basic" title="${%Built_In_Image}"
                   checked="${instance == null || instance.isTopLevelType('basic')}"
                   inline="true">
-      <f:entry field="builtInImage">
+      <f:entry title="${%Built_In_Image_Name}" field="builtInImage"
+               description="${%Built_In_Image_description}">
         <f:select/>
       </f:entry>
 
-      <f:section title="${%Pre_Installed_Tools}">
-        <f:entry title="Install Git" field="installGit">
-          <f:checkbox/>
-        </f:entry>
-
-        <f:entry title="Install Maven" field="installMaven">
-          <f:checkbox/>
-        </f:entry>
-
-        <f:entry title="Install Docker" field="installDocker">
-          <f:checkbox/>
-        </f:entry>
-
-        <f:entry title="Install QEMU" field="installQemu">
-          <f:checkbox/>
-        </f:entry>
-      </f:section>
+      <f:entry title="${%Pre_Installed_Tools}">
+        <f:checkbox title="Git" field="installGit"/>
+      </f:entry>
+      <f:entry field="installMaven">
+        <f:checkbox title="Maven"/>
+      </f:entry>
+      <f:entry field="installDocker">
+        <f:checkbox title="Docker"/>
+      </f:entry>
+      <f:entry field="installQemu">
+        <f:checkbox title="QEMU"/>
+      </f:entry>
     </f:radioBlock>
 
     <f:radioBlock name="imageTopLevelType" value="advanced" title="${%Advanced_Image}"
                   checked="${instance.isTopLevelType('advanced')}" inline="true">
-      <f:dropdownList name="imageReference">
-        <f:dropdownListBlock title="${%Custom_Image}" value="custom"
-                             selected="${instance == null || instance.isType('custom')}">
-          <f:entry title="${%Image}" field="uri" help="/plugin/azure-vm-agents/help-image.html">
-            <f:textbox/>
-          </f:entry>
-        </f:dropdownListBlock>
-
-        <f:dropdownListBlock title="${%Custom_Managed_Image}" value="customImage"
-                             selected="${instance.isType('customImage')}">
-          <f:entry title="${%Image_Id}" field="id"
-                   help="/plugin/azure-vm-agents/help-customReference.html">
-            <f:textbox/>
-          </f:entry>
-        </f:dropdownListBlock>
-
+      <f:dropdownList name="imageReference" title="${%Image_Source}">
         <f:dropdownListBlock title="${%Marketplace_Image}" value="reference"
-                             selected="${instance.isType('reference')}">
+                             selected="${instance == null || instance.isType('reference')}">
           <f:entry title="${%Image_Publisher}" field="publisher"
                    help="/plugin/azure-vm-agents/help-imageReference.html">
             <f:textbox/>
@@ -279,85 +104,239 @@
             <f:checkbox/>
           </f:entry>
         </f:dropdownListBlock>
+
+        <f:dropdownListBlock title="${%Custom_Managed_Image}" value="customImage"
+                             selected="${instance.isType('customImage')}">
+          <f:entry title="${%Image_Id}" field="id"
+                   help="/plugin/azure-vm-agents/help-customReference.html">
+            <f:textbox/>
+          </f:entry>
+        </f:dropdownListBlock>
+
+        <f:dropdownListBlock title="${%Custom_Image}" value="custom"
+                             selected="${instance.isType('custom')}">
+          <f:entry title="${%Image}" field="uri" help="/plugin/azure-vm-agents/help-image.html">
+            <f:textbox/>
+          </f:entry>
+        </f:dropdownListBlock>
       </f:dropdownList>
-
-      <f:entry title="${%Os_Type}" field="osType" help="/plugin/azure-vm-agents/help-osType.html">
-        <f:select/>
-      </f:entry>
-
-      <f:entry title="${%Disable_Windows_Updates}" field="disableWindowsUpdates">
-        <f:checkbox />
-      </f:entry>
-
-      <f:entry title="${%License_Type}" field="licenseType">
-        <f:select/>
-      </f:entry>
 
       <f:dropdownDescriptorSelector
           title="${%Launch_Method}"
           field="launcher"
           default="${descriptor.defaultComputerLauncher}"
       />
-
-      <f:advanced>
-        <f:entry title="${%Java path}" field="javaPath" help="/plugin/azure-vm-agents/help-javaPath.html">
-          <f:textbox default="java"/>
-        </f:entry>
-
-        <f:entry title="${%JVM_Options}" field="jvmOptions" help="/plugin/azure-vm-agents/help-jvmOptions.html">
-          <f:textbox/>
-        </f:entry>
-
-        <f:entry title="${%Remoting options}">
-          <f:textbox field="remotingOptions"/>
-        </f:entry>
-
-        <f:entry title="${%noOfParallelJobs}" field="noOfParallelJobs"
-                 help="/plugin/azure-vm-agents/help-noOfParallelJobs.html">
-          <f:textbox default="${descriptor.getDefaultNoOfExecutors()}"/>
-        </f:entry>
-
-        <f:entry title="${%Template_Is_Disabled}" field="templateDisabled"
-                 help="/plugin/azure-vm-agents/help-templateDisabled.html">
-          <f:checkbox/>
-        </f:entry>
-
-        <f:entry title="${%Template_Status_Details}" field="templateStatusDetails"
-                 help="/plugin/azure-vm-agents/help-templateStatusDetails.html">
-          <f:textarea/>
-        </f:entry>
-      </f:advanced>
     </f:radioBlock>
   </f:section>
 
-  <f:section title="${%Initialization_Configuration}">
+  <f:section title="${%Operating_System}" icon="symbol-computer">
+    <div class="azure-vm-operating-system" data-windows-images="${descriptor.windowsBuiltInImages}">
+      <f:dropdownDescriptorSelector
+          title="${%Operating_System}"
+          field="operatingSystem"
+          default="${descriptor.defaultOperatingSystem}"
+      />
+    </div>
+  </f:section>
+
+  <f:section title="${%Virtual_Machine}" icon="symbol-server">
+    <f:entry title="${%Location}" field="location" help="/plugin/azure-vm-agents/help-location.html">
+      <f:select/>
+    </f:entry>
+
+    <f:entry title="${%Virtual_Machine_Size}" field="virtualMachineSize"
+             help="/plugin/azure-vm-agents/help-virtualMachineSize.html">
+      <f:textbox data-maxsuggestions="20" placeholder="${%Type for suggestions}" />
+    </f:entry>
+
+    <f:dropdownDescriptorSelector
+            title="${%Availability_Options}"
+            field="availabilityType"
+            default="${descriptor.defaultAvailabilityType}"
+    />
+
+    <f:entry title="${%Spot instance}" field="spotInstance">
+      <f:checkbox/>
+    </f:entry>
+
+    <f:entry title="${%Use Trusted Launch}" field="trustedLaunch">
+      <f:checkbox/>
+    </f:entry>
+
+    <f:entry title="${%Enable_Encryption_At_Host}" field="encryptionAtHost">
+      <f:checkbox/>
+    </f:entry>
+
+    <f:entry title="${%Use_Uppercase_Computer_Name}" field="useUppercaseComputerName">
+      <f:checkbox/>
+    </f:entry>
+
+    <f:entry title="${%Maximum_Deployment_Size}" field="maximumDeploymentSize">
+      <f:number default="10"/>
+    </f:entry>
+
+    <f:entry title="${%Custom_Tag}" field="tags">
+      <f:repeatableProperty field="tags" noAddButton="${!h.hasPermission(app.ADMINISTER)}">
+        <l:isAdmin>
+          <f:entry>
+            <div align="right">
+              <f:repeatableDeleteButton/>
+            </div>
+          </f:entry>
+        </l:isAdmin>
+      </f:repeatableProperty>
+    </f:entry>
+  </f:section>
+
+  <f:section title="${%Storage}" icon="symbol-file-tray">
+    <f:entry title="${%Storage_Account_Type}" field="storageAccountType"
+             description="${%Storage_Account_Type_description}"
+             help="/plugin/azure-vm-agents/help-storageAccountType.html">
+      <f:select/>
+    </f:entry>
+
+    <f:entry title="${%Storage_Account_Name}">
+      <f:radioBlock name="storageAccountNameReferenceType" value="new" title="${%Storage_Account_Create_New}"
+                    checked="${instance == null || instance.isStorageAccountNameReferenceTypeEquals('new')}"
+                    inline="true">
+        <f:entry title="${%Name}" field="newStorageAccountName"
+                 help="/plugin/azure-vm-agents/help-storageAccountName.html">
+          <f:textbox/>
+        </f:entry>
+      </f:radioBlock>
+
+      <f:radioBlock name="storageAccountNameReferenceType" value="existing"
+                    title="${%Storage_Account_Use_Exist}"
+                    checked="${instance.isStorageAccountNameReferenceTypeEquals('existing')}" inline="true">
+        <f:entry title="${%Name}" field="existingStorageAccountName"
+                 help="/plugin/azure-vm-agents/help-storageAccountName.html">
+          <f:select/>
+        </f:entry>
+
+        <f:entry
+            title="${%Use Entra authentication to access storage account}"
+            field="useEntraIdForStorageAccount"
+        >
+          <f:checkbox />
+        </f:entry>
+      </f:radioBlock>
+    </f:entry>
+
+    <f:entry title="${%Disk_Type}" field="diskType" help="/plugin/azure-vm-agents/help-diskType.html">
+      <f:select/>
+    </f:entry>
+
+    <f:entry title="${%OS_Disk_Type}" field="osDiskStorageAccountType"
+             description="${%OS_Disk_Type_description}">
+      <f:select/>
+    </f:entry>
+
+    <f:entry title="${%Use_Ephemeral_OS_Disk}" field="ephemeralOSDisk">
+      <f:checkbox/>
+    </f:entry>
+
+    <f:entry title="${%OS_Disk_Size}" field="osDiskSize" help="/plugin/azure-vm-agents/help-osDiskSize.html">
+      <f:textbox/>
+    </f:entry>
+
+    <f:entry title="${%Data_Disks}" field="dataDisks">
+      <f:repeatableProperty field="dataDisks" noAddButton="${!h.hasPermission(app.ADMINISTER)}">
+        <l:isAdmin>
+          <f:repeatableDeleteButton/>
+        </l:isAdmin>
+      </f:repeatableProperty>
+    </f:entry>
+  </f:section>
+
+  <f:section title="${%Networking}" icon="symbol-link"
+             description="${%Networking_description}">
+    <f:entry title="${%VirtualNetwork_Name}" field="virtualNetworkName"
+             help="/plugin/azure-vm-agents/help-virtualNetworkName.html">
+      <f:textbox/>
+    </f:entry>
+
+    <f:entry title="${%VirtualNetworkResourceGroup_Name}"
+             field="virtualNetworkResourceGroupName"
+             description="${%Defaults to the resource group of the template if not specified}"
+             help="/plugin/azure-vm-agents/help-virtualNetworkResourceGroupName.html">
+      <f:textbox/>
+    </f:entry>
+
+    <f:entry title="${%Subnet_Name}" field="subnetName" help="/plugin/azure-vm-agents/help-subnetName.html">
+      <f:textbox/>
+    </f:entry>
+
+    <f:entry title="${%NSG_Name}"
+             field="nsgName"
+             description="${%Ensure you create a rule allowing the Jenkins controller to access on port 22}"
+             help="/plugin/azure-vm-agents/help-nsgName.html">
+      <f:select/>
+    </f:entry>
+
+    <f:entry title="${%Use_Private_Ip}" field="usePrivateIP"
+             help="/plugin/azure-vm-agents/help-agentPrivateIp.html">
+      <f:checkbox default="false"/>
+    </f:entry>
+
+    <f:entry title="${%Enable_Accelerated_Networking}" field="acceleratedNetworking">
+      <f:checkbox/>
+    </f:entry>
+  </f:section>
+
+  <f:section title="${%Identity}" icon="symbol-id-card">
+    <f:entry title="${%Enable_MSI}" field="enableMSI">
+      <f:checkbox/>
+    </f:entry>
+
+    <f:optionalBlock title="${%Enable_UAMI}" field="enableUAMI" inline="true">
+      <f:entry title="${%UAMI_ID}" field="uamiID">
+        <f:textbox/>
+      </f:entry>
+    </f:optionalBlock>
+  </f:section>
+
+  <f:section title="${%Agent_Connection}" icon="symbol-key">
+    <f:entry title="${%Admin_Credentials}" field="credentialsId"
+             help="/plugin/azure-vm-agents/help-credentials.html">
+      <c:select expressionAllowed="false"/>
+    </f:entry>
+
+    <f:entry title="${%Agent_Workspace}" field="agentWorkspace"
+             help="/plugin/azure-vm-agents/help-agentWorkspace.html">
+      <f:textbox/>
+    </f:entry>
+
+    <f:advanced>
+      <f:entry title="${%Java path}" field="javaPath" help="/plugin/azure-vm-agents/help-javaPath.html">
+        <f:textbox default="java"/>
+      </f:entry>
+
+      <f:entry title="${%JVM_Options}" field="jvmOptions" help="/plugin/azure-vm-agents/help-jvmOptions.html">
+        <f:textbox/>
+      </f:entry>
+
+      <f:entry title="${%Remoting options}" field="remotingOptions">
+        <f:textbox/>
+      </f:entry>
+    </f:advanced>
+  </f:section>
+
+  <f:section title="${%Initialization_Configuration}" icon="symbol-power">
     <f:entry title="${%Init_Script}" field="initScript" help="/plugin/azure-vm-agents/help-initScript.html">
-      <f:textarea/>
+      <div class="azure-vm-init-script">
+        <f:textarea/>
+        <l:isAdmin>
+          <!-- like the Pipeline script editor: offered while the script is empty -->
+          <select class="azure-vm-init-script__samples" aria-label="${%Try_Sample}"
+                  data-url="${rootURL}/${descriptor.descriptorUrl}/sampleInitScript">
+            <option value="">${%Try_Sample}</option>
+            <option value="linux-inbound-agent">${%Sample_Linux_Inbound}</option>
+            <option value="windows-ssh">${%Sample_Windows_Ssh}</option>
+            <option value="windows-inbound-agent">${%Sample_Windows_Inbound}</option>
+          </select>
+        </l:isAdmin>
+      </div>
     </f:entry>
-
-    <f:entry title="${%Domain_Name}" field="domainName" help="/plugin/azure-vm-agents/help-domainName.html">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Domain_OU_Path}" field="domainOUPath">
-      <f:textbox/>
-    </f:entry>
-
-    <f:entry title="${%Domain_Join_Credentials}" field="domainJoinCredentialsId">
-      <c:select expressionAllowed="false"/>
-    </f:entry>
-
-    <f:entry title="${%Agent_Service_Credentials}" field="agentServiceCredentialsId"
-             help="/plugin/azure-vm-agents/help-agentServiceCredentials.html">
-      <c:select expressionAllowed="false"/>
-    </f:entry>
-
-    <f:entry title="${%Execute_Init_Script_As_Root}" field="executeInitScriptAsRoot"
-             help="/plugin/azure-vm-agents/help-executeInitScriptAsRoot.html">
-      <f:checkbox default="true"/>
-    </f:entry>
-
-    <f:optionalProperty field="autoLogon" title="${%Enable_Auto_Logon}"/>
 
     <f:entry title="${%Do_Not_Use_Machine_If_Init_Fails}" field="doNotUseMachineIfInitFails"
              help="/plugin/azure-vm-agents/help-doNotUseMachineIfInitFails.html">
@@ -368,8 +347,27 @@
              help="/plugin/azure-vm-agents/help-terminateScript.html">
       <f:textarea/>
     </f:entry>
-
   </f:section>
+
+  <f:section title="${%Retention}" icon="symbol-hourglass">
+    <f:dropdownDescriptorSelector field="retentionStrategy" title="${%Retention_Strategy}"
+                                  descriptors="${descriptor.azureVMRetentionStrategy}"/>
+
+    <f:entry title="${%shutdownOnIdle}" field="shutdownOnIdle"
+             help="/plugin/azure-vm-agents/help-shutdownOnIdle.html">
+      <f:checkbox/>
+    </f:entry>
+  </f:section>
+
+  <f:descriptorList title="${%Node Properties}" icon="symbol-list" field="nodeProperties" descriptors="${descriptor.nodePropertyDescriptors}" />
+
+  <l:isAdmin>
+    <f:section title="${%Verify_Section}" icon="symbol-check" description="${%Verify_Template_description}">
+      <f:validateButton title="${%Verify_Template}" progress="${%Verifying_Template_MSG}"
+                        method="verifyConfiguration"
+                        with="cloudName,templateName,labels,location,virtualMachineSize,storageAccountNameReferenceType,newStorageAccountName,existingStorageAccountName,useEntraIdForStorageAccount,uamiID,storageAccountType,noOfParallelJobs,imageTopLevelType,builtInImage,image,id,uri,publisher,offer,sku,version,galleryName,galleryImageDefinition,galleryImageVersion,galleryImageSpecialized,gallerySubscriptionId,galleryResourceGroup,sshConfig,initScript,credentialsId,virtualNetworkName,virtualNetworkResourceGroupName,subnetName,usePrivateIP,nsgName,jvmOptions"/>
+    </f:section>
+  </l:isAdmin>
 
   <f:invisibleEntry>
     <j:choose>
@@ -382,9 +380,4 @@
     </j:choose>
   </f:invisibleEntry>
 
-  <l:isAdmin>
-    <f:validateButton title="${%Verify_Template}" progress="${%Verifying_Template_MSG}"
-                      method="verifyConfiguration"
-                      with="cloudName,templateName,labels,location,virtualMachineSize,storageAccountNameReferenceType,newStorageAccountName,existingStorageAccountName,useEntraIdForStorageAccount,uamiID,storageAccountType,noOfParallelJobs,imageTopLevelType,builtInImage,image,osType,id,uri,publisher,offer,sku,version,galleryName,galleryImageDefinition,galleryImageVersion,galleryImageSpecialized,gallerySubscriptionId,galleryResourceGroup,sshConfig,initScript,credentialsId,virtualNetworkName,virtualNetworkResourceGroupName,subnetName,usePrivateIP,nsgName,jvmOptions"/>
-  </l:isAdmin>
 </j:jelly>

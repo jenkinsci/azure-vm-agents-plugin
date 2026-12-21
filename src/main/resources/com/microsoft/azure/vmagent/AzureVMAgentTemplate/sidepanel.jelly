@@ -1,7 +1,7 @@
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:t="/lib/hudson">
   <l:header />
-  <l:side-panel>
+  <l:side-panel sticky="true">
     <l:tasks>
       <l:task href="." icon="symbol-settings"
               title="${app.hasPermission(app.ADMINISTER) ? '%Configure' : '%View Configuration'}"/>

@@ -38,10 +38,14 @@ import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.os.AzureOSConfiguration;
+import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.util.AzureClientHolder;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
+import com.microsoft.azure.vmagent.util.InitScriptSamples;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -91,8 +95,10 @@ import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.HttpRedirect;
 import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.HttpResponses;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.verb.GET;
 import org.kohsuke.stapler.verb.POST;
 
 /**
@@ -224,38 +230,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private static final int GEN_STORAGE_ACCOUNT_UID_LENGTH = 22;
 
-    private static final String VALIDATE_DEPLOYMENT_TEMPLATE_MESSAGE = "Verify configuration:\n\t{0}{1}{2}{3}"
-            + "resourceGroupName: {4};\n\t"
-            + "templateName: {5};\n\t"
-            + "labels: {6};\n\t"
-            + "location: {7};\n\t"
-            + "virtualMachineSize: {8};\n\t"
-            + "storageAccountName: {9};\n\t"
-            + "noOfParallelJobs: {10};\n\t"
-            + "imageTopLevelType: {11};\n\t"
-            + "builtInImage: {12};\n\t"
-            + "image: {13};\n\t"
-            + "osType: {14};\n\t"
-            + "id: {15};\n\t"
-            + "publisher: {16};\n\t"
-            + "offer: {17};\n\t"
-            + "sku: {18};\n\t"
-            + "version: {19};\n\t"
-            + "sshConfig: {20};\n\t"
-            + "initScript: {21};\n\t"
-            + "credentialsId: {22};\n\t"
-            + "virtualNetworkName: {23};\n\t"
-            + "virtualNetworkResourceGroupName: {24};\n\t"
-            + "subnetName: {25};\n\t"
-            + "privateIP: {26};\n\t"
-            + "nsgName: {27};\n\t"
-            + "jvmOptions: {28};\n\t"
-            + "galleryName: {29}\n\t"
-            + "galleryImageDefinition: {30}\n\t"
-            + "galleryImageVersion: {31}\n\t"
-            + "galleryResourceGroup: {32}\n\t"
-            + "gallerySubscriptionId: {33}";
-
     // General Configuration
     private final String templateName;
 
@@ -279,10 +253,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean encryptionAtHost;
 
-    private boolean disableWindowsUpdates;
-
-    private AutoLogon autoLogon;
-
     private int osDiskSize;
 
     private String newStorageAccountName;
@@ -295,7 +265,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private List<DataDisk> dataDisks;
 
-    private final int noOfParallelJobs;
+    private int noOfParallelJobs;
 
     private Node.Mode usageMode;
 
@@ -318,12 +288,38 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean trustedLaunch;
 
-    private String domainName;
-    private String domainOUPath;
-    private String domainJoinCredentialsId;
-    private String agentServiceCredentialsId;
+    private AzureOSConfiguration operatingSystem;
 
-    private final String osType;
+    /**
+     * Version of the persisted format, used by {@link #readResolve()} to migrate older configuration.
+     * <ul>
+     *     <li>0: operating system specific settings stored directly on the template.</li>
+     *     <li>1: operating system specific settings stored in {@link #operatingSystem}.</li>
+     * </ul>
+     */
+    private int configVersion;
+
+    private static final int CURRENT_CONFIG_VERSION = 1;
+
+    // Settings from before configVersion 1, only read to migrate them to operatingSystem.
+    @Deprecated
+    private String osType;
+    @Deprecated
+    private Boolean disableWindowsUpdates;
+    @Deprecated
+    private AutoLogon autoLogon;
+    @Deprecated
+    private String domainName;
+    @Deprecated
+    private String domainOUPath;
+    @Deprecated
+    private String domainJoinCredentialsId;
+    @Deprecated
+    private String agentServiceCredentialsId;
+    @Deprecated
+    private Boolean executeInitScriptAsRoot;
+    @Deprecated
+    private String licenseType;
 
     private transient String agentLaunchMethod;
 
@@ -357,7 +353,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private final String nsgName;
 
-    private final String jvmOptions;
+    private String jvmOptions;
 
     private String remotingOptions;
 
@@ -374,8 +370,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private boolean templateVerified;
 
     private transient ProvisionStrategy templateProvisionStrategy;
-
-    private boolean executeInitScriptAsRoot;
 
     private boolean doNotUseMachineIfInitFails;
 
@@ -398,8 +392,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private int maxVirtualMachinesLimit;
 
-    private String licenseType;
-
     @SuppressFBWarnings(value = "SE_BAD_FIELD", justification = "They are serializable in practice")
     private DescribableList<NodeProperty<?>, NodePropertyDescriptor> nodeProperties =
             new DescribableList<>(Saveable.NOOP);
@@ -420,7 +412,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             String diskType,
             String noOfParallelJobs,
             Node.Mode usageMode,
-            String osType,
             String imageTopLevelType,
             ImageReferenceTypeClass imageReference,
             AzureComputerLauncher launcher,
@@ -434,7 +425,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             String agentWorkspace,
             String jvmOptions,
             RetentionStrategy<?> retentionStrategy,
-            boolean executeInitScriptAsRoot,
             boolean doNotUseMachineIfInitFails
     ) {
         this.templateName = templateName;
@@ -468,7 +458,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         if (imageReference == null) {
             this.imageReference = new ImageReferenceTypeClass();
         }
-        this.osType = osType;
         this.initScript = initScript;
         this.terminateScript = terminateScript;
         this.launcher = launcher;
@@ -479,7 +468,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.nsgName = nsgName;
         this.agentWorkspace = agentWorkspace;
         this.jvmOptions = jvmOptions;
-        this.executeInitScriptAsRoot = executeInitScriptAsRoot;
         this.doNotUseMachineIfInitFails = doNotUseMachineIfInitFails;
         this.templateStatusDetails = "";
         // Reset the template verification status.
@@ -491,6 +479,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
         this.tags = new ArrayList<>();
         this.dataDisks = new ArrayList<>();
+        this.operatingSystem = new LinuxOSConfiguration();
+        this.configVersion = CURRENT_CONFIG_VERSION;
     }
 
     public DescribableList<NodeProperty<?>, NodePropertyDescriptor> getNodeProperties() {
@@ -510,17 +500,13 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.builtInImage = builtInImage;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getGallerySubscriptionId() {
         return imageReference != null ? imageReference.getGallerySubscriptionId() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getGalleryResourceGroup() {
         return imageReference != null ? imageReference.getGalleryResourceGroup() : null;
@@ -530,81 +516,61 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return "template/" + Util.rawEncode(templateName) + "/";
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getGalleryName() {
         return imageReference != null ? imageReference.getGalleryName() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getGalleryImageDefinition() {
         return imageReference != null ? imageReference.getGalleryImageDefinition() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getGalleryImageVersion() {
         return imageReference != null ? imageReference.getGalleryImageVersion() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public boolean getGalleryImageSpecialized() {
         return imageReference != null ? imageReference.getGalleryImageSpecialized() : false;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getId() {
         return imageReference != null ? imageReference.getId() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getUri() {
         return imageReference != null ? imageReference.getUri() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getPublisher() {
         return imageReference != null ? imageReference.getPublisher() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getOffer() {
         return imageReference != null ? imageReference.getOffer() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getSku() {
         return imageReference != null ? imageReference.getSku() : null;
     }
 
-    /**
-     * Used by jelly for loading the data, not written to.
-     */
+    /** Used by jelly for loading the data, not written to. */
     @Restricted(NoExternalUse.class)
     public String getVersion() {
         return imageReference != null ? imageReference.getVersion() : null;
@@ -674,40 +640,68 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.trustedLaunch = trustedLaunch;
     }
 
-    public String getDomainName() {
-        return domainName;
+    /**
+     * The operating system specific settings, as configured.
+     * The settings that apply are those of {@link #getOsType()}, see {@link #getWindowsConfiguration()} and
+     * {@link #getLinuxConfiguration()}.
+     */
+    public AzureOSConfiguration getOperatingSystem() {
+        return operatingSystem;
     }
 
     @DataBoundSetter
-    public void setDomainName(String domainName) {
-        this.domainName = Util.fixEmptyAndTrim(domainName);
+    public void setOperatingSystem(AzureOSConfiguration operatingSystem) {
+        this.operatingSystem = operatingSystem == null ? new LinuxOSConfiguration() : operatingSystem;
+    }
+
+    /**
+     * @return the Windows settings if the agents run Windows, otherwise {@code null}.
+     */
+    public WindowsOSConfiguration getWindowsConfiguration() {
+        return getEffectiveOperatingSystem() instanceof WindowsOSConfiguration w ? w : null;
+    }
+
+    /**
+     * @return the Linux settings if the agents run Linux, otherwise {@code null}.
+     */
+    public LinuxOSConfiguration getLinuxConfiguration() {
+        return getEffectiveOperatingSystem() instanceof LinuxOSConfiguration l ? l : null;
+    }
+
+    /**
+     * @return the configured operating system settings if they are for the operating system the agents run,
+     * which for a built-in image is decided by the image, otherwise {@code null}.
+     */
+    private AzureOSConfiguration getEffectiveOperatingSystem() {
+        return operatingSystem != null && operatingSystem.getOsType().equals(getOsType()) ? operatingSystem : null;
+    }
+
+    public String getDomainName() {
+        WindowsOSConfiguration windows = getWindowsConfiguration();
+        return windows == null ? null : windows.getDomainName();
     }
 
     public String getDomainOUPath() {
-        return domainOUPath;
-    }
-
-    @DataBoundSetter
-    public void setDomainOUPath(String domainOUPath) {
-        this.domainOUPath = Util.fixEmptyAndTrim(domainOUPath);
+        WindowsOSConfiguration windows = getWindowsConfiguration();
+        return windows == null ? null : windows.getDomainOUPath();
     }
 
     public String getDomainJoinCredentialsId() {
-        return domainJoinCredentialsId;
-    }
-
-    @DataBoundSetter
-    public void setDomainJoinCredentialsId(String domainJoinCredentialsId) {
-        this.domainJoinCredentialsId = Util.fixEmpty(domainJoinCredentialsId);
+        WindowsOSConfiguration windows = getWindowsConfiguration();
+        return windows == null ? null : windows.getDomainJoinCredentialsId();
     }
 
     public String getAgentServiceCredentialsId() {
-        return agentServiceCredentialsId;
+        WindowsOSConfiguration windows = getWindowsConfiguration();
+        return windows == null ? null : windows.getAgentServiceCredentialsId();
     }
 
-    @DataBoundSetter
-    public void setAgentServiceCredentialsId(String agentServiceCredentialsId) {
-        this.agentServiceCredentialsId = Util.fixEmpty(agentServiceCredentialsId);
+    /**
+     * Whether OpenSSH should be installed on a Windows VM when it is launched over SSH.
+     */
+    public boolean isPreInstallSsh() {
+        WindowsOSConfiguration windows = getWindowsConfiguration();
+        return windows != null && windows.isPreInstallSsh();
     }
 
     public boolean isAcceleratedNetworking() {
@@ -766,8 +760,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         templateProperties.put("galleryResourceGroup",
                 isBasic ? defaultProperties.get(Constants.DEFAULT_GALLERY_RESOURCE_GROUP)
                         : template.getImageReference().getGalleryResourceGroup());
-        templateProperties.put("osType",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_OS_TYPE) : template.getOsType());
+        templateProperties.put("osType", template.getOsType());
         var launcher = template.getLauncher() == null ? new AzureSSHLauncher() : template.getLauncher();
         boolean isSSH = launcher instanceof AzureSSHLauncher;
         String agentLaunchMethod = isSSH ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP;
@@ -785,24 +778,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         templateProperties.put("subnetName", template.getSubnetName());
         templateProperties.put("usePrivateIP", template.getUsePrivateIP());
         templateProperties.put("nsgName", template.getNsgName());
-        templateProperties.put("jvmOptions",
-                isBasic ? "" : template.getJvmOptions());
-        templateProperties.put("noOfParallelJobs",
-                isBasic ? 1 : template.getNoOfParallelJobs());
-        templateProperties.put("templateDisabled",
-                !isBasic && template.isTemplateDisabled());
-        // these two properties should really not check isBasic, but it may break existing configurations,
-        // and we can't tell if boolean false is the same as not set
-        templateProperties.put("executeInitScriptAsRoot", isBasic || template.getExecuteInitScriptAsRoot());
-        templateProperties.put("doNotUseMachineIfInitFails", isBasic || template.getDoNotUseMachineIfInitFails());
-        templateProperties.put("enableMSI",
-                !isBasic && template.isEnableMSI());
-        templateProperties.put("enableUAMI",
-                !isBasic && template.isEnableUAMI());
+        // Settings below apply to built-in images too.
+        // Templates saved before they did are migrated in readResolve to keep their behaviour.
+        templateProperties.put("jvmOptions", template.getJvmOptions());
+        templateProperties.put("noOfParallelJobs", template.getNoOfParallelJobs());
+        templateProperties.put("templateDisabled", template.isTemplateDisabled());
+        templateProperties.put("executeInitScriptAsRoot", template.getExecuteInitScriptAsRoot());
+        templateProperties.put("doNotUseMachineIfInitFails", template.getDoNotUseMachineIfInitFails());
+        templateProperties.put("enableMSI", template.isEnableMSI());
+        templateProperties.put("enableUAMI", template.isEnableUAMI());
         templateProperties.put("ephemeralOSDisk", template.isEphemeralOSDisk());
         templateProperties.put("encryptionAtHost", template.isEncryptionAtHost());
-        templateProperties.put("uamiID",
-                isBasic ? "" : template.getUamiID());
+        templateProperties.put("uamiID", template.getUamiID());
         templateProperties.put("disableWindowsUpdates", template.isDisableWindowsUpdates());
 
         return templateProperties;
@@ -957,7 +944,69 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             builtInImage = Constants.WINDOWS_SERVER_2016;
         }
 
+        if (configVersion < 1) {
+            migrateToOperatingSystemConfiguration();
+        }
+        if (operatingSystem == null) {
+            operatingSystem = new LinuxOSConfiguration();
+        }
+
         return this;
+    }
+
+    /**
+     * Moves the operating system specific settings into {@link #operatingSystem}, and keeps the behaviour of
+     * built-in images, which used to ignore some settings that now apply to them.
+     */
+    @SuppressWarnings("deprecation")
+    private void migrateToOperatingSystemConfiguration() {
+        boolean basic = isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
+        String legacyOsType = basic ? getBuiltInImageOsType() : osType;
+        if (Constants.OS_TYPE_WINDOWS.equals(legacyOsType)) {
+            WindowsOSConfiguration windows = new WindowsOSConfiguration();
+            windows.setDisableWindowsUpdates(Boolean.TRUE.equals(disableWindowsUpdates));
+            windows.setAutoLogon(autoLogon);
+            windows.setDomainName(domainName);
+            windows.setDomainOUPath(domainOUPath);
+            windows.setDomainJoinCredentialsId(domainJoinCredentialsId);
+            windows.setAgentServiceCredentialsId(agentServiceCredentialsId);
+            windows.setLicenseType(licenseType);
+            windows.setPreInstallSsh(launcher instanceof AzureSSHLauncher ssh && ssh.isPreInstallSsh());
+            operatingSystem = windows;
+        } else {
+            LinuxOSConfiguration linux = new LinuxOSConfiguration();
+            // built-in images always ran the init script as root
+            linux.setExecuteInitScriptAsRoot(basic || Boolean.TRUE.equals(executeInitScriptAsRoot));
+            linux.setLicenseType(licenseType);
+            operatingSystem = linux;
+        }
+
+        if (basic) {
+            // built-in images ignored these settings
+            noOfParallelJobs = 1;
+            jvmOptions = null;
+            enableMSI = false;
+            enableUAMI = false;
+            uamiID = null;
+            doNotUseMachineIfInitFails = true;
+        }
+
+        osType = null;
+        disableWindowsUpdates = null;
+        autoLogon = null;
+        domainName = null;
+        domainOUPath = null;
+        domainJoinCredentialsId = null;
+        agentServiceCredentialsId = null;
+        executeInitScriptAsRoot = null;
+        licenseType = null;
+        configVersion = CURRENT_CONFIG_VERSION;
+    }
+
+    private String getBuiltInImageOsType() {
+        Map<String, String> defaults = builtInImage == null
+                ? null : AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.get(builtInImage);
+        return defaults == null ? null : defaults.get(Constants.DEFAULT_OS_TYPE);
     }
 
     public String getLabels() {
@@ -1033,25 +1082,17 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     }
 
     public boolean isDisableWindowsUpdates() {
-        return disableWindowsUpdates;
-    }
-
-    @DataBoundSetter
-    public void setDisableWindowsUpdates(boolean disableWindowsUpdates) {
-        this.disableWindowsUpdates = disableWindowsUpdates;
+        WindowsOSConfiguration windows = getWindowsConfiguration();
+        return windows != null && windows.isDisableWindowsUpdates();
     }
 
     public AutoLogon getAutoLogon() {
-        return autoLogon;
-    }
-
-    @DataBoundSetter
-    public void setAutoLogon(AutoLogon autoLogon) {
-        this.autoLogon = autoLogon;
+        WindowsOSConfiguration windows = getWindowsConfiguration();
+        return windows == null ? null : windows.getAutoLogon();
     }
 
     public boolean isAutoLogonEnabled() {
-        return autoLogon != null;
+        return getAutoLogon() != null;
     }
 
     @DataBoundSetter
@@ -1156,8 +1197,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return installQemu;
     }
 
+    /**
+     * @return the operating system of the agents: for a built-in image the one of the image, otherwise the
+     * configured one.
+     */
     public String getOsType() {
-        return osType;
+        if (isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
+            String builtInOsType = getBuiltInImageOsType();
+            if (builtInOsType != null) {
+                return builtInOsType;
+            }
+        }
+        return operatingSystem == null ? Constants.OS_TYPE_LINUX : operatingSystem.getOsType();
     }
 
     public String getInitScript() {
@@ -1289,6 +1340,43 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.templateStatusDetails = templateStatusDetails;
     }
 
+    /**
+     * @return whether the last verification or provisioning attempt failed, see {@link #getTemplateStatusDetails()}.
+     */
+    public boolean isProvisioningFailing() {
+        return StringUtils.isNotBlank(templateStatusDetails);
+    }
+
+    /**
+     * Clears the last failure so that agents are provisioned again without waiting for the retry interval.
+     */
+    @POST
+    public HttpResponse doRetryProvisioning() {
+        Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+        templateProvisionStrategy = new ProvisionStrategy();
+        templateStatusDetails = "";
+        return HttpResponses.redirectToDot();
+    }
+
+    /**
+     * @return a short description of the image, for the list of templates.
+     */
+    public String getImageSummary() {
+        if (isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
+            return builtInImage;
+        }
+        if (imageReference == null || imageReference.getType() == null) {
+            return Messages.AzureVMAgentTemplate_CustomImage();
+        }
+        return switch (imageReference.getType()) {
+            case REFERENCE -> StringUtils.defaultString(imageReference.getOffer()) + " "
+                    + StringUtils.defaultString(imageReference.getSku());
+            case GALLERY -> StringUtils.defaultString(imageReference.getGalleryImageDefinition());
+            case CUSTOM_IMAGE -> Messages.AzureVMAgentTemplate_ManagedImage();
+            default -> Messages.AzureVMAgentTemplate_CustomImage();
+        };
+    }
+
     public String getResourceGroupName() {
         // Allow overriding?
         return retrieveAzureCloudReference().getResourceGroupName();
@@ -1303,11 +1391,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     }
 
     public boolean getExecuteInitScriptAsRoot() {
-        return executeInitScriptAsRoot;
-    }
-
-    public void setExecuteInitScriptAsRoot(boolean executeAsRoot) {
-        executeInitScriptAsRoot = executeAsRoot;
+        LinuxOSConfiguration linux = getLinuxConfiguration();
+        return linux != null && linux.isExecuteInitScriptAsRoot();
     }
 
     public boolean getDoNotUseMachineIfInitFails() {
@@ -1361,8 +1446,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     public AdvancedImage getAdvancedImageInside() {
         boolean isSSH = launcher instanceof AzureSSHLauncher;
-        boolean preInstallSshLocal = launcher != null
-                && isSSH && ((AzureSSHLauncher) launcher).isPreInstallSsh();
+        boolean preInstallSshLocal = isSSH && isPreInstallSsh();
         String sshConfigLocal = launcher != null
                 && isSSH ? ((AzureSSHLauncher) launcher).getSshConfig() : null;
         return new AdvancedImageBuilder()
@@ -1436,12 +1520,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     }
 
     public String getLicenseType() {
-        return licenseType;
-    }
-
-    @DataBoundSetter
-    public void setLicenseType(String licenseType) {
-        this.licenseType = licenseType;
+        AzureOSConfiguration os = getEffectiveOperatingSystem();
+        return os == null ? null : os.getLicenseType();
     }
 
     /**
@@ -1492,7 +1572,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 imageTopLevelType,
                 imageReference,
                 builtInImage,
-                osType,
+                getOsType(),
                 launcher,
                 initScript,
                 credentialsId,
@@ -1665,58 +1745,22 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     .includeAs(ACL.SYSTEM, context, StandardUsernamePasswordCredentials.class);
         }
 
-        @POST
-        public ListBoxModel doFillDomainJoinCredentialsIdItems(@QueryParameter String domainJoinCredentialsId) {
-            StandardListBoxModel model = new StandardListBoxModel();
-            Jenkins context = Jenkins.get();
-            if (!context.hasPermission(Jenkins.ADMINISTER)) {
-                return model.includeCurrentValue(domainJoinCredentialsId);
-            }
-
-            return model
-                    .includeEmptyValue()
-                    .includeAs(ACL.SYSTEM, context, StandardUsernamePasswordCredentials.class);
+        @SuppressWarnings("unused") // Used by jelly
+        @Restricted(DoNotUse.class) // Used by jelly
+        public AzureOSConfiguration getDefaultOperatingSystem() {
+            return new LinuxOSConfiguration();
         }
 
-        @POST
-        public ListBoxModel doFillAgentServiceCredentialsIdItems(@QueryParameter String agentServiceCredentialsId) {
-            StandardListBoxModel model = new StandardListBoxModel();
-            Jenkins context = Jenkins.get();
-            if (!context.hasPermission(Jenkins.ADMINISTER)) {
-                return model.includeCurrentValue(agentServiceCredentialsId);
-            }
-
-            return model
-                    .includeEmptyValue()
-                    .includeAs(ACL.SYSTEM, context, StandardUsernamePasswordCredentials.class);
-        }
-
-        @POST
-        public ListBoxModel doFillOsTypeItems() throws IOException, ServletException {
-            ListBoxModel model = new ListBoxModel();
-            model.add(Constants.OS_TYPE_LINUX);
-            model.add(Constants.OS_TYPE_WINDOWS);
-            return model;
-        }
-
-        @POST
-        public ListBoxModel doFillLicenseTypeItems() {
-            ListBoxModel model = new ListBoxModel();
-            model.add(Constants.LICENSE_TYPE_NONE);
-            model.add(Constants.LICENSE_TYPE_WINDOWS_CLIENT);
-            model.add(Constants.LICENSE_TYPE_WINDOWS_SERVER);
-            model.add("RHEL_BASE");
-            model.add("RHEL_BYOS");
-            model.add("RHEL_EUS");
-            model.add("RHEL_SAPAPPS");
-            model.add("RHEL_SAPHA");
-            model.add("RHEL_BASESAPAPPS");
-            model.add("RHEL_BASESAPHA");
-            model.add("SLES");
-            model.add("SLES_BYOS");
-            model.add("SLES_SAP");
-            model.add("SLES_HPC");
-            return model;
+        /**
+         * @return the built-in images that run Windows, so the form can select the matching operating system.
+         */
+        @Restricted(DoNotUse.class) // Used by jelly
+        public String getWindowsBuiltInImages() {
+            return String.join(",", AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.entrySet().stream()
+                    .filter(e -> Constants.OS_TYPE_WINDOWS.equals(e.getValue().get(Constants.DEFAULT_OS_TYPE)))
+                    .map(Map.Entry::getKey)
+                    .sorted()
+                    .toList());
         }
 
         public AzureAvailabilityType getDefaultAvailabilityType() {
@@ -1878,6 +1922,41 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return FormValidation.ok();
         }
 
+        @GET
+        public HttpResponse doSampleInitScript(@QueryParameter String name) throws IOException {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            return InitScriptSamples.get(name);
+        }
+
+        @POST
+        public FormValidation doCheckLocation(@QueryParameter String cloudName) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return FormValidation.ok();
+            }
+            AzureVMCloud cloud = getAzureCloud(cloudName);
+            if (cloud != null && StringUtils.isBlank(cloud.getAzureCredentialsId())) {
+                return FormValidation.warning(Messages.AzureVMAgentTemplate_NoAzureCredentials());
+            }
+            return FormValidation.ok();
+        }
+
+        @POST
+        public FormValidation doCheckUseEntraIdForStorageAccount(
+                @QueryParameter boolean value, @QueryParameter boolean enableUAMI) {
+            if (value && !enableUAMI) {
+                return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
+            }
+            return FormValidation.ok();
+        }
+
+        @POST
+        public FormValidation doCheckEphemeralOSDisk(@QueryParameter boolean value, @QueryParameter String diskType) {
+            if (value && Constants.DISK_UNMANAGED.equals(diskType)) {
+                return FormValidation.error(Messages.AzureVMAgentTemplate_EphemeralNeedsManagedDisk());
+            }
+            return FormValidation.ok();
+        }
+
         @POST
         public FormValidation doCheckSshConfig(
                 @QueryParameter String value) {
@@ -1898,7 +1977,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         @POST
         public FormValidation doCheckInitScript(
                 @QueryParameter String value,
-                @QueryParameter String agentLaunchMethod,
                 @QueryParameter String imageTopLevelType) {
             if (Constants.IMAGE_TOP_LEVEL_BASIC.equals(imageTopLevelType)) {
                 return FormValidation.ok();
@@ -1910,27 +1988,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
 
         @POST
-        public FormValidation doCheckStorageAccountName(@QueryParameter String value) {
-            if (StringUtils.isBlank(value)) {
-                return FormValidation.ok(Messages.SA_Blank_Create_New());
-            }
-            return FormValidation.ok();
-        }
-
-        @POST
         public ListBoxModel doFillDiskTypeItems() {
             ListBoxModel model = new ListBoxModel();
-            model.add("Managed Disk", Constants.DISK_MANAGED);
-            model.add("Unmanaged Disk", Constants.DISK_UNMANAGED);
+            model.add(Messages.AzureVMAgentTemplate_ManagedDisk(), Constants.DISK_MANAGED);
+            model.add(Messages.AzureVMAgentTemplate_UnmanagedDisk(), Constants.DISK_UNMANAGED);
             return model;
-        }
-
-        @POST
-        public FormValidation doAgentLaunchMethod(@QueryParameter String value) {
-            if (Constants.LAUNCH_METHOD_JNLP.equals(value)) {
-                return FormValidation.warning(Messages.Azure_GC_LaunchMethod_Warn_Msg());
-            }
-            return FormValidation.ok();
         }
 
         /**
@@ -1939,14 +2001,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
          *
          * @param value            Current name
          * @param templateDisabled Is the template disabled
-         * @param osType           OS type
          * @return The validation result
          */
         @POST
         public FormValidation doCheckTemplateName(
                 @QueryParameter String value,
-                @QueryParameter boolean templateDisabled,
-                @QueryParameter String osType) {
+                @QueryParameter boolean templateDisabled) {
             if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
                 return FormValidation.ok();
             }
@@ -1983,22 +2043,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     return FormValidation.ok();
                 } else {
                     return FormValidation.error(result);
-                }
-            }
-            return FormValidation.ok();
-        }
-
-        @POST
-        public FormValidation doCheckAdminPassword(@QueryParameter String value) {
-            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-                return FormValidation.ok();
-            }
-
-            if (StringUtils.isNotBlank(value)) {
-                if (AzureUtil.isValidPassword(value)) {
-                    return FormValidation.ok();
-                } else {
-                    return FormValidation.error(Messages.Azure_GC_Password_Err());
                 }
             }
             return FormValidation.ok();
@@ -2084,42 +2128,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                         cloud.getResourceGroupName(), templateName);
             }
 
-            LOGGER.log(Level.INFO, VALIDATE_DEPLOYMENT_TEMPLATE_MESSAGE,
-                    new Object[]{
-                            "",
-                            "",
-                            "",
-                            "",
-                            cloud.getResourceGroupName(),
-                            templateName,
-                            labels,
-                            location,
-                            virtualMachineSize,
-                            storageAccountName,
-                            noOfParallelJobs,
-                            imageTopLevelType,
-                            builtInImage,
-                            imageUri,
-                            osType,
-                            imageId,
-                            imagePublisher,
-                            imageOffer,
-                            imageSku,
-                            imageVersion,
-                            sshConfig,
-                            initScript,
-                            credentialsId,
-                            virtualNetworkName,
-                            virtualNetworkResourceGroupName,
-                            subnetName,
-                            usePrivateIP,
-                            nsgName,
-                            jvmOptions,
-                            galleryName,
-                            galleryImageDefinition,
-                            galleryImageVersion,
-                            galleryResourceGroup,
-                            gallerySubscriptionId});
+            LOGGER.log(Level.FINE, "Verifying template {0} of cloud {1}", new Object[]{templateName, cloudName});
 
             AzureVMManagementServiceDelegate delegate = AzureClientHolder.getDelegate(cloud.getAzureCredentialsId());
             if (delegate == null) {

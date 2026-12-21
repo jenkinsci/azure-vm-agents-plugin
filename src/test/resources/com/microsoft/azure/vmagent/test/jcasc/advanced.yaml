@@ -13,8 +13,6 @@ jenkins:
         vmTemplates:
           - launcher: "ssh"
             agentWorkspace: "/opt/jenkins"
-            autoLogon:
-              script: "Write-Output hello"
             availabilityType:
               availabilitySet:
                 name: "vm-agents"
@@ -24,15 +22,13 @@ jenkins:
               - diskSize: 10
                 diskCache: "ReadWrite"
                 storageAccountType: "Premium_LRS"
-            disableWindowsUpdates: true
             diskType: "managed"
             doNotUseMachineIfInitFails: true
             enableMSI: false
             enableUAMI: false
             ephemeralOSDisk: false
-            executeInitScriptAsRoot: true
             imageReference:
-              galleryImageDefinition: "Linux"
+              galleryImageDefinition: "Windows"
               galleryImageVersion: "latest"
               galleryName: "gallery"
               galleryResourceGroup: "gallery"
@@ -51,7 +47,14 @@ jenkins:
             noOfParallelJobs: 1
             nsgName: "an-nsg"
             osDiskSize: 40
-            osType: "Linux"
+            operatingSystem:
+              windows:
+                autoLogon:
+                  script: "Write-Output hello"
+                disableWindowsUpdates: true
+                domainName: "example.com"
+                domainJoinCredentialsId: "domain-cred"
+                preInstallSsh: false
             retentionStrategy:
               azureVMCloudRetentionStrategy:
                 idleTerminationMinutes: 40

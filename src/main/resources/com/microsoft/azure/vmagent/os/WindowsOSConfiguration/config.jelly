@@ -1,0 +1,34 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:c="/lib/credentials" xmlns:f="/lib/form">
+  <f:entry title="${%Install OpenSSH on first boot}" field="preInstallSsh" class="azure-vm-pre-install-ssh">
+    <f:checkbox default="true"/>
+  </f:entry>
+
+  <f:entry title="${%Disable Windows updates}" field="disableWindowsUpdates">
+    <f:checkbox/>
+  </f:entry>
+
+  <f:entry title="${%License type}" field="licenseType">
+    <f:select/>
+  </f:entry>
+
+  <f:entry title="${%Agent_Service_Credentials}" field="agentServiceCredentialsId">
+    <c:select expressionAllowed="false"/>
+  </f:entry>
+
+  <f:optionalProperty field="autoLogon" title="${%Enable auto-logon}"/>
+
+  <f:section title="${%Active Directory domain join}">
+    <f:entry title="${%Domain to join}" field="domainName">
+      <f:textbox/>
+    </f:entry>
+
+    <f:entry title="${%Domain_OU_Path}" field="domainOUPath">
+      <f:textbox/>
+    </f:entry>
+
+    <f:entry title="${%Domain join credentials}" field="domainJoinCredentialsId">
+      <c:select expressionAllowed="false"/>
+    </f:entry>
+  </f:section>
+</j:jelly>

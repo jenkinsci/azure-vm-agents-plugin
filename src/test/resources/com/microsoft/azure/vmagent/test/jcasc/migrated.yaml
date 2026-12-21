@@ -1,0 +1,70 @@
+jenkins:
+  clouds:
+    - azureVM:
+        azureCredentialsId: "azure-cred"
+        name: "azure"
+        cloudTags:
+          - name: "author"
+            value: "gavin"
+        deploymentTimeout: 1200
+        existingResourceGroupName: "vm-agents"
+        maxVirtualMachinesLimit: 10
+        resourceGroupReferenceType: "existing"
+        vmTemplates:
+          - launcher:
+              ssh:
+                sshConfig: "Port 22"
+            agentWorkspace: "/opt/jenkins"
+            operatingSystem:
+              windows:
+                disableWindowsUpdates: true
+                autoLogon:
+                  script: "Write-Output hello"
+                preInstallSsh: true
+            availabilityType:
+              availabilitySet:
+                name: "vm-agents"
+            builtInImage: "Windows Server 2016"
+            credentialsId: "admin-cred"
+            dataDisks:
+              - diskSize: 10
+                diskCache: "ReadWrite"
+                storageAccountType: "Premium_LRS"
+            diskType: "managed"
+            doNotUseMachineIfInitFails: true
+            enableUAMI: false
+            ephemeralOSDisk: false
+            imageReference:
+              galleryImageDefinition: "Linux"
+              galleryImageVersion: "latest"
+              galleryName: "gallery"
+              galleryResourceGroup: "gallery"
+              gallerySubscriptionId: "e5587777-5750-4d2e-9e45-d6fbae67b8ea"
+            imageTopLevelType: "basic"
+            initScript: "yum install -y java\nyum install -y nodejs\ncat /etc/hosts"
+            terminateScript: ""
+            installDocker: false
+            installGit: false
+            installMaven: false
+            installQemu: false
+            labels: "linux"
+            location: "UK South"
+            newStorageAccountName: "agent-storage"
+            noOfParallelJobs: 1
+            nsgName: "an-nsg"
+            osDiskSize: 40
+            retentionStrategy:
+              azureVMCloudRetentionStrategy:
+                idleTerminationMinutes: 40
+            shutdownOnIdle: false
+            storageAccountNameReferenceType: "new"
+            storageAccountType: "Standard_LRS"
+            subnetName: "jenkins"
+            templateDesc: "desc"
+            templateDisabled: false
+            templateName: "azure"
+            usageMode: "NORMAL"
+            usePrivateIP: true
+            virtualMachineSize: "Standard_A2"
+            virtualNetworkName: "vm-agent"
+            virtualNetworkResourceGroupName: "vm-agent"

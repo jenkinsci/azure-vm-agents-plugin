@@ -6,6 +6,7 @@ import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import hudson.model.Node;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.ConfiguratorRegistry;
@@ -57,12 +58,16 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.getAutoLogon().getScript(), is("Write-Output hello"));
         assertThat(template.isEnableMSI(), is(false));
         assertThat(template.isEnableUAMI(), is(false));
-        assertThat(template.getExecuteInitScriptAsRoot(), is(true));
+        assertThat(template.getExecuteInitScriptAsRoot(), is(false));
+        assertThat(template.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
+        assertThat(template.getDomainName(), is("example.com"));
+        assertThat(template.getDomainJoinCredentialsId(), is("domain-cred"));
+        assertThat(template.isPreInstallSsh(), is(false));
 
         AzureVMAgentTemplate.ImageReferenceTypeClass imageReference = template.getImageReference();
         assertThat(imageReference.getVersion(), nullValue());
         assertThat(imageReference.getGalleryImageVersion(), is("latest"));
-        assertThat(imageReference.getGalleryImageDefinition(), is("Linux"));
+        assertThat(imageReference.getGalleryImageDefinition(), is("Windows"));
         assertThat(imageReference.getGalleryName(), is("gallery"));
         assertThat(imageReference.getGalleryResourceGroup(), is("gallery"));
         assertThat(imageReference.getGallerySubscriptionId(), is("e5587777-5750-4d2e-9e45-d6fbae67b8ea"));
@@ -80,7 +85,7 @@ class AdvancedConfigAsCodeTest {
 
         assertThat(template.getNoOfParallelJobs(), is(1));
         assertThat(template.getOsDiskSize(), is(40));
-        assertThat(template.getOsType(), is("Linux"));
+        assertThat(template.getOsType(), is("Windows"));
 
         List<DataDisk> dataDisks = template.getDataDisks();
         assertThat(dataDisks.size(), is(1));
@@ -105,6 +110,27 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.getUsePrivateIP(), is(true));
 
         assertThat(template.getVirtualMachineSize(), is("Standard_A2"));
+    }
+
+    /**
+     * Output of {@code docs/migrate-jcasc.py} for configuration of a built-in Windows image written for the
+     * format before operating system specific settings moved under {@code operatingSystem}.
+     */
+    @Test
+    @ConfiguredWithCode("migrated.yaml")
+    void importMigratedConfiguration(JenkinsConfiguredWithCodeRule r) {
+        AzureVMCloud cloud = (AzureVMCloud) r.jenkins.clouds.get(0);
+        AzureVMAgentTemplate template = cloud.getVmTemplates().get(0);
+
+        assertThat(template.getOsType(), is("Windows"));
+        assertThat(template.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
+        assertThat(template.isDisableWindowsUpdates(), is(true));
+        assertThat(template.getAutoLogon().getScript(), is("Write-Output hello"));
+        assertThat(template.isPreInstallSsh(), is(true));
+        assertThat(((AzureSSHLauncher) template.getLauncher()).getSshConfig(), is("Port 22"));
+        assertThat(template.getNoOfParallelJobs(), is(1));
+        assertThat(template.isEnableMSI(), is(false));
+        assertThat(template.getJvmOptions(), nullValue());
     }
 
     @Test

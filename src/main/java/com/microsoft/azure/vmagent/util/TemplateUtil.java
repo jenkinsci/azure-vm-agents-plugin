@@ -43,6 +43,7 @@ public final class TemplateUtil {
                 && StringUtils.equals(a.getInitScript(), b.getInitScript())
                 && StringUtils.equals(a.getTerminateScript(), b.getTerminateScript())
                 && a.getExecuteInitScriptAsRoot() == b.getExecuteInitScriptAsRoot()
+                && Objects.equals(a.getOperatingSystem(), b.getOperatingSystem())
                 && a.isEnableMSI() == b.isEnableMSI()
                 && a.isEnableUAMI() == b.isEnableUAMI()
                 && StringUtils.equals(a.getUamiID(), b.getUamiID())

@@ -2,10 +2,15 @@ package com.microsoft.azure.vmagent.builders;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
+import com.microsoft.azure.vmagent.AzureVMManagementServiceDelegate;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.os.AzureOSConfiguration;
+import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.util.Constants;
+import java.util.Map;
 
 public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplateBuilder> {
 
@@ -90,7 +95,6 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         } else {
             AzureSSHLauncher azureSSHLauncher = new AzureSSHLauncher();
             azureSSHLauncher.setSshConfig(fluent.getAdvancedImage().getSshConfig());
-            azureSSHLauncher.setPreInstallSsh(fluent.getAdvancedImage().isPreInstallSsh());
 
             launcher = azureSSHLauncher;
         }
@@ -109,7 +113,6 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
                 fluent.getDiskType(),
                 fluent.getAdvancedImage().getNoOfParallelJobs(),
                 fluent.getUsageMode(),
-                fluent.getAdvancedImage().getOsType(),
                 fluent.getImageTopLevelType(),
                 new AzureVMAgentTemplate.ImageReferenceTypeClass(fluent.getAdvancedImage().getImage(),
                         fluent.getAdvancedImage().getImageId(),
@@ -133,9 +136,9 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
                 fluent.getWorkspace(),
                 fluent.getAdvancedImage().getJvmOptions(),
                 fluent.getRetentionStrategy(),
-                fluent.getAdvancedImage().isExecuteInitScriptAsRoot(),
                 fluent.getAdvancedImage().isDoNotUseMachineIfInitFails()
                 );
+        azureVMAgentTemplate.setOperatingSystem(buildOperatingSystem());
         azureVMAgentTemplate.setShutdownOnIdle(fluent.isShutdownOnIdle());
         azureVMAgentTemplate.setEphemeralOSDisk(fluent.isEphemeralOSDisk());
         azureVMAgentTemplate.setOsDiskSize(fluent.getOsDiskSize());
@@ -155,5 +158,25 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.getImageReference().setGalleryImageSpecialized(
             fluent.getAdvancedImage().getGalleryImageSpecialized());
         return azureVMAgentTemplate;
+    }
+
+    private AzureOSConfiguration buildOperatingSystem() {
+        String osType = fluent.getAdvancedImage().getOsType();
+        if (Constants.IMAGE_TOP_LEVEL_BASIC.equals(fluent.getImageTopLevelType())) {
+            Map<String, String> defaults = AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES
+                    .get(fluent.getBuiltInImage().getBuiltInImage());
+            if (defaults != null) {
+                osType = defaults.get(Constants.DEFAULT_OS_TYPE);
+            }
+        }
+        if (Constants.OS_TYPE_WINDOWS.equals(osType)) {
+            WindowsOSConfiguration windows = new WindowsOSConfiguration();
+            windows.setPreInstallSsh(fluent.getAdvancedImage().isPreInstallSsh());
+            windows.setDisableWindowsUpdates(fluent.isDisableWindowsUpdates());
+            return windows;
+        }
+        LinuxOSConfiguration linux = new LinuxOSConfiguration();
+        linux.setExecuteInitScriptAsRoot(fluent.getAdvancedImage().isExecuteInitScriptAsRoot());
+        return linux;
     }
 }

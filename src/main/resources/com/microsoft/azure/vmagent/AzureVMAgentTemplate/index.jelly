@@ -22,6 +22,22 @@
           </l:isAdmin>
         </l:app-bar>
       </div>
+      <div class="jenkins-form">
+        <j:if test="${it.templateDisabled}">
+          <div class="jenkins-alert jenkins-alert-info">${%Template_Disabled}</div>
+        </j:if>
+        <j:if test="${it.provisioningFailing}">
+          <div class="jenkins-alert jenkins-alert-warning azure-vm-template-failure">
+            <p><strong>${%Provisioning_Failing}</strong></p>
+            <pre class="jenkins-!-margin-bottom-2">${it.templateStatusDetails}</pre>
+            <l:isAdmin>
+              <f:form method="post" action="retryProvisioning" name="retryProvisioning">
+                <button type="submit" class="jenkins-button">${%Retry_Now}</button>
+              </f:form>
+            </l:isAdmin>
+          </div>
+        </j:if>
+      </div>
       <f:form method="post" action="configSubmit" name="config" class="jenkins-form">
         <j:set var="instance" value="${it}"/>
         <j:set var="descriptor" value="${instance.descriptor}"/>
