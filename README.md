@@ -51,8 +51,8 @@ The template page is split into sections, which are also linked from the side pa
 * **Operating system**: Linux or Windows. Only the settings for the selected operating system are shown.
   For a built-in image it is selected for you.
 * **Virtual machine**: region, size, availability options, spot instances, trusted launch, encryption at host and tags.
-  A spot agent that Azure evicts is removed as soon as it goes offline. Freestyle builds that were running on it are
-  scheduled again, and Pipeline builds can retry on another agent with `retry(count: 2, conditions: [agent()])`.
+  A spot agent that Azure evicts is removed as soon as it goes offline, so Pipeline builds can retry on another agent
+  straight away with `retry(count: 2, conditions: [agent()])`.
   To use regular VMs when spot ones cannot be created, add a second template with the same label without a spot
   instance, see the fallback above.
 * **Storage**: the storage account, disk type, OS disk and data disks.

@@ -1,8 +1,8 @@
 <div>
   <p>Use a spot instance, which costs less but can be evicted by Azure when it needs the capacity back. An evicted
     virtual machine is deleted.</p>
-  <p>When a spot agent goes offline because Azure evicted it, the agent is removed straight away. Freestyle builds
-    that were running on it are scheduled again. Pipeline builds can retry on another agent with
+  <p>When a spot agent goes offline because Azure evicted it, the agent is removed straight away, rather than at the
+    next run of the cleanup task. Pipeline builds can then retry on another agent with
     <code>retry(count: 2, conditions: [agent()]) { node('label') { ... } }</code>.</p>
   <p>To use regular virtual machines when spot ones cannot be created, add a second template with the same label after
     this one, without a spot instance. While this template waits to retry after a failed deployment, agents come from
