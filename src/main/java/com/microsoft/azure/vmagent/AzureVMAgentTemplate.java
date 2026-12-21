@@ -1632,6 +1632,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         if (form == null) {
             return null;
         }
+        // the enable / disable toggle in the app bar
+        if (form.has("templateEnabled")) {
+            form.put("templateDisabled", !form.getBoolean("templateEnabled"));
+            form.remove("templateEnabled");
+        }
         return getDescriptor().newInstance(req, form);
     }
 

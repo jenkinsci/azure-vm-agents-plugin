@@ -144,7 +144,7 @@ Note:
 3. Network Security Group Name: add the VM to a network security group.
 4. JVM Options (under Agent connection): specify JVM options.
 5. Number of Executors (under General): specify the number concurrent builds that a VM agent can run at the same time.
-6. Disable template (under General): disable this template temporarily.
+6. Enabled / Disabled (the toggle at the top of the template page): disable this template temporarily.
 
 ## Configure VM Template using configuration-as-code plugin
 

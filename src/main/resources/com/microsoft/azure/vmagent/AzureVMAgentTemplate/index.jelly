@@ -9,9 +9,17 @@
 
     <st:include page="sidepanel.jelly"/>
     <l:main-panel>
-      <div class="jenkins-form">
+      <f:form method="post" action="configSubmit" name="config" class="jenkins-form">
         <l:app-bar title="${%Agent template}">
           <l:isAdmin>
+            <!-- like the enable / disable toggle of jobs, saved with the rest of the form -->
+            <f:toggleSwitch id="enable-disable-template"
+                            name="templateEnabled"
+                            title="${%Disabled}"
+                            checkedTitle="${%Enabled}"
+                            checked="${!it.templateDisabled}"
+                            invertLabel="true"
+                            tooltip="${%Enable_Tooltip}"/>
             <l:confirmationLink class="jenkins-button jenkins-!-destructive-color"
                                 href="doDelete"
                                 message="${%delete.template(it.templateName)}"
@@ -20,25 +28,22 @@
               ${%Delete agent template}
             </l:confirmationLink>
           </l:isAdmin>
+          <j:if test="${readOnlyMode and it.templateDisabled}">
+            <span class="jenkins-badge">${%Disabled}</span>
+          </j:if>
         </l:app-bar>
-      </div>
-      <div class="jenkins-form">
-        <j:if test="${it.templateDisabled}">
-          <div class="jenkins-alert jenkins-alert-info">${%Template_Disabled}</div>
-        </j:if>
+
         <j:if test="${it.provisioningFailing}">
           <div class="jenkins-alert jenkins-alert-warning azure-vm-template-failure">
             <p><strong>${%Provisioning_Failing}</strong></p>
             <pre class="jenkins-!-margin-bottom-2">${it.templateStatusDetails}</pre>
             <l:isAdmin>
-              <f:form method="post" action="retryProvisioning" name="retryProvisioning">
-                <button type="submit" class="jenkins-button">${%Retry_Now}</button>
-              </f:form>
+              <!-- submits the retry form below, forms cannot be nested -->
+              <button type="submit" form="azure-vm-retry-provisioning" class="jenkins-button">${%Retry_Now}</button>
             </l:isAdmin>
           </div>
         </j:if>
-      </div>
-      <f:form method="post" action="configSubmit" name="config" class="jenkins-form">
+
         <j:set var="instance" value="${it}"/>
         <j:set var="descriptor" value="${instance.descriptor}"/>
 
@@ -53,6 +58,10 @@
           </f:bottomButtonBar>
         </l:isAdmin>
       </f:form>
+      <l:isAdmin>
+        <f:form method="post" action="retryProvisioning" name="retryProvisioning" id="azure-vm-retry-provisioning">
+        </f:form>
+      </l:isAdmin>
       <l:isAdmin>
         <st:adjunct includes="lib.form.confirm"/>
       </l:isAdmin>

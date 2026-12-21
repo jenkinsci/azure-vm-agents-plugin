@@ -33,10 +33,6 @@
       <f:number min="0"/>
     </f:entry>
 
-    <f:entry title="${%Template_Is_Disabled}" field="templateDisabled"
-             help="/plugin/azure-vm-agents/help-templateDisabled.html">
-      <f:checkbox/>
-    </f:entry>
   </f:section>
 
   <f:section title="${%Image_Configuration}" icon="symbol-cube">

@@ -12,6 +12,8 @@ import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import hudson.util.FormValidation;
+import org.htmlunit.html.HtmlButton;
+import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlRadioButtonInput;
@@ -121,11 +123,37 @@ class TemplateConfigFormTest {
 
             HtmlPage page = wc.goTo("cloud/azure/template/advanced-windows/");
             assertThat(page.asNormalizedText(), containsString("QuotaExceeded"));
-            j.submit(page.getFormByName("retryProvisioning"));
+            HtmlButton retry = page.querySelector("button[form='azure-vm-retry-provisioning']");
+            retry.click();
         }
 
         assertThat(template.isProvisioningFailing(), is(false));
         assertThat(template.retrieveTemplateProvisionStrategy().isEnabled(), is(true));
+    }
+
+    @Test
+    @LocalData
+    void enableToggleInAppBar(JenkinsRule j) throws Exception {
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(false));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
+            HtmlCheckBoxInput toggle = page.querySelector("#enable-disable-template");
+            assertThat(toggle.isChecked(), is(true));
+            toggle.setChecked(false);
+            j.submit(page.getFormByName("config"));
+        }
+        assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(true));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
+            HtmlCheckBoxInput toggle = page.querySelector("#enable-disable-template");
+            assertThat(toggle.isChecked(), is(false));
+            toggle.setChecked(true);
+            j.submit(page.getFormByName("config"));
+        }
+        assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(false));
     }
 
     @Test

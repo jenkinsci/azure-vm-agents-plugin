@@ -17,13 +17,14 @@ operating system are now only shown for that operating system.
 * The image choice is now "Built-in image" or "Custom image", and the custom image sources are named after what
   Azure calls them: marketplace image, gallery image, managed image and VHD URI.
 * Settings that were hidden under the custom image's "Advanced" button moved to the section they belong to:
-  number of executors and "Disable template" are under General, Java path, JVM options and remoting options
-  are under Agent connection.
+  number of executors is under General, Java path, JVM options and remoting options are under Agent connection.
+* "Disable template" is now an Enabled / Disabled toggle at the top of the page, like the one on job configuration
+  pages. It is saved with the rest of the form.
 * "Pre-install SSH in Windows agent" moved from the SSH launch method to the Windows settings, as
   "Install OpenSSH on first boot". Built-in images always install it, so it is hidden for them.
-* The template status is no longer an editable text box. A disabled template, or one whose last verification or
-  provisioning failed, shows a banner at the top of the page; a failing template has a "Retry now" button that
-  retries straight away instead of waiting for the back-off.
+* The template status is no longer an editable text box. A template whose last verification or provisioning
+  failed shows a banner at the top of the page, with a "Retry now" button that retries straight away instead of
+  waiting for the back-off.
 * The list of agent templates shows each template's labels, operating system, image and status.
 * "Verify template" has its own section at the end of the page.
 * An empty initialization script offers sample scripts, the same ones as in `docs/init-scripts`.
