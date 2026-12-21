@@ -29,6 +29,7 @@ import java.util.concurrent.Callable;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -83,6 +84,12 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
         }
 
         final AzureVMAgent agent = agentNode.getNode();
+
+        if (canRecycle) {
+            int minimum = currentStrategy(agent).getScheduledMinimumAgents();
+            // keep the agents of an open schedule, see AgentSchedule
+            canRecycle = minimum == 0 || countAgents(agent.getTemplate(), computer -> true) > minimum;
+        }
 
         if (canRecycle) {
             LOGGER.log(Level.INFO, "Idle timeout reached for agent: {0}, action: {1}",
@@ -154,12 +161,13 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
     @Override
     public boolean equals(Object o) {
         return this == o || o instanceof AzureVMCloudRetensionStrategy that
-                && idleTerminationMinutes == that.idleTerminationMinutes;
+                && idleTerminationMinutes == that.idleTerminationMinutes
+                && getSchedules().equals(that.getSchedules());
     }
 
     @Override
     public int hashCode() {
-        return Long.hashCode(idleTerminationMinutes);
+        return Objects.hash(idleTerminationMinutes, getSchedules());
     }
 
     @Extension

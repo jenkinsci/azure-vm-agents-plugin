@@ -57,6 +57,13 @@ jenkins:
             retentionStrategy:
               idle:
                 idleTerminationMinutes: 40
+                schedules:
+                  - days: "Mon-Fri"
+                    from: "08:00"
+                    to: "18:00"
+                    minimumAgents: 2
+                    timeZone: "Europe/London"
+                  - minimumAgents: 1
             shutdownOnIdle: false
             storageAccountType: "Premium_LRS"
             osDiskStorageAccountType: "Standard_LRS"

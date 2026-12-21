@@ -17,7 +17,7 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
 
     private static final Logger LOGGER = Logger.getLogger(AzureVMMaintainPoolTask.class.getName());
 
-    private static final int RECURRENCE_PERIOD_IN_MILLIS = 5 * 60 * 1000;
+    private static final int RECURRENCE_PERIOD_IN_MILLIS = 60 * 1000;
 
     public AzureVMMaintainPoolTask() {
         super("Azure VM Maintainer Pool Size");
@@ -68,6 +68,32 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
         }
     }
 
+    /**
+     * Creates agents for the open schedules of a template with the idle or once retention strategy. With the once
+     * strategy only agents that have not run a build count, as the others will be deleted.
+     */
+    void maintainSchedule(AzureVMCloud cloud, AzureVMAgentTemplate template,
+                          AzureVMCloudBaseRetentionStrategy strategy) {
+        int minimum = strategy.getScheduledMinimumAgents();
+        if (minimum == 0 || PoolLock.checkProvisionLock(template)) {
+            return;
+        }
+        int current = strategy instanceof AzureVMCloudOnceRetentionStrategy
+                ? AzureVMCloudOnceRetentionStrategy.countSpares(template)
+                : AzureVMCloudBaseRetentionStrategy.countAgents(template, computer -> true);
+        int max = template.getEffectiveMaxVirtualMachinesLimit(cloud.getMaxVirtualMachinesLimit());
+        int total = AzureVMCloudBaseRetentionStrategy.countAgents(template, computer -> true);
+        int deploymentSize = Math.min(minimum - current, max - total);
+        if (template.getMaximumDeploymentSize() > 0) {
+            deploymentSize = Math.min(deploymentSize, template.getMaximumDeploymentSize());
+        }
+        if (deploymentSize > 0) {
+            LOGGER.log(Level.INFO, "Provisioning {0} agents for the schedule of template {1}",
+                    new Object[]{deploymentSize, template.getTemplateName()});
+            provisionNodes(cloud, template, deploymentSize);
+        }
+    }
+
     public void provisionNodes(AzureVMCloud cloud, AzureVMAgentTemplate template, int newAgents) {
         if (!template.retrieveTemplateProvisionStrategy().isVerifiedPass()) {
             AzureVMCloudVerificationTask.verify(cloud.getCloudName(), template.getTemplateName());
@@ -91,9 +117,14 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
                 AzureVMCloud azureVMCloud = (AzureVMCloud) cloud;
                 for (AzureVMAgentTemplate template : azureVMCloud.getVmTemplates()) {
                     // a disabled template provisions no agents, see AzureVMCloud#canProvision
-                    if (template.getRetentionStrategy() instanceof AzureVMCloudPoolRetentionStrategy
-                            && !template.isTemplateDisabled()) {
+                    if (template.isTemplateDisabled()) {
+                        continue;
+                    }
+                    if (template.getRetentionStrategy() instanceof AzureVMCloudPoolRetentionStrategy) {
                         maintain(azureVMCloud, template);
+                    } else if (template.getRetentionStrategy() instanceof AzureVMCloudBaseRetentionStrategy strategy
+                            && !strategy.getSchedules().isEmpty()) {
+                        maintainSchedule(azureVMCloud, template, strategy);
                     }
                 }
             }

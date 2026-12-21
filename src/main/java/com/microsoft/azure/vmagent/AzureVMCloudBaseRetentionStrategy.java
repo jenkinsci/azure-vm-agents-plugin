@@ -1,16 +1,83 @@
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.schedule.AgentSchedule;
+import com.microsoft.azure.vmagent.util.TemplateUtil;
 import hudson.model.Computer;
 import hudson.slaves.RetentionStrategy;
 import jenkins.model.Jenkins;
+import org.kohsuke.stapler.DataBoundSetter;
 
 import java.io.Serializable;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 
 public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrategy<AzureVMComputer>
         implements Serializable {
 
     private static final transient long LAPSE_START_JENKINS = TimeUnit.MINUTES.toMillis(3);
+
+    private List<AgentSchedule> schedules;
+
+    /**
+     * @return the windows during which a minimum number of agents is kept, never {@code null}.
+     */
+    public List<AgentSchedule> getSchedules() {
+        return schedules == null ? List.of() : schedules;
+    }
+
+    @DataBoundSetter
+    public void setSchedules(List<AgentSchedule> schedules) {
+        this.schedules = schedules == null || schedules.isEmpty() ? null : new ArrayList<>(schedules);
+    }
+
+    /**
+     * @return the number of agents to keep now, from the windows that are open, or 0.
+     */
+    public int getScheduledMinimumAgents() {
+        return AgentSchedule.minimumAgents(schedules, ZonedDateTime.now());
+    }
+
+    /**
+     * @param template a template
+     * @param filter   which agents to count
+     * @return how many agents of the template exist and match the filter.
+     */
+    static int countAgents(AzureVMAgentTemplate template, Predicate<AzureVMComputer> filter) {
+        int count = 0;
+        for (Computer computer : Jenkins.get().getComputers()) {
+            if (computer instanceof AzureVMComputer azureComputer) {
+                AzureVMAgent agent = azureComputer.getNode();
+                if (agent != null && TemplateUtil.checkSame(agent.getTemplate(), template)
+                        && filter.test(azureComputer)) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Agents keep the retention strategy they were created with, so this finds the one configured now.
+     *
+     * @param agent an agent
+     * @return the retention strategy of the template of the agent in its cloud, or this one if there is none.
+     */
+    AzureVMCloudBaseRetentionStrategy currentStrategy(AzureVMAgent agent) {
+        AzureVMCloud cloud = agent.getCloud();
+        if (cloud != null) {
+            for (AzureVMAgentTemplate template : cloud.getVmTemplates()) {
+                if (template.getRetentionStrategy() instanceof AzureVMCloudBaseRetentionStrategy strategy
+                        && strategy.getClass() == getClass()
+                        && TemplateUtil.checkSame(template, agent.getTemplate())) {
+                    return strategy;
+                }
+            }
+        }
+        return this;
+    }
 
     public void resetShutdownVMStatus(final AzureVMAgent agent) {
         Computer computer = Jenkins.get().toComputer();

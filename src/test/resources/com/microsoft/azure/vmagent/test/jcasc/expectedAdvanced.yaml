@@ -46,6 +46,13 @@
       retentionStrategy:
         idle:
           idleTerminationMinutes: 40
+          schedules:
+          - days: "Mon-Fri"
+            from: "08:00"
+            minimumAgents: 2
+            timeZone: "Europe/London"
+            to: "18:00"
+          - minimumAgents: 1
       storageAccount:
         new:
           name: "agent-storage"

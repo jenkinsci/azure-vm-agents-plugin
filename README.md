@@ -60,6 +60,14 @@ The template page is split into sections, which are also linked from the side pa
   * Idle Retention Strategy. You can specify the retention time in minutes. This defines the number of minutes Jenkins can wait before automatically deleting an idle agent. Specify 0 if you do not want idle agents to be deleted automatically.
   * Pool Retention Strategy. This retention strategy help you to maintain amount of agents in a specific number. You can specify the retention time in hour and the pool size.
   * Once Retention Strategy. This retention strategy make sure to use one agent only once.
+  * Scheduled minimum agents, available with every retention strategy. Keeps a minimum number of agents during weekly
+    time windows, such as working hours, so that builds do not wait for virtual machines to be created. With the idle
+    strategy agents are created up to the minimum and are not deleted for being idle while there are no more; with the
+    pool strategy the minimum raises the pool size; with the once strategy it is the number of unused agents kept
+    ready. Each window has days (such as `Mon-Fri`), a start and end time (`HH:mm`, a window may end after midnight)
+    and an optional time zone, the controller's by default. When several windows are open, the largest minimum
+    applies. With the pool strategy and a maximum number of virtual machines, set the idle termination of extra agents
+    so that agents above the pool size are deleted after a window closes.
 
   If you change your cloud name, template name or most of the parameters (e.g. Region, Image), we will delete the existing agents at once and provision the new one according to your new template.
   But if you only change your Retention Time or Pool Size, we will only scale in, scale out or do nothing for you.
@@ -191,6 +199,13 @@ jenkins:
               pool:
                 poolSize: 2
                 retentionInHours: 0
+                idleTerminationMinutes: 15
+                schedules:
+                  - days: "Mon-Fri"
+                    from: "08:00"
+                    to: "18:00"
+                    timeZone: "Europe/London"
+                    minimumAgents: 6
 ```
 
 The agents are launched over SSH unless `launcher: inbound` is set. Operating system specific settings are nested

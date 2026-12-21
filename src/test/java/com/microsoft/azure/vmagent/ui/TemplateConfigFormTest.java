@@ -3,9 +3,14 @@ package com.microsoft.azure.vmagent.ui;
 import com.microsoft.azure.vmagent.AutoLogon;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
+import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
+import com.microsoft.azure.vmagent.AzureVMCloudOnceRetentionStrategy;
+import com.microsoft.azure.vmagent.AzureVMCloudPoolRetentionStrategy;
+import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
@@ -15,6 +20,7 @@ import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import hudson.util.FormValidation;
+import java.util.List;
 import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlElement;
@@ -279,6 +285,25 @@ class TemplateConfigFormTest {
         assertThat(cloud.getVmTemplates().size(), is(4));
         // the generated storage account name is kept
         assertThat(template(j, "basic-linux").getStorageAccountName(), is("storageaccount"));
+    }
+
+    @Test
+    @LocalData
+    void schedulesRoundTrip(JenkinsRule j) throws Exception {
+        AgentSchedule workingHours = new AgentSchedule(2, "08:00", "18:00");
+        workingHours.setDays("Mon-Fri");
+        workingHours.setTimeZone("Europe/London");
+        AgentSchedule always = new AgentSchedule(1, null, null);
+        for (AzureVMCloudBaseRetentionStrategy strategy : List.of(
+                new AzureVMCloudRetensionStrategy(30), new AzureVMCloudOnceRetentionStrategy(),
+                new AzureVMCloudPoolRetentionStrategy(24, 1))) {
+            strategy.setSchedules(List.of(workingHours, always));
+            template(j, "advanced-linux").setRetentionStrategy(strategy);
+
+            submit(j, "advanced-linux");
+
+            assertThat(template(j, "advanced-linux").getRetentionStrategy(), is(strategy));
+        }
     }
 
     private static void submit(JenkinsRule j, String templateName) throws Exception {
