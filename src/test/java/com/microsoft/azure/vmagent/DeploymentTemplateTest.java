@@ -279,6 +279,10 @@ class DeploymentTemplateTest {
                 })),
                 of("linux-public-ip-prefix", all(image(ubuntu()), linux(), t -> t.setPublicIPPrefix(
                         "/subscriptions/sub/resourceGroups/network-rg/providers/Microsoft.Network/publicIPPrefixes/ci"))),
+                of("linux-ultra-disk", all(image(ubuntu()), linux(), t -> {
+                    t.setAvailabilityType(new AvailabilityZone("1"));
+                    t.setDataDisks(List.of(new DataDisk(64, "ReadOnly", "UltraSSD_LRS")));
+                })),
                 of("linux-network", all(image(ubuntu()), linux(), t -> {
                     t.setVirtualNetworkName("vnet");
                     t.setVirtualNetworkResourceGroupName("network-rg");

@@ -421,6 +421,9 @@ final class DeploymentTemplate {
             throw AzureCloudException.create("Auto-logon is not supported for specialized images");
         }
         vmProperties.set("storageProfile", storageProfile());
+        if (template.getDataDisks() != null && template.getDataDisks().stream().anyMatch(DataDisk::isUltra)) {
+            vmProperties.putObject("additionalCapabilities").put("ultraSSDEnabled", true);
+        }
         ObjectNode networkInterface = vmProperties.putObject("networkProfile").putArray("networkInterfaces")
                 .addObject();
         networkInterface.put("id", "[resourceId('Microsoft.Network/networkInterfaces', " + NIC_NAME + ")]");
@@ -639,7 +642,7 @@ final class DeploymentTemplate {
             DataDisk dataDisk = templateDisks.get(i);
             ObjectNode disk = disks.addObject();
             disk.put("name", String.format("[concat(variables('vmName'), copyIndex(), '_DataDisk%d')]", i + 1));
-            disk.put("caching", dataDisk.getDiskCache());
+            disk.put("caching", dataDisk.getDeployedDiskCache());
             disk.put("createOption", DiskCreateOptionTypes.EMPTY.toString());
             disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
             disk.put("diskSizeGB", dataDisk.getDiskSize());

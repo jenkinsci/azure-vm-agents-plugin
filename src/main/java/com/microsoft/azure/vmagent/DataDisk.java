@@ -44,6 +44,25 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
         return StringUtils.isBlank(this.storageAccountType) ? SkuName.STANDARD_LRS.toString() : this.storageAccountType;
     }
 
+    /**
+     * @return whether the disk is an Ultra disk, which the VM must be enabled for
+     */
+    public boolean isUltra() {
+        return DiskSkuTypes.ULTRA_SSD_LRS.toString().equalsIgnoreCase(getStorageAccountType());
+    }
+
+    /**
+     * @return the caching to deploy: Premium SSD v2 and Ultra disks support none
+     */
+    public String getDeployedDiskCache() {
+        return isUncached(getStorageAccountType()) ? CachingTypes.NONE.toString() : getDiskCache();
+    }
+
+    private static boolean isUncached(String storageAccountType) {
+        return DiskSkuTypes.PREMIUM_V2_LRS.toString().equalsIgnoreCase(storageAccountType)
+                || DiskSkuTypes.ULTRA_SSD_LRS.toString().equalsIgnoreCase(storageAccountType);
+    }
+
     @Extension
     public static class DescriptorImpl extends Descriptor<DataDisk> {
 
@@ -70,6 +89,7 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
             model.add(DiskSkuTypes.STANDARD_SSD_LRS.toString());
             model.add(DiskSkuTypes.PREMIUM_LRS.toString());
             model.add(DiskSkuTypes.PREMIUM_V2_LRS.toString());
+            model.add(DiskSkuTypes.ULTRA_SSD_LRS.toString());
             return model;
         }
 
@@ -94,7 +114,7 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
                 return FormValidation.ok();
             }
 
-            if (DiskSkuTypes.PREMIUM_V2_LRS.toString().equalsIgnoreCase(value) && !StringUtils.isBlank(diskCache)
+            if (isUncached(value) && !StringUtils.isBlank(diskCache)
                     && !CachingTypes.NONE.toString().equalsIgnoreCase(diskCache)) {
                 return FormValidation.error("Disk caching is not supported for the selected storage account type."
                         + " Please select 'None' for Disk Cache.");
