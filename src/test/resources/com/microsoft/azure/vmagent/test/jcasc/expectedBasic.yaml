@@ -31,4 +31,5 @@
       - name: "env"
         value: "test"
       templateName: "ubuntu"
+      trustedLaunch: true
       virtualMachineSize: "Standard_DS2_v2"

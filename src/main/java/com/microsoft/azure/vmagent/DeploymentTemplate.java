@@ -233,6 +233,7 @@ final class DeploymentTemplate {
     }
 
     private Deployment build() throws AzureCloudException {
+        verifyConfidentialVM();
         ObjectNode count = parameters.putObject("count");
         count.put("type", "int");
         count.put("defaultValue", inputs.count);
@@ -260,6 +261,42 @@ final class DeploymentTemplate {
         }
         removeUnusedVariables();
         return new Deployment(root, values);
+    }
+
+    /**
+     * Refuses the settings a confidential VM can't have. Whether the VM size and the image support confidential VMs
+     * is left to Azure.
+     */
+    private void verifyConfidentialVM() throws AzureCloudException {
+        ConfidentialVM confidential = template.getConfidentialVM();
+        if (confidential == null) {
+            return;
+        }
+        String encryptionType = confidential.getSecurityEncryptionType();
+        if (!confidential.encryptsOSDisk() && !ConfidentialVM.VM_GUEST_STATE_ONLY.equals(encryptionType)) {
+            throw AzureCloudException.create(Messages.Confidential_VM_Unknown_Encryption_Type(encryptionType));
+        }
+        if (template.isAcceleratedNetworking()) {
+            throw AzureCloudException.create(Messages.Confidential_VM_No_Accelerated_Networking());
+        }
+        if (confidential.encryptsOSDisk() && template.hasEphemeralOSDisk()) {
+            throw AzureCloudException.create(Messages.Confidential_VM_Ephemeral_OS_Disk());
+        }
+        if (template.getDiskEncryptionSetId() == null) {
+            return;
+        }
+        // Azure only takes a customer-managed key for a confidential VM that encrypts its OS disk confidentially
+        if (!confidential.encryptsOSDisk()) {
+            throw AzureCloudException.create(
+                    Messages.Confidential_VM_Disk_Encryption_Set_Needs_OS_Disk_Encryption());
+        }
+        // and then from a disk encryption set of type ConfidentialVmEncryptedWithCustomerKey, which is for the OS
+        // disk and the VM guest state only
+        boolean templateDataDisks = template.getDataDisks() != null && !template.getDataDisks().isEmpty();
+        if (templateDataDisks || !inputs.imageDataDiskLuns.isEmpty()
+                || imageSource == ImageSource.VHD_TO_MANAGED_IMAGE) {
+            throw AzureCloudException.create(Messages.Confidential_VM_Disk_Encryption_Set_OS_Disk_Only());
+        }
     }
 
     private boolean usePrivateIp() {
@@ -631,9 +668,17 @@ final class DeploymentTemplate {
         osDisk.put("createOption", "FromImage");
         ObjectNode osManagedDisk = osDisk.putObject("managedDisk")
                 .put("storageAccountType", "[variables('osDiskStorageAccountType')]");
-        // an ephemeral OS disk is on the host, and is encrypted with a customer-managed key only with encryption at
-        // host
-        if (!template.hasEphemeralOSDisk() || template.isEncryptionAtHost()) {
+        ConfidentialVM confidential = template.getConfidentialVM();
+        if (confidential != null) {
+            ObjectNode diskSecurity = osManagedDisk.putObject("securityProfile")
+                    .put("securityEncryptionType", confidential.getSecurityEncryptionType());
+            // the disk encryption set encrypts the OS disk confidentially, instead of at rest
+            if (template.getDiskEncryptionSetId() != null) {
+                diskSecurity.putObject("diskEncryptionSet").put("id", template.getDiskEncryptionSetId());
+            }
+        } else if (!template.hasEphemeralOSDisk() || template.isEncryptionAtHost()) {
+            // an ephemeral OS disk is on the host, and is encrypted with a customer-managed key only with encryption
+            // at host
             putDiskEncryptionSet(osManagedDisk);
         }
         if (template.hasEphemeralOSDisk()) {
@@ -800,8 +845,11 @@ final class DeploymentTemplate {
 
     private void putSecurityProfile(ObjectNode vmProperties) {
         ObjectNode securityProfile = MAPPER.createObjectNode();
-        if (template.isTrustedLaunch()) {
-            securityProfile.put("securityType", "TrustedLaunch");
+        // a confidential VM takes the place of trusted launch, which the form refuses alongside it
+        String securityType = template.getConfidentialVM() != null ? "ConfidentialVM"
+                : template.isTrustedLaunch() ? "TrustedLaunch" : null;
+        if (securityType != null) {
+            securityProfile.put("securityType", securityType);
             ObjectNode uefi = securityProfile.putObject("uefiSettings");
             uefi.put("secureBootEnabled", true);
             uefi.put("vTpmEnabled", true);

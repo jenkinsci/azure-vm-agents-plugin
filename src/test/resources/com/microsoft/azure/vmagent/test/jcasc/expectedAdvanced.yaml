@@ -13,6 +13,8 @@
         availabilitySet:
           name: "vm-agents"
       bootDiagnostics: true
+      confidentialVM: {
+        }
       credentialsId: "admin-cred"
       dataDisks:
       - diskSize: 10

@@ -50,8 +50,8 @@ The template page is split into sections, which are also linked from the side pa
   or a **Custom image**, see [Use a Custom VM Image](#use-a-custom-vm-image).
 * **Operating system**: Linux or Windows. Only the settings for the selected operating system are shown.
   For a built-in image it is selected for you.
-* **Virtual machine**: region, size, availability options, spot instances, trusted launch, encryption at host,
-  boot diagnostics and tags.
+* **Virtual machine**: region, size, availability options, spot instances, trusted launch or
+  [confidential VMs](#run-agents-as-confidential-vms), encryption at host, boot diagnostics and tags.
   Boot diagnostics, off by default, keep each VM's serial console log and a screenshot in storage Azure manages, so
   when a VM fails to provision or boot you can see why under *Help > Boot diagnostics* of the VM in the Azure portal.
   A spot agent that Azure evicts is removed as soon as it goes offline, so Pipeline builds can retry on another agent
@@ -166,6 +166,20 @@ Optionally, set an **Auto-logon script**. It runs once at first logon in the adm
 Note:
 * The Init Script and the Auto-logon script are not guaranteed to run in order; logon can happen while the Init Script is still running. If the Auto-logon script depends on the Init Script's setup, it must wait for it, for example by polling for a marker file the Init Script writes when it finishes.
 * The plugin does not track the Auto-logon script's result. If it fails, provisioning still succeeds and nothing is reported to Jenkins; an inbound agent just never connects. Log to a file on the VM to troubleshoot.
+
+## Run Agents as Confidential VMs
+For builds that handle regulated code or signing keys, select **Use a confidential VM** in the **Virtual machine** section of the template. The agents are then [Azure confidential VMs](https://learn.microsoft.com/en-us/azure/confidential-computing/confidential-vm-overview), whose memory is encrypted by the processor (AMD SEV-SNP or Intel TDX), with secure boot and a vTPM. A confidential VM replaces trusted launch, so untick **Use Trusted Launch**.
+
+Choose what is encrypted with a key bound to the VM's vTPM:
+* **VM guest state only** (`VMGuestStateOnly`, the default): the vTPM and UEFI state. The OS disk is encrypted at rest as usual. It can be used with an ephemeral OS disk.
+* **OS disk and VM guest state** (`DiskWithVMGuestState`): the OS disk too, before the VM first boots. It needs a managed OS disk. To use your own key, set the template's disk encryption set to one of type `ConfidentialVmEncryptedWithCustomerKey`; it then encrypts only the OS disk, so the template and its image can't have data disks and the image can't be a VHD. Use encryption at host for other disks.
+
+Only some sizes (such as DCasv5, ECasv5, DCesv5 and DCadsv5), regions and images (such as Canonical's `ubuntu-24_04-lts` offer with the `cvm` SKU) support confidential VMs. The plugin doesn't check them; Azure refuses the deployment. Confidential VMs don't support accelerated networking. In configuration as code:
+```yaml
+confidentialVM:
+  securityEncryptionType: "DiskWithVMGuestState"
+```
+Templates that use `trustedLaunch: true` keep working unchanged.
 
 ## Use an Existing Uniform Scale Set
 Instead of creating a VM for each agent, a template can take its agents from an existing [virtual machine scale set](https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/overview) in Uniform orchestration mode. Scale set extensions, such as the Azure Monitor agent, then apply to the agents.

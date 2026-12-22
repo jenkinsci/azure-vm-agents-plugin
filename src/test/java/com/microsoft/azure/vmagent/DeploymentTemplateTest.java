@@ -178,6 +178,15 @@ class DeploymentTemplateTest {
         };
     }
 
+    private static void size(AzureVMAgentTemplate template, String size) {
+        // the size is only set by the constructor
+        try {
+            FieldUtils.writeField(template, "virtualMachineSize", size, true);
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     @SafeVarargs
     private static Consumer<AzureVMAgentTemplate> all(Consumer<AzureVMAgentTemplate>... steps) {
         return t -> {
@@ -199,6 +208,21 @@ class DeploymentTemplateTest {
         image.setVersion("latest");
         return image;
     }
+
+    private static MarketplaceImage ubuntuConfidential() {
+        MarketplaceImage image = new MarketplaceImage("Canonical", "ubuntu-24_04-lts", "cvm");
+        image.setVersion("latest");
+        return image;
+    }
+
+    private static ConfidentialVM confidential(String securityEncryptionType) {
+        ConfidentialVM confidential = new ConfidentialVM();
+        confidential.setSecurityEncryptionType(securityEncryptionType);
+        return confidential;
+    }
+
+    private static final String DISK_ENCRYPTION_SET_ID =
+            "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents";
 
     private static final String MANAGED_IMAGE_ID =
             "/subscriptions/sub/resourceGroups/images/providers/Microsoft.Compute/images/agent";
@@ -300,6 +324,26 @@ class DeploymentTemplateTest {
                     EphemeralOSDisk disk = new EphemeralOSDisk();
                     disk.setPlacement("NvmeDisk");
                     t.setEphemeralOSDisk(disk);
+                })),
+                // confidential VMs, encrypting only the guest state by default
+                of("linux-confidential", all(image(ubuntuConfidential()), linux(), t -> {
+                    size(t, "Standard_DC2as_v5");
+                    t.setConfidentialVM(new ConfidentialVM());
+                    t.setEncryptionAtHost(true);
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
+                })),
+                of("linux-confidential-ephemeral", all(image(ubuntuConfidential()), linux(), t -> {
+                    size(t, "Standard_DC2ads_v5");
+                    t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY));
+                    EphemeralOSDisk disk = new EphemeralOSDisk();
+                    disk.setPlacement("ResourceDisk");
+                    t.setEphemeralOSDisk(disk);
+                })),
+                // the OS disk encrypted confidentially with a customer-managed key
+                of("linux-confidential-disk-encryption-set", all(image(ubuntuConfidential()), linux(), t -> {
+                    size(t, "Standard_DC2as_v5");
+                    t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
+                    t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
                 })),
                 of("linux-public-ip-prefix", all(image(ubuntu()), linux(), t -> t.setPublicIPPrefix(
                         "/subscriptions/sub/resourceGroups/network-rg/providers/Microsoft.Network/publicIPPrefixes/ci"))),
@@ -508,6 +552,103 @@ class DeploymentTemplateTest {
         // and before anything is uploaded for the deployment
         e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyDataDisks(template));
         assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    private static AzureVMAgentTemplate confidentialTemplate(Consumer<AzureVMAgentTemplate> configure) {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_DC2as_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        all(image(ubuntuConfidential()), linux()).accept(template);
+        configure.accept(template);
+        cloud.setVmTemplates(List.of(template));
+        return template;
+    }
+
+    private static DeploymentTemplate.Inputs inputs() {
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+        inputs.adminPublicKey = "ssh-rsa AAAA";
+        return inputs;
+    }
+
+    private static String refusal(AzureVMAgentTemplate template, DeploymentTemplate.Inputs inputs) {
+        return assertThrows(AzureCloudException.class, () -> DeploymentTemplate.build(template, inputs))
+                .getMessage();
+    }
+
+    @Test
+    void aConfidentialVMTakesThePlaceOfTrustedLaunch() throws Exception {
+        AzureVMAgentTemplate template = confidentialTemplate(t -> {
+            t.setTrustedLaunch(true);
+            t.setConfidentialVM(new ConfidentialVM());
+        });
+        JsonNode vm = null;
+        for (JsonNode resource : DeploymentTemplate.build(template, inputs()).template().get("resources")) {
+            if ("Microsoft.Compute/virtualMachines".equals(resource.get("type").asText())) {
+                vm = resource;
+            }
+        }
+        assertThat(vm.at("/properties/securityProfile/securityType").asText(), is("ConfidentialVM"));
+        assertThat(vm.at("/properties/storageProfile/osDisk/managedDisk/securityProfile/securityEncryptionType")
+                .asText(), is(ConfidentialVM.VM_GUEST_STATE_ONLY));
+    }
+
+    @Test
+    void refusesConfidentialVMsWithAcceleratedNetworking() {
+        AzureVMAgentTemplate template = confidentialTemplate(t -> {
+            t.setConfidentialVM(new ConfidentialVM());
+            t.setAcceleratedNetworking(true);
+        });
+        assertThat(refusal(template, inputs()), containsString("accelerated networking"));
+    }
+
+    @Test
+    void refusesAnEphemeralOSDiskEncryptedConfidentially() {
+        AzureVMAgentTemplate template = confidentialTemplate(t -> {
+            t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
+            t.setEphemeralOSDisk(new EphemeralOSDisk());
+        });
+        assertThat(refusal(template, inputs()), containsString("ephemeral OS disk"));
+    }
+
+    @Test
+    void refusesADiskEncryptionSetWhenOnlyTheGuestStateIsEncrypted() {
+        AzureVMAgentTemplate template = confidentialTemplate(t -> {
+            t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY));
+            t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
+        });
+        assertThat(refusal(template, inputs()), containsString("DiskWithVMGuestState"));
+    }
+
+    @Test
+    void refusesOtherDisksForTheConfidentialDiskEncryptionSet() {
+        Consumer<AzureVMAgentTemplate> withSet = t -> {
+            t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
+            t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
+        };
+        AzureVMAgentTemplate dataDisks = confidentialTemplate(all(withSet,
+                t -> t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")))));
+        assertThat(refusal(dataDisks, inputs()), containsString("ConfidentialVmEncryptedWithCustomerKey"));
+
+        DeploymentTemplate.Inputs imageDataDisks = inputs();
+        imageDataDisks.imageDataDiskLuns = List.of(0);
+        assertThat(refusal(confidentialTemplate(withSet), imageDataDisks),
+                containsString("ConfidentialVmEncryptedWithCustomerKey"));
+
+        AzureVMAgentTemplate vhd = confidentialTemplate(all(withSet,
+                image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd"))));
+        assertThat(refusal(vhd, inputs()), containsString("ConfidentialVmEncryptedWithCustomerKey"));
+    }
+
+    @Test
+    void refusesAnUnknownConfidentialEncryptionType() {
+        AzureVMAgentTemplate template = confidentialTemplate(
+                t -> t.setConfidentialVM(confidential("NonPersistedTPM")));
+        assertThat(refusal(template, inputs()), containsString("NonPersistedTPM"));
     }
 
     @Test
