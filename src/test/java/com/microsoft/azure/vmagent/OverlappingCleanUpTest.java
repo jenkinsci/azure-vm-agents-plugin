@@ -2,8 +2,13 @@ package com.microsoft.azure.vmagent;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 
+import com.microsoft.azure.vmagent.retry.NoRetryStrategy;
+import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -59,6 +64,47 @@ class OverlappingCleanUpTest {
         }, 1, TimeUnit.SECONDS);
         task.execute(runs::incrementAndGet, 1, TimeUnit.SECONDS);
 
+        assertThat(runs.get(), is(2));
+    }
+
+    @Test
+    void anAgentIsNotQueuedForCleanUpAgainWhileItsPreviousCleanUpRuns() throws Exception {
+        ExecutionEngine engine = new ExecutionEngine();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger runs = new AtomicInteger();
+
+        Future<Void> first = AzureVMAgentCleanUpTask.submitOnce(engine, "agent-1", () -> {
+            runs.incrementAndGet();
+            started.countDown();
+            release.await();
+            return null;
+        }, new NoRetryStrategy());
+        try {
+            assertThat(first, notNullValue());
+            assertThat(started.await(10, TimeUnit.SECONDS), is(true));
+            // still waiting for the agent: a later clean up doesn't queue it again, but other agents are queued
+            assertThat(AzureVMAgentCleanUpTask.submitOnce(engine, "agent-1", () -> {
+                runs.incrementAndGet();
+                return null;
+            }, new NoRetryStrategy()), nullValue());
+            Future<Void> other = AzureVMAgentCleanUpTask.submitOnce(engine, "agent-2", () -> null,
+                    new NoRetryStrategy());
+            assertThat(other, notNullValue());
+            other.get(10, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+        }
+        first.get(10, TimeUnit.SECONDS);
+        assertThat(runs.get(), is(1));
+
+        // once it finished, the agent can be queued again
+        Future<Void> again = AzureVMAgentCleanUpTask.submitOnce(engine, "agent-1", () -> {
+            runs.incrementAndGet();
+            return null;
+        }, new NoRetryStrategy());
+        assertThat(again, notNullValue());
+        again.get(10, TimeUnit.SECONDS);
         assertThat(runs.get(), is(2));
     }
 }

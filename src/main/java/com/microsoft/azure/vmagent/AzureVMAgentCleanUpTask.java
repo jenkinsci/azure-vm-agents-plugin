@@ -22,6 +22,9 @@ import com.azure.resourcemanager.resources.models.Deployment;
 import com.azure.resourcemanager.resources.models.GenericResource;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.retry.DefaultRetryStrategy;
+import com.microsoft.azure.vmagent.retry.NoRetryStrategy;
+import com.microsoft.azure.vmagent.retry.RetryStrategy;
+import com.microsoft.azure.vmagent.retry.RetryTask;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -60,6 +63,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -500,6 +504,36 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         };
     }
 
+    /** The agents whose shutdown or deletion is queued or running. */
+    private static final Set<String> AGENTS_BEING_CLEANED = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Runs an agent's shutdown or deletion, with its retries, unless the previous one for that agent hasn't
+     * finished: it may be waiting for the agent, and a later clean up must not queue it again.
+     *
+     * @return the queued task, or null if the agent's previous one hasn't finished
+     */
+    static Future<Void> submitOnce(ExecutionEngine executionEngine, String agentName, Callable<Void> task,
+                                   RetryStrategy retryStrategy) throws AzureCloudException {
+        if (!AGENTS_BEING_CLEANED.add(agentName)) {
+            return null;
+        }
+        Callable<Void> retried = new RetryTask<>(task, retryStrategy);
+        try {
+            // retried here rather than by the engine, so that the agent is released once all the attempts are done
+            return executionEngine.executeAsync(() -> {
+                try {
+                    return retried.call();
+                } finally {
+                    AGENTS_BEING_CLEANED.remove(agentName);
+                }
+            }, new NoRetryStrategy());
+        } catch (AzureCloudException | RuntimeException e) {
+            AGENTS_BEING_CLEANED.remove(agentName);
+            throw e;
+        }
+    }
+
     private void cleanVMs(ExecutionEngine executionEngine) {
         LOGGER.log(getNormalLoggingLevel(), "Beginning");
         for (Computer computer : Jenkins.get().getComputers()) {
@@ -562,11 +596,14 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                     final int maxRetries = 3;
                     final int waitInterval = 10;
                     final int defaultTimeOutInSeconds = 30 * 60;
-                    executionEngine.executeAsync(task, new DefaultRetryStrategy(
+                    if (submitOnce(executionEngine, agentNode.getNodeName(), task, new DefaultRetryStrategy(
                             maxRetries,
                             waitInterval,
                             defaultTimeOutInSeconds
-                    ));
+                    )) == null) {
+                        LOGGER.log(getNormalLoggingLevel(), "{0} is still being cleaned up",
+                                agentNode.getDisplayName());
+                    }
                 } catch (AzureCloudException exception) {
                     // No need to throw exception back, just log and move on.
                     LOGGER.log(Level.WARNING, "Failed to shutdown/delete " + agentNode.getDisplayName(),
