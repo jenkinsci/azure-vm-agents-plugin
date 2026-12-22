@@ -3,13 +3,11 @@ package com.microsoft.azure.vmagent;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -34,7 +32,20 @@ class MaxAgeTest {
         strategy.check(computer, mock(ExecutionEngine.class));
 
         verify(computer).setAcceptingTasks(false);
-        verify(computer.getNode()).setCleanUpAction(eq(CleanUpAction.DELETE), any());
+        verify(computer.getNode()).retire(any());
+    }
+
+    @Test
+    void agentAUserTookOfflineIsKeptForThem() {
+        AzureVMCloudRetensionStrategy strategy = new AzureVMCloudRetensionStrategy(30);
+        strategy.setMaxAgeHours(24);
+        AzureVMComputer computer = busyComputer(25);
+        when(computer.isSetOfflineByUser()).thenReturn(true);
+
+        strategy.check(computer, mock(ExecutionEngine.class));
+
+        verify(computer, never()).setAcceptingTasks(false);
+        verify(computer.getNode(), never()).retire(any());
     }
 
     @Test

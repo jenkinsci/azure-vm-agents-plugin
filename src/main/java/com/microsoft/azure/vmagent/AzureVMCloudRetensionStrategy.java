@@ -88,13 +88,14 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
 
         final AzureVMAgent agent = agentNode.getNode();
 
-        if (maxAgeHours > 0 && agentNode.isAcceptingTasks()
+        // an agent a user took offline is kept for them, as the cleanup task does
+        if (maxAgeHours > 0 && agentNode.isAcceptingTasks() && !agentNode.isSetOfflineByUser()
                 && System.currentTimeMillis() - agent.getCreationTime() > TimeUnit.HOURS.toMillis(maxAgeHours)) {
             // replaced by a new agent when needed, so the minimum of a schedule does not keep it
             LOGGER.log(Level.INFO, "Agent {0} is older than {1} hours, deleting it when idle",
                     new Object[]{agentNode.getName(), maxAgeHours});
             agentNode.setAcceptingTasks(false);
-            agent.setCleanUpAction(CleanUpAction.DELETE, Messages._Max_Age_Reached(maxAgeHours));
+            agent.retire(Messages._Max_Age_Reached(maxAgeHours));
             return 1;
         }
 
