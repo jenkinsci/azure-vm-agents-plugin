@@ -1880,6 +1880,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
         @POST
         public FormValidation doCheckStorageAccountType(@QueryParameter String value) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return FormValidation.ok();
+            }
             if (SkuName.PREMIUM_LRS.toString().equals(value)) {
                 return FormValidation.warning(Messages.Azure_GC_Template_StorageAccountType());
             }
