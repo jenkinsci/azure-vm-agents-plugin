@@ -390,6 +390,16 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void keepFailedDeploymentsRoundTrip(JenkinsRule j) throws Exception {
+        template(j, "advanced-linux").setKeepFailedDeployments(true);
+
+        submit(j, "advanced-linux");
+
+        assertThat(template(j, "advanced-linux").isKeepFailedDeployments(), is(true));
+    }
+
+    @Test
+    @LocalData
     void ephemeralOsDiskRoundTrip(JenkinsRule j) throws Exception {
         submit(j, "advanced-linux");
         assertThat(template(j, "advanced-linux").hasEphemeralOSDisk(), is(false));

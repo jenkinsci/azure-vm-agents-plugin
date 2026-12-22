@@ -236,6 +236,12 @@
              help="/plugin/azure-vm-agents/help-terminateScript.html">
       <f:textarea/>
     </f:entry>
+
+    <f:advanced>
+      <f:entry title="${%Keep_Failed_Deployments}" field="keepFailedDeployments">
+        <f:checkbox/>
+      </f:entry>
+    </f:advanced>
   </f:section>
 
   <f:section title="${%Retention}" icon="symbol-hourglass">

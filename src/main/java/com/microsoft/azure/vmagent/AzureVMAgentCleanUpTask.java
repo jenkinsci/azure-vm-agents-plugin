@@ -363,6 +363,31 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         return resourceName.length() == vmName.length() || !Character.isDigit(resourceName.charAt(vmName.length()));
     }
 
+    /**
+     * @return the names of the VMs, from failed deployments, of the cloud's templates that keep them
+     */
+    static List<String> keptVirtualMachines(AzureVMCloud cloud, Iterable<GenericResource> resources) {
+        Set<String> keeping = new HashSet<>();
+        for (AzureVMAgentTemplate template : cloud.getVmTemplates()) {
+            if (template.isKeepFailedDeployments()) {
+                keeping.add(template.getTemplateName());
+            }
+        }
+        List<String> kept = new ArrayList<>();
+        if (keeping.isEmpty()) {
+            return kept;
+        }
+        for (GenericResource resource : resources) {
+            Map<String, String> tags = resource.tags();
+            if (StringUtils.containsIgnoreCase(resource.type(), "virtualMachines") && tags != null
+                    && cloud.getCloudName().equals(tags.get(Constants.AZURE_CLOUD_TAG_NAME))
+                    && keeping.contains(tags.get(Constants.AZURE_TEMPLATE_TAG_NAME))) {
+                kept.add(resource.name());
+            }
+        }
+        return kept;
+    }
+
     public void cleanLeakedResources(
             AzureVMCloud cloud,
             String resourceGroup,
@@ -390,6 +415,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                     + resourceGroup);
                 return;
             }
+            // the VMs of failed deployments are kept for templates that ask for it, with their disks and network
+            validVMs.addAll(keptVirtualMachines(cloud, resources));
 
             final PriorityQueue<GenericResource> resourcesMarkedForDeletion = new PriorityQueue<>(10,
                     new Comparator<GenericResource>() {

@@ -1183,7 +1183,11 @@ public class AzureVMCloud extends Cloud {
                                 Exception e,
                                 FailureStage stage) {
                             // Attempt to terminate whatever was created if any
-                            if (vmName != null) {
+                            if (vmName != null && template.isKeepFailedDeployments()) {
+                                LOGGER.log(Level.WARNING, "Keeping VM {0} of a failed deployment of template {1}"
+                                        + " for debugging, delete it once done",
+                                        new Object[] {vmName, template.getTemplateName()});
+                            } else if (vmName != null) {
                                 try {
                                     getServiceDelegate().terminateVirtualMachine(vmName, template);
                                 } catch (AzureCloudException terminateEx) {
