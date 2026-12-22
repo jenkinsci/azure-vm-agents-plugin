@@ -148,10 +148,11 @@ public class ScaleSetService {
     }
 
     /**
-     * @return the IDs of the instances of the scale set
+     * @return the IDs of the instances of the scale set, none if Azure has no such scale set
      */
     public Set<String> instanceIds(String resourceGroup, String name) {
-        return instanceIds(getScaleSet(resourceGroup, name).virtualMachines().list());
+        VirtualMachineScaleSet scaleSet = azureClient.virtualMachineScaleSets().getByResourceGroup(resourceGroup, name);
+        return scaleSet == null ? Set.of() : instanceIds(scaleSet.virtualMachines().list());
     }
 
     private VirtualMachineScaleSet getScaleSet(String resourceGroup, String name) {

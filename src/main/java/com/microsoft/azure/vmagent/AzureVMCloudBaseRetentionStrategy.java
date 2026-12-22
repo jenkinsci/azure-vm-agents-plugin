@@ -157,7 +157,9 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
      *     started or deleted, is to be deleted, or was saved as already stopped and reusable
      */
     static boolean needsShutdownAfterRestart(AzureVMAgent agent) {
-        return agent.getTemplate().isShutdownOnIdle() && !agent.isCleanUpBlocked() && !agent.isEligibleForReuse()
+        // scale set instances can't be stopped, only deleted
+        return agent.getTemplate().isShutdownOnIdle() && agent.getScaleSetInstance() == null
+                && !agent.isCleanUpBlocked() && !agent.isEligibleForReuse()
                 && !agent.isRetired() && agent.getCleanUpAction() != CleanUpAction.DELETE;
     }
 

@@ -481,6 +481,10 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         if (action != CleanUpAction.DELETE && action != CleanUpAction.SHUTDOWN) {
             throw new IllegalStateException("Only use this method to set explicit cleanup operations");
         }
+        if (action == CleanUpAction.SHUTDOWN && scaleSetInstance != null) {
+            // stopping is not supported for the instances of scale sets, they are deleted instead
+            action = CleanUpAction.DELETE;
+        }
         AzureVMComputer computer = (AzureVMComputer) this.toComputer();
         if (computer != null) {
             // Set the machine temporarily offline machine with an offline reason.
@@ -504,7 +508,8 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     }
 
     public boolean isShutdownOnIdle() {
-        return shutdownOnIdle;
+        // the instance of a stopped agent would still take a place in its scale set, so it is deleted instead
+        return shutdownOnIdle && scaleSetInstance == null;
     }
 
     public void setShutdownOnIdle(boolean shutdownOnIdle) {
@@ -723,6 +728,16 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         // a stopped agent being started again blocks its clean up while it holds this lock, see AzureVMCloud
         if (AzureVMCloud.isStarting(this)) {
             LOGGER.log(Level.INFO, "Agent {0} is being started again, not shutting it down", getDisplayName());
+            return;
+        }
+        if (scaleSetInstance != null) {
+            // stopping is not supported for the instances of scale sets, they are deleted instead
+            try {
+                deprovision(reason);
+            } catch (Exception e) {
+                LOGGER.log(Level.WARNING, "Could not delete agent " + getNodeName() + " instead of stopping it", e);
+                setCleanUpAction(CleanUpAction.DELETE, reason);
+            }
             return;
         }
         if (isEligibleForReuse()) {

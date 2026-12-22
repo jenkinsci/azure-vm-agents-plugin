@@ -1,8 +1,10 @@
 package com.microsoft.azure.vmagent;
 
+import com.azure.core.management.exception.ManagementException;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -10,12 +12,31 @@ import com.microsoft.azure.vmagent.util.InitScriptFetcher;
 import hudson.Util;
 import hudson.model.Descriptor;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
 
 /**
  * Agents on the instances of an existing Uniform scale set.
  */
 final class ScaleSetAgents {
+
+    private static final Logger LOGGER = Logger.getLogger(ScaleSetAgents.class.getName());
+
+    /**
+     * How long an instance the plugin added may have no agent before it is deleted: its agent is added to Jenkins
+     * moments after the scale out that added it.
+     */
+    static final long ORPHAN_GRACE_MILLIS = TimeUnit.HOURS.toMillis(1);
 
     private ScaleSetAgents() {
     }
@@ -93,5 +114,85 @@ final class ScaleSetAgents {
         agent.setPrivateIP(details.privateIp());
         agent.setPublicIP("");
         agent.setSshPort(Constants.DEFAULT_SSH_PORT);
+    }
+
+    /**
+     * Deletes the instances the plugin added to scale sets that have had no agent for longer than
+     * {@link #ORPHAN_GRACE_MILLIS}, such as when Jenkins stopped while provisioning them, and forgets the instances
+     * that no longer exist. Instances kept for the "keep failed deployments" setting of their template, and
+     * instances the plugin didn't add, are left alone.
+     *
+     * @param clouds    the clouds, which have the credentials for their instances
+     * @param nodeNames the names of the Jenkins nodes
+     * @param registry  the instances the plugin added
+     * @param now       the time now, in milliseconds since the epoch
+     */
+    static void cleanUp(Collection<AzureVMCloud> clouds, Set<String> nodeNames, ScaleSetInstanceRegistry registry,
+                        long now) {
+        // by cloud, then by scale set
+        Map<String, Map<List<String>, List<ScaleSetInstanceRegistry.Entry>>> entries = new HashMap<>();
+        for (ScaleSetInstanceRegistry.Entry entry : registry.getEntries()) {
+            ScaleSetInstance instance = entry.getInstance();
+            entries.computeIfAbsent(entry.getCloudName(), cloud -> new HashMap<>())
+                    .computeIfAbsent(List.of(instance.getResourceGroup(), instance.getScaleSetName()),
+                            scaleSet -> new ArrayList<>())
+                    .add(entry);
+        }
+        for (AzureVMCloud cloud : clouds) {
+            Map<List<String>, List<ScaleSetInstanceRegistry.Entry>> scaleSets = entries.get(cloud.getCloudName());
+            if (scaleSets == null) {
+                continue;
+            }
+            for (List<ScaleSetInstanceRegistry.Entry> scaleSetEntries : scaleSets.values()) {
+                try {
+                    cleanUp(cloud.getServiceDelegate().getScaleSets(), scaleSetEntries, nodeNames, registry, now);
+                } catch (RuntimeException e) {
+                    LOGGER.log(Level.WARNING, "Could not clean up the instances of scale set "
+                            + scaleSetEntries.get(0).getInstance().getScaleSetName(), e);
+                }
+            }
+        }
+    }
+
+    private static void cleanUp(ScaleSetService service, List<ScaleSetInstanceRegistry.Entry> scaleSetEntries,
+                                Set<String> nodeNames, ScaleSetInstanceRegistry registry, long now) {
+        ScaleSetInstance first = scaleSetEntries.get(0).getInstance();
+        Set<String> existing;
+        try {
+            existing = service.instanceIds(first.getResourceGroup(), first.getScaleSetName());
+        } catch (ManagementException e) {
+            if (e.getResponse() == null || e.getResponse().getStatusCode() != HttpURLConnection.HTTP_NOT_FOUND) {
+                throw e;
+            }
+            // the scale set was deleted, and its instances with it
+            existing = Set.of();
+        }
+        for (ScaleSetInstanceRegistry.Entry entry : scaleSetEntries) {
+            ScaleSetInstance instance = entry.getInstance();
+            if (!existing.contains(instance.getInstanceId())) {
+                LOGGER.log(Level.FINE, "Scale set instance {0} no longer exists", instance);
+                registry.unregister(instance);
+            } else if (!entry.isKept() && !nodeNames.contains(instance.getAgentName())
+                    && now - entry.getCreated() > ORPHAN_GRACE_MILLIS) {
+                LOGGER.log(Level.INFO, "Deleting scale set instance {0}, which has no agent", instance);
+                try {
+                    service.deleteInstance(instance);
+                    registry.unregister(instance);
+                } catch (AzureCloudException e) {
+                    LOGGER.log(Level.WARNING, "Could not delete scale set instance " + instance, e);
+                }
+            }
+        }
+    }
+
+    /**
+     * @return the counts of virtual machines by template, with the instances the plugin added to scale sets for
+     *     the templates of the cloud
+     */
+    static Map<String, Integer> withInstanceCounts(String cloudName, Map<String, Integer> virtualMachineCounts,
+                                                   ScaleSetInstanceRegistry registry) {
+        Map<String, Integer> counts = new TreeMap<>(virtualMachineCounts);
+        registry.countsByTemplate(cloudName).forEach((template, count) -> counts.merge(template, count, Integer::sum));
+        return counts;
     }
 }

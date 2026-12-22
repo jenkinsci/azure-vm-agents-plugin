@@ -38,6 +38,8 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
 import com.microsoft.azure.vmagent.util.*;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
@@ -942,7 +944,12 @@ public final class AzureVMManagementServiceDelegate {
      */
     public static void terminateVirtualMachine(AzureVMAgent agent) throws AzureCloudException {
         AzureVMManagementServiceDelegate delegate = agent.getServiceDelegate();
-        if (delegate != null) {
+        ScaleSetInstance instance = agent.getScaleSetInstance();
+        if (delegate != null && instance != null) {
+            // only the agent's instance is deleted, the scale set and its other instances stay
+            delegate.getScaleSets().deleteInstance(instance);
+            ScaleSetInstanceRegistry.get().unregister(instance);
+        } else if (delegate != null) {
             delegate.terminateVirtualMachine(agent.getNodeName(), agent.getResourceGroupName());
         }
     }

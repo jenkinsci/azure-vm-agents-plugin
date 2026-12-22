@@ -15,6 +15,7 @@
  */
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.Extension;
 import hudson.model.AsyncPeriodicWork;
@@ -198,8 +199,10 @@ public final class AzureVMCloudVerificationTask extends AsyncPeriodicWork {
                     new Object[]{cloud.getCloudName(), cloud.getResourceGroupName()});
             try {
                 final AzureVMManagementServiceDelegate sd = cloud.getServiceDelegate();
-                final Map<String, Integer> counts = sd.getVirtualMachineCountsByTemplate(cloud.getCloudName(),
-                        cloud.getResourceGroupName());
+                // the instances the plugin added to scale sets count too
+                final Map<String, Integer> counts = ScaleSetAgents.withInstanceCounts(cloud.getCloudName(),
+                        sd.getVirtualMachineCountsByTemplate(cloud.getCloudName(), cloud.getResourceGroupName()),
+                        ScaleSetInstanceRegistry.get());
                 cloud.setCurrentVirtualMachineCount(counts);
                 LOGGER.log(getStaticNormalLoggingLevel(),
                         "AzureVMCloudVerificationTask: updateCloudVirtualMachineCounts({0},{1}): end",
