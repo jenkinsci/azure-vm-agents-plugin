@@ -280,14 +280,12 @@ public final class InitScriptFetcher {
         if (credentialsId == null || credentialsId.isBlank()) {
             return null;
         }
-        List<StandardCredentials> all = CredentialsProvider.lookupCredentialsInItemGroup(StandardCredentials.class,
-                Jenkins.get(), ACL.SYSTEM2, List.of());
-        for (StandardCredentials credentials : all) {
-            if (credentialsId.equals(credentials.getId())) {
-                return credentials;
-            }
+        StandardCredentials credentials = CredentialsProvider.findCredentialByIdInItemGroup(credentialsId,
+                StandardCredentials.class, Jenkins.get(), ACL.SYSTEM2, List.of());
+        if (credentials == null) {
+            throw new IOException("Could not find the credentials " + credentialsId
+                    + " to fetch the initialization script with");
         }
-        throw new IOException("Could not find the credentials " + credentialsId
-                + " to fetch the initialization script with");
+        return credentials;
     }
 }
