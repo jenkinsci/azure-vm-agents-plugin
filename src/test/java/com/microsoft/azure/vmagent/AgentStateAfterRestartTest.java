@@ -97,4 +97,45 @@ class AgentStateAfterRestartTest {
 
         assertThat(restart(j).getCleanUpAction(), is(CleanUpAction.DELETE));
     }
+
+    @Test
+    void anAgentStartedAgainForgetsWhyItWasStoppedAfterARestart(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        agent.setCleanUpAction(CleanUpAction.SHUTDOWN, Messages._Idle_Timeout_Shutdown());
+        agent.setEligibleForReuse(true);
+
+        // in the order the reuse of a stopped agent does it: the action stays SHUTDOWN, only the reason goes
+        agent.setEligibleForReuse(false);
+        agent.clearCleanUpAction();
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.SHUTDOWN));
+        assertThat(reloaded.getCleanUpReason() == null, is(true));
+    }
+
+    @Test
+    void anAgentBeingDeletedIsStillDeletedAfterARestart(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        agent.getTemplate().setShutdownOnIdle(true);
+        // what deleting an idle pool agent or an evicted spot agent does
+        agent.retire(Messages._Idle_Timeout_Delete());
+        agent.blockCleanUpAction();
+        agent.setEligibleForReuse(true);
+
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.DELETE));
+        assertThat(AzureVMCloudBaseRetentionStrategy.needsShutdownAfterRestart(reloaded), is(false));
+    }
+
+    @Test
+    void anAgentSetForDeletionIsNotStoppedAfterARestart(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        agent.getTemplate().setShutdownOnIdle(true);
+        // what a failed reuse saves
+        agent.setCleanUpAction(CleanUpAction.DELETE, Messages._Build_Action_Delete_Agent());
+        agent.setEligibleForReuse(false);
+
+        assertThat(AzureVMCloudBaseRetentionStrategy.needsShutdownAfterRestart(restart(j)), is(false));
+    }
 }

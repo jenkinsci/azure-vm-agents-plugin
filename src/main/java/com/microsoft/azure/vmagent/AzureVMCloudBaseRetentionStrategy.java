@@ -1,6 +1,7 @@
 package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
+import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
 import hudson.model.Computer;
 import hudson.model.Executor;
@@ -152,10 +153,11 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
 
     /**
      * @return whether an agent that stops when idle needs stopping after Jenkins started: not if it is being
-     *     started or deleted, or was saved as already stopped and reusable
+     *     started or deleted, is to be deleted, or was saved as already stopped and reusable
      */
     static boolean needsShutdownAfterRestart(AzureVMAgent agent) {
-        return agent.getTemplate().isShutdownOnIdle() && !agent.isCleanUpBlocked() && !agent.isEligibleForReuse();
+        return agent.getTemplate().isShutdownOnIdle() && !agent.isCleanUpBlocked() && !agent.isEligibleForReuse()
+                && !agent.isRetired() && agent.getCleanUpAction() != CleanUpAction.DELETE;
     }
 
     public void resetShutdownVMStatus(final AzureVMAgent agent) {

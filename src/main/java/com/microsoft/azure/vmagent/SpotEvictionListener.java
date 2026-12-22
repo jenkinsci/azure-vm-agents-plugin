@@ -57,6 +57,8 @@ public class SpotEvictionListener extends ComputerListener {
         }
         LOGGER.log(Level.INFO, "Spot VM {0} was evicted, removing the agent", agent.getNodeName());
         try {
+            // retired first, so that a restart before it is removed doesn't keep the agent
+            agent.retire(Messages._Spot_Evicted());
             agent.blockCleanUpAction();
             remove(agent);
         } catch (Exception e) {

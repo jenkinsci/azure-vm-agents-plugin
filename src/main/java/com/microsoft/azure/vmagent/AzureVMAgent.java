@@ -421,6 +421,7 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
             return;
         }
         CleanUpAction before = cleanUpAction;
+        Localizable reasonBefore = cleanUpReason;
         setCleanUpAction(CleanUpAction.DEFAULT);
         setCleanUpReason(null);
 
@@ -428,7 +429,8 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         if (computer != null) {
             computer.setTemporaryOfflineCause(null);
         }
-        if (cleanUpAction != before) {
+        // a reason left saved would bring the agent's last shutdown back after a restart
+        if (cleanUpAction != before || reasonBefore != null) {
             saveQuietly();
         }
     }
@@ -444,7 +446,8 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
 
     @Override
     protected Object readResolve() {
-        // a block lasts only while the agent is started or deleted, which a restart interrupted
+        // a block lasts only while the agent is started or deleted, which a restart interrupted; an agent that was
+        // being deleted is retired, so it is still deleted
         if (cleanUpAction == CleanUpAction.BLOCK) {
             setCleanUpAction(CleanUpAction.DEFAULT);
         }
@@ -469,9 +472,10 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
             }
         }
         CleanUpAction before = cleanUpAction;
+        Localizable reasonBefore = cleanUpReason;
         setCleanUpAction(action);
         setCleanUpReason(reason);
-        if (cleanUpAction != before) {
+        if (cleanUpAction != before || reason != reasonBefore) {
             saveQuietly();
         }
     }
