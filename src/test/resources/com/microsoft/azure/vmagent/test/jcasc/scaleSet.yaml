@@ -8,7 +8,7 @@ jenkins:
             labels: "linux"
             credentialsId: "admin-cred"
             launcher: "inbound"
-            initScriptSource:
+            initScript:
               inline:
                 script: "echo start"
             scaleSet:

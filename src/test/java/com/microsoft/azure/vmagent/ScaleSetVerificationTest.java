@@ -96,7 +96,7 @@ class ScaleSetVerificationTest {
         assertThat(template.verifyTemplate(), contains(Messages.UniformScaleSet_Inbound_Needs_Init_Script(),
                 Messages.UniformScaleSet_Inbound_Needs_Jenkins_Url()));
 
-        template.setInitScriptSource(new UrlInitScript("https://example.com/init.sh"));
+        template.setInitScript(new UrlInitScript("https://example.com/init.sh"));
         JenkinsLocationConfiguration.get().setUrl("https://jenkins.example.com/");
         assertThat(template.verifyTemplate(), empty());
     }

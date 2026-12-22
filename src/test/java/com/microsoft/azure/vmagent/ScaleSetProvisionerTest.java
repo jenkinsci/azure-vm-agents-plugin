@@ -100,7 +100,7 @@ class ScaleSetProvisionerTest {
         reference.setResourceGroup("vmss-rg");
         template.setScaleSet(reference);
         template.setLauncher(new AzureInboundLauncher());
-        template.setInitScriptSource(new InlineInitScript("echo started"));
+        template.setInitScript(new InlineInitScript("echo started"));
         template.setShutdownOnIdle(true);
         cloud.setVmTemplates(List.of(template));
         registry = new ScaleSetInstanceRegistry(null);

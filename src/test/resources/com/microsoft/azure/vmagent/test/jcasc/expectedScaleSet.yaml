@@ -6,7 +6,7 @@
       image:
         builtIn:
           name: "Ubuntu 26.04 LTS"
-      initScriptSource:
+      initScript:
         inline:
           script: "echo start"
       labels: "linux"

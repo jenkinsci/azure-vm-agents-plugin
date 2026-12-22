@@ -65,7 +65,7 @@ final class ScaleSetAgents {
                                     ScaleSetInstance instance, ScaleSetService.InstanceDetails details)
             throws AzureCloudException, Descriptor.FormException, IOException {
         return createAgent(id, template, cloud, instance, details,
-                isSsh(template) ? InitScriptFetcher.templateScript(template) : template.getInitScript());
+                isSsh(template) ? InitScriptFetcher.templateScript(template) : template.getInlineInitScript());
     }
 
     /**
@@ -100,7 +100,7 @@ final class ScaleSetAgents {
                 null,
                 template.getRetentionStrategy(),
                 // SSH agents run their init script once connected, inbound agents were started by it
-                ssh ? initScript : template.getInitScript(),
+                ssh ? initScript : template.getInlineInitScript(),
                 template.getTerminateScript(),
                 cloud.getAzureCredentialsId(),
                 ssh ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP,
@@ -287,7 +287,7 @@ final class ScaleSetAgents {
                 addIfFailed(errors, TemplateVerifier.verifySshConfig(ssh.getSshConfig()));
             }
         } else {
-            if (template.getInitScriptSource() == null) {
+            if (template.getInitScript() == null) {
                 errors.add(Messages.UniformScaleSet_Inbound_Needs_Init_Script());
             }
             if (Util.fixEmptyAndTrim(JenkinsLocationConfiguration.get().getUrl()) == null) {
