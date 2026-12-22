@@ -85,7 +85,13 @@ public final class InitScriptFetcher {
                     // such as a connection failure, whose message can be empty and doesn't name the URL
                     throw new IOException("Could not fetch the initialization script from " + url + ": " + e, e);
                 }
-                URI next = redirect(uri, response);
+                URI next;
+                try {
+                    next = redirect(uri, response);
+                } catch (IOException e) {
+                    response.body().close();
+                    throw e;
+                }
                 if (next == null) {
                     break;
                 }
@@ -135,12 +141,23 @@ public final class InitScriptFetcher {
         if (location == null) {
             return null;
         }
+        URI next;
+        // neither the exceptions nor their causes are kept, as they hold the whole URL, which can hold a secret
         try {
-            return from.resolve(new URI(location));
-        } catch (URISyntaxException | IllegalArgumentException e) {
+            next = from.resolve(new URI(location));
+        } catch (URISyntaxException e) {
             throw new IOException("Fetching the initialization script from " + display(from)
-                    + " was redirected to an invalid URL", e);
+                    + " was redirected to an invalid URL: " + e.getReason());
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Fetching the initialization script from " + display(from)
+                    + " was redirected to an invalid URL");
         }
+        String scheme = next.getScheme() == null ? "" : next.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("https") && !scheme.equals("http") || next.getHost() == null) {
+            throw new IOException("Fetching the initialization script from " + display(from)
+                    + " was redirected to a URL that isn't HTTPS or has no host");
+        }
+        return next;
     }
 
     static boolean sameOrigin(URI a, URI b) {
@@ -284,8 +301,8 @@ public final class InitScriptFetcher {
         try {
             uri = new URI(url.trim());
         } catch (URISyntaxException e) {
-            // the whole URL can hold a secret, such as a SAS token
-            throw new IOException("The initialization script URL is not valid", e);
+            // the whole URL can hold a secret, such as a SAS token, so the exception, which holds it, isn't kept
+            throw new IOException("The initialization script URL is not valid: " + e.getReason());
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if (!scheme.equals("https") && !(scheme.equals("http") && credentials == null)) {
