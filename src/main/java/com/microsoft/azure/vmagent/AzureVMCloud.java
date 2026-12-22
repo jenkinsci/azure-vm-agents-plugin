@@ -1514,7 +1514,7 @@ public class AzureVMCloud extends Cloud {
 
                 final String validationResult = AzureVMManagementServiceDelegate
                         .getInstance(azureClient, cloud.getAzureCredentialsId())
-                        .verifyConfiguration(cloud.getResourceGroupName(),
+                        .getVerifier().verifyConfiguration(cloud.getResourceGroupName(),
                                 cloud.getResourceGroup() instanceof ExistingResourceGroup,
                                 submittedDeploymentTimeout(form));
                 if (!validationResult.equalsIgnoreCase(Constants.OP_SUCCESS)) {

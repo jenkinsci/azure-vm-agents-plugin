@@ -1582,7 +1582,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * @throws Exception On Error
      */
     public List<String> verifyTemplate() throws Exception {
-        return getServiceDelegate().verifyTemplate(
+        return getServiceDelegate().getVerifier().verifyTemplate(
                 templateName,
                 labels,
                 location,
@@ -2008,7 +2008,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         @POST
         public FormValidation doCheckNoOfParallelJobs(@QueryParameter String value) {
             if (StringUtils.isNotBlank(value)) {
-                String result = AzureVMManagementServiceDelegate.verifyNoOfExecutors(value);
+                String result = TemplateVerifier.verifyNoOfExecutors(value);
 
                 if (result.equalsIgnoreCase(Constants.OP_SUCCESS)) {
                     return FormValidation.ok();
@@ -2068,7 +2068,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.error("Azure credentials are not configured or are invalid.");
             }
 
-            String result = delegate.verifyConfiguration(cloud.getResourceGroupName(),
+            String result = delegate.getVerifier().verifyConfiguration(cloud.getResourceGroupName(),
                     Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(cloud.getResourceGroupReferenceType()),
                     String.valueOf(cloud.getDeploymentTimeout()));
             if (!result.equals(Constants.OP_SUCCESS)) {
@@ -2079,7 +2079,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
 
-            final List<String> errors = delegate.verifyTemplate(
+            final List<String> errors = delegate.getVerifier().verifyTemplate(
                     template.getTemplateName(),
                     template.getLabels(),
                     template.getLocation(),

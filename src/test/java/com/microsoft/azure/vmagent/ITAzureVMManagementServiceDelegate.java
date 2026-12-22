@@ -780,10 +780,10 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
         try {
             createDefaultDeployment(1, null);
 
-            Network vnet = delegate.getVirtualNetwork("jenkinsarm-vnet", testEnv.azureResourceGroup);
+            Network vnet = delegate.getVerifier().getVirtualNetwork("jenkinsarm-vnet", testEnv.azureResourceGroup);
             assertNotNull(vnet);
 
-            Network missing_vnet = delegate.getVirtualNetwork("missing", testEnv.azureResourceGroup);
+            Network missing_vnet = delegate.getVerifier().getVirtualNetwork("missing", testEnv.azureResourceGroup);
             assertNull(missing_vnet);
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
@@ -801,33 +801,33 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
 
             assertEquals(Constants.OP_SUCCESS,
                     delegate
-                            .verifyVirtualNetwork(vnetName, vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork(vnetName, vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
 
             final String wrongVnet = vnetName + "wrong";
             assertEquals(Messages.Azure_GC_Template_VirtualNetwork_NotFound(wrongVnet, testEnv.azureResourceGroup),
                     delegate
-                            .verifyVirtualNetwork(wrongVnet, vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork(wrongVnet, vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
 
             final String wrongSnet = subnetName + "wrong";
             assertEquals(Messages.Azure_GC_Template_subnet_NotFound(wrongSnet),
                     delegate
-                            .verifyVirtualNetwork(vnetName, vnetResourceGroup, wrongSnet, false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork(vnetName, vnetResourceGroup, wrongSnet, false, testEnv.azureResourceGroup));
 
             assertEquals(Messages.Azure_GC_Template_VirtualNetwork_Null_Or_Empty(),
                     delegate
-                            .verifyVirtualNetwork("", vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork("", vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
 
             assertEquals(Constants.OP_SUCCESS,
                     delegate
-                            .verifyVirtualNetwork("", vnetResourceGroup, "", false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork("", vnetResourceGroup, "", false, testEnv.azureResourceGroup));
 
             assertEquals(Messages.Azure_GC_Template_VirtualNetwork_Null_Or_Empty(),
                     delegate
-                            .verifyVirtualNetwork("", vnetResourceGroup, "", true, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork("", vnetResourceGroup, "", true, testEnv.azureResourceGroup));
 
             assertEquals(Messages.Azure_GC_Template_subnet_Empty(),
                     delegate
-                            .verifyVirtualNetwork(vnetName, vnetResourceGroup, "", false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork(vnetName, vnetResourceGroup, "", false, testEnv.azureResourceGroup));
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
             fail(e.getMessage());
@@ -838,7 +838,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
     void verifyVirtualMachineImageTest() {
         try {
             assertEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -859,7 +859,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -880,7 +880,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -901,7 +901,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation + "wrong",
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -922,7 +922,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -943,7 +943,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -964,7 +964,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -985,7 +985,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
