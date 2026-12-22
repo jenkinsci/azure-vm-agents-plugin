@@ -313,9 +313,8 @@ class DeploymentTemplateTest {
                     t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
                             + "Microsoft.Compute/diskEncryptionSets/agents");
                     t.setAvailabilityType(new AvailabilityZone("1"));
-                    DataDisk ultra = new DataDisk(64, null, "UltraSSD_LRS");
-                    ultra.setIops(5000);
-                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"), ultra));
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
+                            performanceDisk(64, new UltraDisk(), 5000, null)));
                 })),
                 // a marketplace image's own data disks get the set too, and the template's go after them
                 of("marketplace-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
