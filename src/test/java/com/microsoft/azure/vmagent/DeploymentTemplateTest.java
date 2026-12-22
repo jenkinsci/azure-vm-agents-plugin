@@ -486,6 +486,35 @@ class DeploymentTemplateTest {
     }
 
     @Test
+    void theTemplatesDataDisksTakeTheLunsTheImagesLeaveFree() throws Exception {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        template.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
+                new DataDisk(32, "ReadOnly", "Premium_LRS")));
+        cloud.setVmTemplates(List.of(template));
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+        inputs.adminPublicKey = "ssh-rsa AAAA";
+        // Azure refuses a LUN past the size's disk limit, so the template's disks can't go after LUN 63
+        inputs.imageDataDiskLuns.addAll(List.of(1, 63));
+
+        JsonNode vm = null;
+        for (JsonNode resource : DeploymentTemplate.build(template, inputs).template().get("resources")) {
+            if ("Microsoft.Compute/virtualMachines".equals(resource.get("type").asText())) {
+                vm = resource;
+            }
+        }
+        List<Integer> luns = new ArrayList<>();
+        vm.path("properties").path("storageProfile").path("dataDisks").forEach(d -> luns.add(d.get("lun").asInt()));
+        assertThat(luns, is(List.of(1, 63, 0, 2)));
+    }
+
+    @Test
     void onlyTheDataDisksOfTheVirtualMachineAreItsOwn() {
         assertThat(AzureVMCloud.isDataDiskOf("agent1", "Microsoft.Compute/disks", "agent1_DataDisk2"), is(true));
         assertThat(AzureVMCloud.isDataDiskOf("agent1", "Microsoft.Compute/disks", "agent10_DataDisk2"), is(false));

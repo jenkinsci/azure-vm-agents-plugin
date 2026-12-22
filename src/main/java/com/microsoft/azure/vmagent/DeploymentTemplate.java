@@ -21,7 +21,6 @@ import org.apache.commons.lang3.StringUtils;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -663,8 +662,9 @@ final class DeploymentTemplate {
             }
         }
         List<DataDisk> templateDisks = template.getDataDisks() == null ? List.of() : template.getDataDisks();
-        // The template's disks go after the image's, so their LUNs don't collide
-        int lun = imageLuns.isEmpty() ? 0 : Collections.max(imageLuns) + 1;
+        // the template's disks take the LUNs the image's leave free, lowest first: Azure only allows LUNs up to the
+        // size's disk limit, so they can't go after an image disk with a high LUN
+        Set<Integer> usedLuns = new HashSet<>(imageLuns);
         for (int i = 0; i < templateDisks.size(); i++) {
             DataDisk dataDisk = templateDisks.get(i);
             ObjectNode disk = disks.addObject();
@@ -673,7 +673,7 @@ final class DeploymentTemplate {
                 disk.put("caching", CachingTypes.NONE.toString());
                 disk.put("createOption", DiskCreateOptionTypes.ATTACH.toString());
                 disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
-                disk.put("lun", lun++);
+                disk.put("lun", freeLun(usedLuns));
                 disk.putObject("managedDisk").put("id",
                         String.format("[resourceId('Microsoft.Compute/disks', %s)]", dataDiskName(i)));
                 continue;
@@ -683,11 +683,22 @@ final class DeploymentTemplate {
             disk.put("createOption", DiskCreateOptionTypes.EMPTY.toString());
             disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
             disk.put("diskSizeGB", dataDisk.getDiskSize());
-            disk.put("lun", lun++);
+            disk.put("lun", freeLun(usedLuns));
             putDiskEncryptionSet(disk.putObject("managedDisk")
                     .put("storageAccountType", dataDisk.getDiskType().getSku()));
         }
         return disks;
+    }
+
+    /**
+     * @return the lowest LUN not yet used, now taken
+     */
+    private static int freeLun(Set<Integer> used) {
+        int lun = 0;
+        while (!used.add(lun)) {
+            lun++;
+        }
+        return lun;
     }
 
     private static String dataDiskName(int index) {
