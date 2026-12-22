@@ -54,7 +54,6 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.getLauncher(), instanceOf(AzureSSHLauncher.class));
         assertThat(template.getImage(), instanceOf(GalleryImage.class));
         assertThat(template.getCredentialsId(), is("admin-cred"));
-        assertThat(template.getDiskType(), is("managed"));
         assertThat(template.getDoNotUseMachineIfInitFails(), is(true));
         assertThat(template.isDisableWindowsUpdates(), is(true));
         assertThat(template.isAutoLogonEnabled(), is(true));

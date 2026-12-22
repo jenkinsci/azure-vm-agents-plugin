@@ -54,7 +54,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -115,7 +114,6 @@ class IntegrationTest {
         public final List<AzureTagPair> templateTags;
         public int osDiskSize;
         public final String azureImageSize;
-        public final Map<String, String> blobEndpointSuffixForTemplate;
         public static final String AZUREPUBLIC = "azure public";
         public static final String AZURECHINA = "azure china";
         public static final String AZUREUSGOVERMENT = "azure us goverment";
@@ -154,11 +152,6 @@ class IntegrationTest {
             customTags.add(new AzureTagPair("author", "gavin"));
             templateTags = new ArrayList<>();
             templateTags.add(new AzureTagPair("env", "test"));
-            blobEndpointSuffixForTemplate = new HashMap<>();
-            blobEndpointSuffixForTemplate.put(AZUREPUBLIC, ".blob.core.windows.net/");
-            blobEndpointSuffixForTemplate.put(AZURECHINA, ".blob.core.chinacloudapi.cn/");
-            blobEndpointSuffixForTemplate.put(AZUREUSGOVERMENT, ".blob.core.usgovcloudapi.net/");
-            blobEndpointSuffixForTemplate.put(AZUREGERMAN, ".blob.core.cloudapi.de/");
         }
 
         private static String loadFromEnv(String name) {
@@ -420,7 +413,6 @@ class IntegrationTest {
         when(templateMock.getNsgName()).thenReturn(nsgName);
         when(templateMock.getStorageAccountType()).thenReturn(storageType);
         when(templateMock.getEffectiveOsDiskStorageAccountType()).thenReturn(storageType);
-        when(templateMock.getDiskType()).thenReturn(Constants.DISK_MANAGED);
         when(templateMock.getOsDiskSize()).thenReturn(testEnv.osDiskSize);
         when(templateMock.isEnableMSI()).thenReturn(enableMSI);
         when(templateMock.isEnableUAMI()).thenReturn(enableUAMI);

@@ -31,7 +31,7 @@ operating system are now only shown for that operating system.
 * An empty initialization script offers sample scripts, the same ones as in `docs/init-scripts`.
 * More settings are checked while you fill in the form: domain join without a domain or credentials,
   auto-logon with SSH key admin credentials, the agent service account without an initialization script,
-  ephemeral OS disks with unmanaged disks, Entra storage authentication without a user assigned managed identity,
+  Entra storage authentication without a user assigned managed identity,
   and a cloud without Azure credentials. The inbound launch method warns when the Jenkins URL or the inbound
   agent TCP port is not set.
 * The number of executors and the VM limit only accept numbers, and "OS disk storage account type" is now
@@ -144,7 +144,6 @@ A cloud needs `name` and `azureCredentialsId`. A template needs `templateName`, 
 | `image: ...: version`        | `latest`                                                   |                                      |
 | `storageAccount`             | `new`, with a name generated from the resource group and template, which is then kept and exported, so renaming the template keeps its account | the same |
 | `storageAccountType`         | `Standard_LRS`                                             | none                                 |
-| `diskType`                   | `managed`                                                  | none                                 |
 | `availabilityType`           | `none`                                                     | none                                 |
 | `noOfParallelJobs`           | `1`                                                        | `1`                                  |
 | `usageMode`                  | `NORMAL`                                                   | none                                 |

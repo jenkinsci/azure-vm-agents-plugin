@@ -43,7 +43,6 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
             fluent.withExistingStorageAccount(template.getExistingStorageAccountName());
         }
         fluent.withStorageAccountType(template.getStorageAccountType());
-        fluent.withDiskType(template.getDiskType());
         fluent.withOSDiskStorageAccountType(template.getOsDiskStorageAccountType());
         fluent.withEphemeralOSDisk(template.isEphemeralOSDisk());
         fluent.withOsDiskSize(template.getOsDiskSize());
@@ -76,7 +75,6 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
             fluent.withExistingStorageAccount(template.getExistingStorageAccountName());
         }
         fluent.withStorageAccountType(template.getStorageAccountType());
-        fluent.withDiskType(template.getDiskType());
         fluent.withOSDiskStorageAccountType(template.getOsDiskStorageAccountType());
         fluent.withOsDiskSize(template.getOsDiskSize());
         fluent.withRetentionStrategy((AzureVMCloudBaseRetentionStrategy) template.getRetentionStrategy());
@@ -127,7 +125,6 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
                 Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(fluent.getStorageAccountNameReferenceType())
                         ? new ExistingStorageAccount(fluent.getExistingStorageAccountName())
                         : new NewStorageAccount(fluent.getNewStorageAccountName()));
-        azureVMAgentTemplate.setDiskType(fluent.getDiskType());
         azureVMAgentTemplate.setNoOfParallelJobs(NumberUtils.toInt(advanced.getNoOfParallelJobs(), 1));
         azureVMAgentTemplate.setUsageMode(fluent.getUsageMode());
         azureVMAgentTemplate.setLauncher(launcher);

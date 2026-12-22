@@ -18,7 +18,6 @@ jenkins:
                 installDocker: true
                 installQemu: true
             credentialsId: "admin-cred"
-            diskType: "managed"
             doNotUseMachineIfInitFails: true
             enableMSI: false
             enableUAMI: false

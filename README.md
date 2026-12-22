@@ -103,7 +103,7 @@ The built-in image only has a clean Windows or Ubuntu OS and some tools like Git
    * Marketplace image: provide the publisher, offer, sku and version. You can get the publisher, offer and sku by looking at the ARM template of that image.
    * Gallery image: an image from an Azure Compute Gallery.
    * Managed image: the resource ID of a managed image.
-   * VHD (unmanaged disk) URI: note, your custom image has to be available in the same storage account in which you are going to create agent nodes.
+   * VHD URI: a generalized VHD in a storage account in the same region. It is made into a managed image when agents are deployed.
 3. For the launch method, select SSH or inbound.
 4. In the Operating system section, select the operating system of the image.
    * For Windows agents launched over SSH, keep "Install OpenSSH on first boot" checked, unless the image comes with an SSH server.

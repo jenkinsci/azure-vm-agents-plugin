@@ -431,18 +431,13 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                         "cleanLeakedResources: looking at {0} from resource group {1}",
                         new Object[]{resource.name(), resourceGroup});
 
-                    URI osDiskURI = null;
                     String managedOsDiskId = null;
                     if (StringUtils.containsIgnoreCase(resource.type(), "virtualMachine")) {
                         LOGGER.log(getNormalLoggingLevel(),
                             "cleanLeakedResources: retrieving VM {0} from resource group {1}",
                             new Object[]{resource.name(), resourceGroup});
                         VirtualMachine virtualMachine = azureClient.virtualMachines().getById(resource.id());
-                        if (!virtualMachine.isManagedDiskEnabled()) {
-                            osDiskURI = new URI(virtualMachine.osUnmanagedDiskVhdUri());
-                        } else {
-                            managedOsDiskId = virtualMachine.osDiskId();
-                        }
+                        managedOsDiskId = virtualMachine.osDiskId();
                         LOGGER.log(getNormalLoggingLevel(),
                             "cleanLeakedResources: completed retrieving VM {0} from resource group {1}",
                             new Object[]{resource.name(), resourceGroup});
@@ -452,14 +447,6 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                             "cleanLeakedResources: deleting {0} from resource group {1}",
                             new Object[]{resource.name(), resourceGroup});
                     azureClient.genericResources().deleteById(resource.id());
-                    if (osDiskURI != null) {
-                        String jenkinsTemplateTag = resource.tags().get(Constants.AZURE_TEMPLATE_TAG_NAME);
-                        boolean useEntraIdForStorageAccount = cloud
-                                .getTemplate(jenkinsTemplateTag)
-                                .isUseEntraIdForStorageAccount();
-                        serviceDelegate.getStorage().removeBlob(osDiskURI, resourceGroup,
-                                useEntraIdForStorageAccount);
-                    }
                     if (managedOsDiskId != null) {
                         azureClient.disks().deleteById(managedOsDiskId);
                         serviceDelegate.removeImage(azureClient, resource.name(), resourceGroup);

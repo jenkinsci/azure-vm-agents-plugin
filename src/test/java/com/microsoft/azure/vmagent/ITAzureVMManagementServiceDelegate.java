@@ -26,8 +26,6 @@ import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.network.models.PublicIpAddress;
 import com.azure.resourcemanager.storage.models.SkuName;
 import com.azure.resourcemanager.storage.models.StorageAccount;
-import com.azure.resourcemanager.storage.models.StorageAccountSkuType;
-import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.retry.RetryStrategy;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -35,7 +33,6 @@ import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 
-import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -695,7 +692,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
             VirtualMachine vm = createAzureVM(vmName);
             ExecutionEngine executionEngineMock = mock(ExecutionEngine.class);
 
-            delegate.terminateVirtualMachine(vmName, testEnv.azureResourceGroup, false);
+            delegate.terminateVirtualMachine(vmName, testEnv.azureResourceGroup);
 
             verify(executionEngineMock).executeAsync(any(Callable.class), any(RetryStrategy.class));
 
@@ -714,7 +711,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
             ExecutionEngine executionEngineMock = mock(ExecutionEngine.class);
 
             //VM is missing so terminateVirtualMachine should be a no-op and no exception should be thrown
-            delegate.terminateVirtualMachine(vmName, testEnv.azureResourceGroup, false);
+            delegate.terminateVirtualMachine(vmName, testEnv.azureResourceGroup);
             verify(executionEngineMock).executeAsync(any(Callable.class), any(RetryStrategy.class));
 
         } catch (Exception e) {
@@ -1029,90 +1026,6 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
         }
     }
 
-    @Test
-    void removeStorageBlobRemovesEmptyJenkinsContainers() {
-        try {
-            final String fileName = "abc.txt";
-            final String data = "5gadfgbsdafsdg";
-            final String containerName_from_jenkins = "jnkshouldgetdeleted"; // we deploy the init script in containers starting with jnk
-            final String containerName_from_user = "notstartingwithjnk"; // we shouldn't delete containers not deployed by us
-
-            azureClient.resourceGroups()
-                    .define(testEnv.azureResourceGroup)
-                    .withRegion(testEnv.azureLocation)
-                    .create();
-            StorageAccount storageAccount = azureClient.storageAccounts().define(testEnv.azureStorageAccountName)
-                    .withRegion(testEnv.azureLocation)
-                    .withExistingResourceGroup(testEnv.azureResourceGroup)
-                    .withSku(StorageAccountSkuType.STANDARD_LRS)
-                    .create();
-
-            final String deletedContainerBlobURI = uploadFile(storageAccount, fileName, data, containerName_from_jenkins);
-            final String existingContainerBlobURI = uploadFile(storageAccount, fileName, data, containerName_from_user);
-
-            delegate.getStorage().removeBlob(new URI(deletedContainerBlobURI), testEnv.azureResourceGroup, false);
-            delegate.getStorage().removeBlob(new URI(existingContainerBlobURI), testEnv.azureResourceGroup, false);
-
-            assertFalse(containerExists(deletedContainerBlobURI)); // both container and blob are missing
-            assertTrue(containerExists(existingContainerBlobURI)); // the container is there, but the blob is missing
-            assertFalse(blobExists(existingContainerBlobURI));
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, null, e);
-            fail(e.getMessage());
-        }
-    }
-
-    //Add Test for global first, will add test for mooncake later
-    @Test
-    void getBlobEndpointSuffixForArmTemplateForGlobal() {
-        try {
-            azureClient.storageAccounts()
-                    .define(testEnv.azureStorageAccountName)
-                    .withRegion(testEnv.azureLocation)
-                    .withNewResourceGroup(testEnv.azureResourceGroup)
-                    .create();
-            StorageAccount storageAccount = azureClient.storageAccounts().getByResourceGroup(testEnv.azureResourceGroup, testEnv.azureStorageAccountName);
-            String endSuffix = AgentStorage.blobEndpointSuffix(storageAccount);
-            assertEquals(endSuffix, testEnv.blobEndpointSuffixForTemplate.get(TestEnvironment.AZUREPUBLIC));
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, null, e);
-            fail(e.getMessage());
-        }
-    }
-
-    @Test
-    void removeStorageBlobKeepsContainerIfNotEmpty() {
-        try {
-            final String fileName1 = "abc1.txt";
-            final String fileName2 = "abc2.txt";
-            final String data = "5gadfgbsdafsdg";
-            final String containerName = "jnkshouldgetdeleted";
-
-            azureClient.resourceGroups()
-                    .define(testEnv.azureResourceGroup)
-                    .withRegion(testEnv.azureLocation)
-                    .create();
-            StorageAccount storageAccount = azureClient.storageAccounts().define(testEnv.azureStorageAccountName)
-                    .withRegion(testEnv.azureLocation)
-                    .withExistingResourceGroup(testEnv.azureResourceGroup)
-                    .withSku(StorageAccountSkuType.STANDARD_LRS)
-                    .create();
-
-            final String blobToBeDeleted = uploadFile(storageAccount, fileName1, data, containerName);
-            final String notDeletedBlob = uploadFile(storageAccount, fileName2, data, containerName);
-
-            delegate.getStorage().removeBlob(new URI(blobToBeDeleted), testEnv.azureResourceGroup, false);
-
-            assertTrue(containerExists(blobToBeDeleted));
-            assertFalse(blobExists(blobToBeDeleted));
-            assertTrue(blobExists(notDeletedBlob));
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, null, e);
-            fail(e.getMessage());
-        }
-    }
-
-    //Add Test for global first, will add test for mooncake later
     @Test
     void createDeploymentWithExistingNSG() {
         try {
