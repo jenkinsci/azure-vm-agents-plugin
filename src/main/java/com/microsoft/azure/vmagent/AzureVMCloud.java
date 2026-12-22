@@ -1362,9 +1362,11 @@ public class AzureVMCloud extends Cloud {
             return false;
         }
         // the agents of a template Azure has no capacity for are held back with it, also from the templates with the
-        // same labels that it falls back to
+        // same labels that it falls back to, in any cloud: the template is the one of the agent's own cloud
         String templateName = agentNode.getTemplate() == null ? null : agentNode.getTemplate().getTemplateName();
-        AzureVMAgentTemplate deployedFrom = templateName == null ? null : getAzureAgentTemplate(templateName);
+        AzureVMCloud owner = agentNode.getCloud();
+        AzureVMAgentTemplate deployedFrom = templateName == null || owner == null ? null
+                : owner.getAzureAgentTemplate(templateName);
         if (deployedFrom != null && deployedFrom.retrieveTemplateProvisionStrategy().isNoCapacity()) {
             return false;
         }

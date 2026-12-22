@@ -162,8 +162,10 @@ class StoppedAndOfflineAgentsTest {
         heldBack.retrieveTemplateProvisionStrategy().noCapacity();
         AzureVMAgentTemplate fallback = new AzureVMAgentTemplate("fallback", null, null, null, null);
         fallback.setLabels("linux");
-        AzureVMCloud cloud = cloud(heldBack, stopped("pool-1", heldBack));
+        AzureVMComputer computer = stopped("pool-1", heldBack);
+        AzureVMCloud cloud = cloud(heldBack, computer);
         cloud.setVmTemplates(List.of(heldBack, fallback));
+        when(computer.getNode().getCloud()).thenReturn(cloud);
         List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();
 
         try (MockedStatic<AzureVMManagementServiceDelegate> azure =
@@ -173,6 +175,31 @@ class StoppedAndOfflineAgentsTest {
             azure.verifyNoInteractions();
         }
         assertThat(planned, is(empty()));
+    }
+
+    @Test
+    void whetherAStoppedAgentIsHeldBackIsDecidedByItsOwnCloud(JenkinsRule j) {
+        // held back in its own cloud, so not started for another cloud's template, which has no template of its name
+        AzureVMAgentTemplate heldBack = template();
+        heldBack.retrieveTemplateProvisionStrategy().noCapacity();
+        AzureVMAgentTemplate other = new AzureVMAgentTemplate("other", null, null, null, null);
+        other.setLabels("linux");
+        AzureVMComputer computer = stopped("pool-1", heldBack);
+        AzureVMCloud owner = new AzureVMCloud("owner", null, null);
+        owner.setVmTemplates(List.of(heldBack));
+        when(computer.getNode().getCloud()).thenReturn(owner);
+        AzureVMCloud cloud = cloud(other, computer);
+        assertThat(cloud.hasReusableAgent(other, cloud.computers()), is(false));
+
+        // and not held back for another cloud's template of the same name that is
+        AzureVMAgentTemplate sameName = template();
+        sameName.retrieveTemplateProvisionStrategy().noCapacity();
+        AzureVMComputer available = stopped("pool-2", template());
+        AzureVMCloud availableOwner = new AzureVMCloud("available", null, null);
+        availableOwner.setVmTemplates(List.of(template()));
+        when(available.getNode().getCloud()).thenReturn(availableOwner);
+        AzureVMCloud elsewhere = cloud(sameName, available);
+        assertThat(elsewhere.hasReusableAgent(other, elsewhere.computers()), is(true));
     }
 
     @Test
