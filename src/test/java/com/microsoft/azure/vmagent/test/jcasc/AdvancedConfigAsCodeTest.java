@@ -91,14 +91,14 @@ class AdvancedConfigAsCodeTest {
 
         List<DataDisk> dataDisks = template.getDataDisks();
         assertThat(dataDisks.size(), is(2));
-        assertThat(dataDisks.get(1).getIops(), is(5000));
-        assertThat(dataDisks.get(1).getThroughputMBps(), is(200));
+        assertThat(dataDisks.get(1).getDiskType().getIops(), is(5000));
+        assertThat(dataDisks.get(1).getDiskType().getThroughputMBps(), is(200));
         assertThat(dataDisks.get(1).hasPerformance(), is(true));
         
         DataDisk dataDisk = dataDisks.get(0);
         assertThat(dataDisk.getDiskSize(), is(10));
-        assertThat(dataDisk.getDiskCache(), is("ReadWrite"));
-        assertThat(dataDisk.getStorageAccountType(), is("Premium_LRS"));
+        assertThat(dataDisk.getDiskType().getDiskCache(), is("ReadWrite"));
+        assertThat(dataDisk.getDiskType().getSku(), is("Premium_LRS"));
 
         AzureVMCloudRetensionStrategy retentionStrategy = (AzureVMCloudRetensionStrategy) template.getRetentionStrategy();
         assertThat(retentionStrategy.getIdleTerminationMinutes(), is(40L));

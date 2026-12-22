@@ -1,9 +1,19 @@
 package com.microsoft.azure.vmagent;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 
+import com.microsoft.azure.vmagent.disktype.PerformanceDataDiskType;
+import com.microsoft.azure.vmagent.disktype.PremiumSSD;
+import com.microsoft.azure.vmagent.disktype.PremiumSSDv2;
+import com.microsoft.azure.vmagent.disktype.StandardHDD;
+import com.microsoft.azure.vmagent.disktype.UltraDisk;
 import hudson.util.FormValidation;
+import jenkins.model.Jenkins;
 import org.junit.jupiter.api.Test;
 
 class DataDiskTest {
@@ -18,33 +28,65 @@ class DataDiskTest {
     }
 
     @Test
-    void ultraDisksAreOfferedAndCachingIsRejectedForThem() {
-        DataDisk.DescriptorImpl descriptor = new DataDisk.DescriptorImpl();
+    void aDiskHasTheTypeOfItsSku() {
+        DataDisk premium = new DataDisk(64, "ReadOnly", "Premium_LRS");
+        assertThat(premium.getDiskType(), instanceOf(PremiumSSD.class));
+        assertThat(premium.getDiskType().getDiskCache(), is("ReadOnly"));
 
-        assertThat(descriptor.doFillStorageAccountTypeItems().stream().anyMatch(o -> o.value.equals("UltraSSD_LRS")),
-                is(true));
-        assertThat(descriptor.doCheckStorageAccountType("UltraSSD_LRS", "ReadOnly").kind,
-                is(FormValidation.Kind.ERROR));
-        assertThat(descriptor.doCheckStorageAccountType("UltraSSD_LRS", "None").kind, is(FormValidation.Kind.OK));
+        DataDisk ultra = new DataDisk(64, null, "UltraSSD_LRS");
+        assertThat(ultra.getDiskType(), instanceOf(UltraDisk.class));
+        assertThat(ultra.getDiskType().getSku(), is("UltraSSD_LRS"));
+
+        DataDisk standard = new DataDisk(64);
+        assertThat(standard.getDiskType(), instanceOf(StandardHDD.class));
+        assertThat(standard.getDiskType().getSku(), is("Standard_LRS"));
+        assertThat(standard.getDiskType().getDiskCache(), is("None"));
     }
 
     @Test
-    void performanceIsOnlyForPremiumV2AndUltraDisks() {
-        DataDisk.DescriptorImpl descriptor = new DataDisk.DescriptorImpl();
-        assertThat(descriptor.doCheckIops("5000", "UltraSSD_LRS").kind, is(FormValidation.Kind.OK));
-        assertThat(descriptor.doCheckIops("", "UltraSSD_LRS").kind, is(FormValidation.Kind.OK));
-        assertThat(descriptor.doCheckIops("0", "UltraSSD_LRS").kind, is(FormValidation.Kind.ERROR));
-        assertThat(descriptor.doCheckThroughputMBps("lots", "PremiumV2_LRS").kind, is(FormValidation.Kind.ERROR));
-        assertThat(descriptor.doCheckThroughputMBps("200", "Premium_LRS").kind, is(FormValidation.Kind.WARNING));
+    void onlyPremiumV2AndUltraDisksHavePerformance() {
+        assertThat(new DataDisk(64, null, "Premium_LRS").hasPerformance(), is(false));
 
-        DataDisk premium = new DataDisk(64, null, "Premium_LRS");
-        premium.setIops(5000);
-        assertThat(premium.hasPerformance(), is(false));
-        DataDisk ultra = new DataDisk(64, null, "UltraSSD_LRS");
+        DataDisk ultra = new DataDisk(64);
+        UltraDisk type = new UltraDisk();
+        ultra.setDiskType(type);
         assertThat(ultra.hasPerformance(), is(false));
-        ultra.setThroughputMBps(200);
+        type.setThroughputMBps(200);
         assertThat(ultra.hasPerformance(), is(true));
-        ultra.setThroughputMBps(0);
-        assertThat(ultra.getThroughputMBps() == null, is(true));
+        type.setThroughputMBps(0);
+        assertThat(ultra.getDiskType().getThroughputMBps(), nullValue());
+
+        DataDisk v2 = new DataDisk(64);
+        PremiumSSDv2 v2Type = new PremiumSSDv2();
+        v2Type.setIops(3000);
+        v2.setDiskType(v2Type);
+        assertThat(v2.getDiskType().getIops(), is(3000));
+        assertThat(v2.getDiskType().getSku(), is("PremiumV2_LRS"));
+    }
+
+    @Test
+    void theIopsAndThroughputMustBePositive() {
+        UltraDisk.DescriptorImpl descriptor = new UltraDisk.DescriptorImpl();
+        assertThat(descriptor.doCheckIops("5000").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckIops("").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckIops("0").kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckThroughputMBps("lots").kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor, instanceOf(PerformanceDataDiskType.PerformanceDataDiskTypeDescriptor.class));
+    }
+
+    @Test
+    void aDiskSavedBeforeDiskTypesIsReadWithTheTypeOfItsSku() {
+        DataDisk disk = (DataDisk) Jenkins.XSTREAM2.fromXML("<com.microsoft.azure.vmagent.DataDisk>"
+                + "<diskSize>64</diskSize><diskCache>ReadOnly</diskCache>"
+                + "<storageAccountType>UltraSSD_LRS</storageAccountType><iops>5000</iops>"
+                + "<throughputMBps>200</throughputMBps></com.microsoft.azure.vmagent.DataDisk>");
+
+        assertThat(disk.getDiskType(), instanceOf(UltraDisk.class));
+        assertThat(disk.getDiskType().getIops(), is(5000));
+        assertThat(disk.getDiskType().getThroughputMBps(), is(200));
+        assertThat(disk.getDeployedDiskCache(), is("None"));
+        String saved = Jenkins.XSTREAM2.toXML(disk);
+        assertThat(saved, containsString("<diskType class=\"com.microsoft.azure.vmagent.disktype.UltraDisk\">"));
+        assertThat(saved, not(containsString("<storageAccountType>")));
     }
 }

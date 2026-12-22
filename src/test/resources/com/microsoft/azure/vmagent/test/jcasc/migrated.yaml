@@ -31,8 +31,9 @@ jenkins:
             credentialsId: "admin-cred"
             dataDisks:
               - diskSize: 10
-                diskCache: "ReadWrite"
-                storageAccountType: "Premium_LRS"
+                diskType:
+                  premiumSSD:
+                    diskCache: "ReadWrite"
             doNotUseMachineIfInitFails: true
             enableMSI: true
             enableUAMI: false

@@ -665,7 +665,7 @@ final class DeploymentTemplate {
             disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
             disk.put("diskSizeGB", dataDisk.getDiskSize());
             disk.put("lun", lun++);
-            disk.putObject("managedDisk").put("storageAccountType", dataDisk.getStorageAccountType());
+            disk.putObject("managedDisk").put("storageAccountType", dataDisk.getDiskType().getSku());
         }
         return disks;
     }
@@ -704,7 +704,7 @@ final class DeploymentTemplate {
             DataDisk dataDisk = template.getDataDisks().get(i);
             ObjectNode disk = resource("Microsoft.Compute/disks", DISK_API_VERSION, "[" + dataDiskName(i) + "]",
                     true);
-            disk.putObject("sku").put("name", dataDisk.getStorageAccountType());
+            disk.putObject("sku").put("name", dataDisk.getDiskType().getSku());
             // Premium SSD v2 and Ultra disks are zonal, in the zone of the VM
             if (template.getAvailabilityType() instanceof AvailabilityZone zone
                     && StringUtils.isNotBlank(zone.getZone())
@@ -714,11 +714,11 @@ final class DeploymentTemplate {
             ObjectNode diskProperties = disk.putObject("properties");
             diskProperties.putObject("creationData").put("createOption", DiskCreateOptionTypes.EMPTY.toString());
             diskProperties.put("diskSizeGB", dataDisk.getDiskSize());
-            if (dataDisk.getIops() != null) {
-                diskProperties.put("diskIOPSReadWrite", dataDisk.getIops());
+            if (dataDisk.getDiskType().getIops() != null) {
+                diskProperties.put("diskIOPSReadWrite", dataDisk.getDiskType().getIops());
             }
-            if (dataDisk.getThroughputMBps() != null) {
-                diskProperties.put("diskMBpsReadWrite", dataDisk.getThroughputMBps());
+            if (dataDisk.getDiskType().getThroughputMBps() != null) {
+                diskProperties.put("diskMBpsReadWrite", dataDisk.getDiskType().getThroughputMBps());
             }
             disk.set("tags", tags(false));
             disks.add(disk);

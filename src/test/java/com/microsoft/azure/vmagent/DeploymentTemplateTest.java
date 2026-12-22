@@ -41,6 +41,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.microsoft.azure.vmagent.availability.AvailabilitySet;
+import com.microsoft.azure.vmagent.disktype.PerformanceDataDiskType;
+import com.microsoft.azure.vmagent.disktype.PremiumSSDv2;
+import com.microsoft.azure.vmagent.disktype.UltraDisk;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.availability.AvailabilityZone;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
@@ -282,12 +285,9 @@ class DeploymentTemplateTest {
                         "/subscriptions/sub/resourceGroups/network-rg/providers/Microsoft.Network/publicIPPrefixes/ci"))),
                 of("linux-disk-performance", all(image(ubuntu()), linux(), t -> {
                     t.setAvailabilityType(new AvailabilityZone("2"));
-                    DataDisk ultra = new DataDisk(64, "None", "UltraSSD_LRS");
-                    ultra.setIops(5000);
-                    ultra.setThroughputMBps(200);
-                    DataDisk premiumV2 = new DataDisk(128, null, "PremiumV2_LRS");
-                    premiumV2.setIops(4000);
-                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"), ultra, premiumV2));
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
+                            performanceDisk(64, new UltraDisk(), 5000, 200),
+                            performanceDisk(128, new PremiumSSDv2(), 4000, null)));
                 })),
                 of("linux-ultra-disk", all(image(ubuntu()), linux(), t -> {
                     t.setAvailabilityType(new AvailabilityZone("1"));
@@ -433,9 +433,7 @@ class DeploymentTemplateTest {
                 "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
         template.setStorageAccount(new ExistingStorageAccount("agentstore"));
         template.setAvailabilityType(new AvailabilityZone(AvailabilityZone.AZURE_SELECTED));
-        DataDisk ultra = new DataDisk(64, null, "UltraSSD_LRS");
-        ultra.setIops(5000);
-        template.setDataDisks(List.of(ultra));
+        template.setDataDisks(List.of(performanceDisk(64, new UltraDisk(), 5000, null)));
         cloud.setVmTemplates(List.of(template));
         DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
         inputs.vmBaseName = "agent";
@@ -530,5 +528,14 @@ class DeploymentTemplateTest {
         return json.replace(info.getDeploymentName(), "<deployment>")
                 .replace(jenkins.model.Jenkins.get().getRootUrl(), "<jenkins url>/")
                 .replace(info.getVmBaseName(), "<vm>") + "\n";
+    }
+
+    private static DataDisk performanceDisk(int size, PerformanceDataDiskType type, Integer iops,
+                                            Integer throughputMBps) {
+        type.setIops(iops);
+        type.setThroughputMBps(throughputMBps);
+        DataDisk disk = new DataDisk(size);
+        disk.setDiskType(type);
+        return disk;
     }
 }
