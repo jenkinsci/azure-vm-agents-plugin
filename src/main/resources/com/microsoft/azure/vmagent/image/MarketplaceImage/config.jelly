@@ -1,0 +1,15 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="${%Publisher}" field="publisher" help="/plugin/azure-vm-agents/help-imageReference.html">
+    <f:textbox clazz="required" checkMessage="${%Required}"/>
+  </f:entry>
+  <f:entry title="${%Offer}" field="offer" help="/plugin/azure-vm-agents/help-imageReference.html">
+    <f:textbox clazz="required" checkMessage="${%Required}"/>
+  </f:entry>
+  <f:entry title="${%SKU}" field="sku" help="/plugin/azure-vm-agents/help-imageReference.html">
+    <f:textbox clazz="required" checkMessage="${%Required}"/>
+  </f:entry>
+  <f:entry title="${%Version}" field="version" help="/plugin/azure-vm-agents/help-imageReference.html">
+    <f:textbox default="latest"/>
+  </f:entry>
+</j:jelly>

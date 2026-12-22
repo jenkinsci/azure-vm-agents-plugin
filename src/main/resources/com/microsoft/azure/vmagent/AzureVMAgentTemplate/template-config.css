@@ -17,6 +17,14 @@
   display: none;
 }
 
+.azure-vm-launcher[hidden] {
+  display: none;
+}
+
 .azure-vm-operating-system:not(.azure-vm-operating-system--inbound) .azure-vm-agent-service {
+  display: none;
+}
+
+.azure-vm-template--built-in .azure-vm-init-script-entry .validation-error-area {
   display: none;
 }

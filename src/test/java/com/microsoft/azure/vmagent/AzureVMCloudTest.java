@@ -3,11 +3,24 @@ package com.microsoft.azure.vmagent;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 
+import com.microsoft.azure.vmagent.util.AzureUtil;
 import java.util.Collections;
 import java.util.Map;
+import net.sf.json.JSONObject;
 import org.junit.jupiter.api.Test;
 
 class AzureVMCloudTest {
+
+    @Test
+    void verifyChecksTheDeploymentTimeoutAsSubmitted() {
+        String zero = AzureVMCloud.DescriptorImpl.submittedDeploymentTimeout(
+                JSONObject.fromObject("{\"deploymentTimeout\": \"0\"}"));
+        assertThat(zero, equalTo("0"));
+        assertThat(AzureUtil.isValidTimeOut(zero), equalTo(false));
+        String empty = AzureVMCloud.DescriptorImpl.submittedDeploymentTimeout(new JSONObject());
+        assertThat(AzureUtil.isValidTimeOut(empty), equalTo(true));
+    }
+
 
     @Test
     void setCurrentVirtualMachineCountGivenNullThenSetsNull() {
@@ -280,8 +293,7 @@ class AzureVMCloudTest {
     }
 
     private static AzureVMAgentTemplate mkTemplate(final String templateName) {
-        return new AzureVMAgentTemplate(templateName, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, false);
+        return new AzureVMAgentTemplate(templateName, null, null, null, null);
     }
 
     private static AzureVMCloud mkInstance(int maxVMsLimitForCloud) {

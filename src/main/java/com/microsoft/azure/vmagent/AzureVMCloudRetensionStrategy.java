@@ -151,10 +151,21 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
         return DESCRIPTOR;
     }
 
+    @Override
+    public boolean equals(Object o) {
+        return this == o || o instanceof AzureVMCloudRetensionStrategy that
+                && idleTerminationMinutes == that.idleTerminationMinutes;
+    }
+
+    @Override
+    public int hashCode() {
+        return Long.hashCode(idleTerminationMinutes);
+    }
+
     @Extension
     public static final DescriptorImpl DESCRIPTOR = new DescriptorImpl();
 
-    @Symbol("azureVMCloudRetentionStrategy") //  TODO evaluate impact of renaming class to fix the default symbol name
+    @Symbol({"idle", "azureVMCloudRetentionStrategy"})
     public static class DescriptorImpl extends Descriptor<RetentionStrategy<?>> {
         @Override @NonNull
         public String getDisplayName() {

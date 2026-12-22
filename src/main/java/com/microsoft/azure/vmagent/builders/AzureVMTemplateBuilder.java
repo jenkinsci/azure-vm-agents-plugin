@@ -3,15 +3,19 @@ package com.microsoft.azure.vmagent.builders;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMManagementServiceDelegate;
+import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.AzureOSConfiguration;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
+import com.microsoft.azure.vmagent.resources.NewStorageAccount;
 import com.microsoft.azure.vmagent.util.Constants;
 import java.util.Map;
 import jenkins.model.Jenkins;
+import org.apache.commons.lang3.math.NumberUtils;
 
 public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplateBuilder> {
 
@@ -49,6 +53,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         fluent.withWorkspace(template.getAgentWorkspace());
         fluent.withShutdownOnIdle(template.isShutdownOnIdle());
         fluent.withMaxVirtualMachinesLimit(template.getMaxVirtualMachinesLimit());
+        fluent.withMaximumDeploymentSize(template.getMaximumDeploymentSize());
 
         copyImageAndOperatingSystem(template);
         fluent.withTags(template.getTags());
@@ -80,6 +85,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         fluent.withWorkspace(template.getAgentWorkspace());
         fluent.withShutdownOnIdle(template.isShutdownOnIdle());
         fluent.withMaxVirtualMachinesLimit(template.getMaxVirtualMachinesLimit());
+        fluent.withMaximumDeploymentSize(template.getMaximumDeploymentSize());
 
         copyImageAndOperatingSystem(template);
         fluent.withTags(template.getTags());
@@ -111,65 +117,64 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
             launcher = azureSSHLauncher;
         }
 
-        AzureVMAgentTemplate azureVMAgentTemplate = new AzureVMAgentTemplate(
-                fluent.getName(),
-                fluent.getDescription(),
-                fluent.getLabels(),
-                fluent.getLocation(),
-                null,
-                fluent.getVirtualMachineSize(),
-                fluent.getStorageAccountNameReferenceType(),
-                fluent.getStorageAccountType(),
-                fluent.getNewStorageAccountName(),
-                fluent.getExistingStorageAccountName(),
-                fluent.getDiskType(),
-                fluent.getAdvancedImage().getNoOfParallelJobs(),
-                fluent.getUsageMode(),
-                fluent.getImageTopLevelType(),
-                new AzureVMAgentTemplate.ImageReferenceTypeClass(fluent.getAdvancedImage().getImage(),
-                        fluent.getAdvancedImage().getImageId(),
-                        fluent.getAdvancedImage().getImagePublisher(),
-                        fluent.getAdvancedImage().getImageOffer(),
-                        fluent.getAdvancedImage().getImageSku(),
-                        fluent.getAdvancedImage().getImageVersion(),
-                        fluent.getAdvancedImage().getGalleryName(),
-                        fluent.getAdvancedImage().getGalleryImageDefinition(),
-                        fluent.getAdvancedImage().getGalleryImageVersion(),
-                        fluent.getAdvancedImage().getGallerySubscriptionId(),
-                        fluent.getAdvancedImage().getGalleryResourceGroup()),
-                launcher,
-                fluent.getAdvancedImage().getInitScript(),
-                fluent.getAdvancedImage().getTerminateScript(),
-                fluent.getCredentialsId(),
-                fluent.getAdvancedImage().getVirtualNetworkName(),
-                fluent.getAdvancedImage().getVirtualNetworkResourceGroupName(),
-                fluent.getAdvancedImage().getSubnetName(),
-                fluent.getAdvancedImage().getNsgName(),
-                fluent.getWorkspace(),
-                fluent.getAdvancedImage().getJvmOptions(),
-                fluent.getRetentionStrategy(),
-                fluent.getAdvancedImage().isDoNotUseMachineIfInitFails()
-                );
+        AdvancedImage advanced = fluent.getAdvancedImage();
+        AzureVMAgentTemplate azureVMAgentTemplate = new AzureVMAgentTemplate(fluent.getName(), fluent.getLocation(),
+                fluent.getVirtualMachineSize(), fluent.getCredentialsId(), buildImage());
+        azureVMAgentTemplate.setTemplateDesc(fluent.getDescription());
+        azureVMAgentTemplate.setLabels(fluent.getLabels());
+        azureVMAgentTemplate.setStorageAccountType(fluent.getStorageAccountType());
+        azureVMAgentTemplate.setStorageAccount(
+                Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(fluent.getStorageAccountNameReferenceType())
+                        ? new ExistingStorageAccount(fluent.getExistingStorageAccountName())
+                        : new NewStorageAccount(fluent.getNewStorageAccountName()));
+        azureVMAgentTemplate.setDiskType(fluent.getDiskType());
+        azureVMAgentTemplate.setNoOfParallelJobs(NumberUtils.toInt(advanced.getNoOfParallelJobs(), 1));
+        azureVMAgentTemplate.setUsageMode(fluent.getUsageMode());
+        azureVMAgentTemplate.setLauncher(launcher);
+        azureVMAgentTemplate.setInitScript(advanced.getInitScript());
+        azureVMAgentTemplate.setTerminateScript(advanced.getTerminateScript());
+        azureVMAgentTemplate.setVirtualNetworkName(advanced.getVirtualNetworkName());
+        azureVMAgentTemplate.setVirtualNetworkResourceGroupName(advanced.getVirtualNetworkResourceGroupName());
+        azureVMAgentTemplate.setSubnetName(advanced.getSubnetName());
+        azureVMAgentTemplate.setNsgName(advanced.getNsgName());
+        azureVMAgentTemplate.setAgentWorkspace(fluent.getWorkspace());
+        azureVMAgentTemplate.setJvmOptions(advanced.getJvmOptions());
+        azureVMAgentTemplate.setRetentionStrategy(fluent.getRetentionStrategy());
+        azureVMAgentTemplate.setDoNotUseMachineIfInitFails(advanced.isDoNotUseMachineIfInitFails());
         azureVMAgentTemplate.setOperatingSystem(mergeOperatingSystem(buildOperatingSystem()));
         azureVMAgentTemplate.setShutdownOnIdle(fluent.isShutdownOnIdle());
         azureVMAgentTemplate.setEphemeralOSDisk(fluent.isEphemeralOSDisk());
         azureVMAgentTemplate.setOsDiskSize(fluent.getOsDiskSize());
         azureVMAgentTemplate.setOsDiskStorageAccountType(fluent.getOSDiskStorageAccountType());
         azureVMAgentTemplate.setTemplateDisabled(fluent.getAdvancedImage().isTemplateDisabled());
-        azureVMAgentTemplate.setBuiltInImage(fluent.getBuiltInImage().getBuiltInImage());
-        azureVMAgentTemplate.setInstallGit(fluent.getBuiltInImage().isInstallGit());
-        azureVMAgentTemplate.setInstallMaven(fluent.getBuiltInImage().isInstallMaven());
-        azureVMAgentTemplate.setInstallDocker(fluent.getBuiltInImage().isInstallDocker());
-        azureVMAgentTemplate.setInstallQemu(fluent.getBuiltInImage().isInstallQemu());
         azureVMAgentTemplate.setUsePrivateIP(fluent.getAdvancedImage().isUsePrivateIP());
         azureVMAgentTemplate.setEnableMSI(fluent.getAdvancedImage().isEnableMSI());
         azureVMAgentTemplate.setEnableUAMI(fluent.getAdvancedImage().isEnableUAMI());
         azureVMAgentTemplate.setUamiID(fluent.getAdvancedImage().getUamiID());
         azureVMAgentTemplate.setMaxVirtualMachinesLimit(fluent.getMaxVirtualMachinesLimit());
+        azureVMAgentTemplate.setMaximumDeploymentSize(fluent.getMaximumDeploymentSize());
         azureVMAgentTemplate.setTags(fluent.getCloudTags());
-        azureVMAgentTemplate.getImageReference().setGalleryImageSpecialized(
-            fluent.getAdvancedImage().getGalleryImageSpecialized());
         return azureVMAgentTemplate;
+    }
+
+    private AzureImage buildImage() {
+        if (Constants.IMAGE_TOP_LEVEL_BASIC.equals(fluent.getImageTopLevelType())) {
+            BuiltInImage builtIn = fluent.getBuiltInImage();
+            var image = new com.microsoft.azure.vmagent.image.BuiltInImage(builtIn.getBuiltInImage());
+            image.setInstallGit(builtIn.isInstallGit());
+            image.setInstallMaven(builtIn.isInstallMaven());
+            image.setInstallDocker(builtIn.isInstallDocker());
+            image.setInstallQemu(builtIn.isInstallQemu());
+            return image;
+        }
+        AdvancedImage advanced = fluent.getAdvancedImage();
+        AzureVMAgentTemplate.ImageReferenceTypeClass reference = new AzureVMAgentTemplate.ImageReferenceTypeClass(
+                advanced.getImage(), advanced.getImageId(), advanced.getImagePublisher(), advanced.getImageOffer(),
+                advanced.getImageSku(), advanced.getImageVersion(), advanced.getGalleryName(),
+                advanced.getGalleryImageDefinition(), advanced.getGalleryImageVersion(),
+                advanced.getGallerySubscriptionId(), advanced.getGalleryResourceGroup());
+        reference.setGalleryImageSpecialized(advanced.getGalleryImageSpecialized());
+        return AzureImage.fromImageReference(reference);
     }
 
     /**

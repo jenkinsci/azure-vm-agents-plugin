@@ -1,5 +1,7 @@
 package com.microsoft.azure.vmagent.test.datamigration;
 
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMManagementServiceDelegate;
@@ -153,10 +155,7 @@ class OperatingSystemMigrationTest {
 
     @Test
     void builtInImageSettingsAreNotResetForNewTemplates(JenkinsRule j) {
-        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
-                "new", null, "linux", null, null, null, null, null, null, null, null, "4",
-                null, "basic", null, null, null, null, null, null, null, null, null, null, null,
-                null, false);
+        AzureVMAgentTemplate template = template("new", "linux", "basic", 4, null);
         template.setBuiltInImage("Ubuntu 24.04 LTS");
         template.setEnableMSI(true);
 
@@ -170,10 +169,7 @@ class OperatingSystemMigrationTest {
 
     @Test
     void copyingABuiltInTemplateKeepsItsSettings(JenkinsRule j) {
-        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
-                "original", null, "windows", null, null, null, "new", null, null, null, null, "4",
-                null, "basic", null, null, null, null, null, null, null, null, null, null, "-Xmx1g",
-                null, false);
+        AzureVMAgentTemplate template = template("original", "windows", "basic", 4, "-Xmx1g");
         template.setBuiltInImage("Windows Server 2022");
         template.setEnableUAMI(true);
         template.setUamiID("/subscriptions/x/uami");
@@ -199,10 +195,7 @@ class OperatingSystemMigrationTest {
 
     @Test
     void builderOverridesApplyToACopiedTemplate(JenkinsRule j) {
-        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
-                "original", null, "linux", null, null, null, "new", null, null, null, null, "1",
-                null, "advanced", null, null, null, null, null, null, null, null, null, null, null,
-                null, false);
+        AzureVMAgentTemplate template = template("original", "linux", "advanced", 1, null);
         LinuxOSConfiguration linux = new LinuxOSConfiguration();
         linux.setExecuteInitScriptAsRoot(true);
         linux.setLicenseType("RHEL_BYOS");
@@ -237,10 +230,7 @@ class OperatingSystemMigrationTest {
 
     @Test
     void failingComesFromTheProvisioningState(JenkinsRule j) {
-        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
-                "status", null, "linux", null, null, null, null, null, null, null, null, "1",
-                null, "basic", null, null, null, null, null, null, null, null, null, null, null,
-                null, false);
+        AzureVMAgentTemplate template = template("status", "linux", "basic", 1, null);
         assertThat(template.isProvisioningFailing(), is(false));
 
         // cloud verification fails without status details
@@ -284,10 +274,7 @@ class OperatingSystemMigrationTest {
 
     @Test
     void ubuntu2004IsReplacedWith2204(JenkinsRule j) {
-        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
-                "old-ubuntu", null, "linux", null, null, null, null, null, null, null, null, "1",
-                null, "basic", null, null, null, null, null, null, null, null, null, null, null,
-                null, false);
+        AzureVMAgentTemplate template = template("old-ubuntu", "linux", "basic", 1, null);
         template.setBuiltInImage("Ubuntu 24.04 LTS");
         String xml = Items.XSTREAM2.toXML(template).replace("Ubuntu 24.04 LTS", "Ubuntu 20.04 LTS");
 
@@ -323,7 +310,8 @@ class OperatingSystemMigrationTest {
 
         AzureVMAgentTemplate.DescriptorImpl descriptor =
                 j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
-        ListBoxModel offered = descriptor.getBuiltInImageItems(null);
+        BuiltInImage.DescriptorImpl builtIn = j.jenkins.getDescriptorByType(BuiltInImage.DescriptorImpl.class);
+        ListBoxModel offered = builtIn.getNameItems(null);
         assertThat(offered.get(0).value, is("Ubuntu 26.04 LTS"));
         List<String> values = offered.stream().map(option -> option.value).toList();
         assertThat(values, not(hasItem("Ubuntu 20.04 LTS")));
@@ -332,11 +320,21 @@ class OperatingSystemMigrationTest {
 
         // still shown, and selected, for a template that uses Windows Server 2016
         template.setBuiltInImage("Windows Server 2016");
-        ListBoxModel.Option windows2016 = descriptor.getBuiltInImageItems(template).stream()
+        ListBoxModel.Option windows2016 = builtIn.getNameItems(template.getImage()).stream()
                 .filter(option -> option.value.equals("Windows Server 2016")).findFirst().orElseThrow();
         assertThat(windows2016.selected, is(true));
         assertThat(windows2016.name, containsString("no longer supported"));
         assertThat(AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.keySet(), hasItem("Ubuntu 26.04 LTS"));
+    }
+
+    private static AzureVMAgentTemplate template(String name, String labels, String imageTopLevelType,
+                                                 int executors, String jvmOptions) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(name, null, null, null,
+                "basic".equals(imageTopLevelType) ? new BuiltInImage(null) : new MarketplaceImage("p", "o", "s"));
+        template.setLabels(labels);
+        template.setNoOfParallelJobs(executors);
+        template.setJvmOptions(jvmOptions);
+        return template;
     }
 
     private static Map<String, AzureVMAgentTemplate> templates(JenkinsRule j) {

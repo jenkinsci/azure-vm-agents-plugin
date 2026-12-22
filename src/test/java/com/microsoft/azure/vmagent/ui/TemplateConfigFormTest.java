@@ -7,6 +7,8 @@ import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
+import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.cloudbees.jenkins.plugins.sshcredentials.impl.BasicSSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.CredentialsScope;
@@ -18,7 +20,6 @@ import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
-import org.htmlunit.html.HtmlRadioButtonInput;
 import org.htmlunit.html.HtmlSelect;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -30,6 +31,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
 
 /**
  * Saving the agent template form keeps the operating system specific settings.
@@ -95,14 +97,23 @@ class TemplateConfigFormTest {
             assertThat(os.isDisabled(), is(false));
             assertThat(os.getSelectedOptions().get(0).getText(), is("Linux"));
 
-            HtmlRadioButtonInput builtIn = page.querySelector("input.radio-block-control[value='basic']");
-            builtIn.click();
-            HtmlSelect builtInImage = form.getSelectByName("_.builtInImage");
+            HtmlElement launcher = page.querySelector(".azure-vm-launcher");
+            assertThat(launcher.hasAttribute("hidden"), is(false));
+
+            HtmlSelect imageType = page.querySelector(".azure-vm-image select.dropdownList");
+            imageType.setSelectedAttribute(imageType.getOptionByText("Built-in image"), true);
+            wc.waitForBackgroundJavaScript(1000);
+            HtmlSelect builtInImage = page.querySelector(".azure-vm-built-in-image select");
             builtInImage.setSelectedAttribute("Windows Server 2022", true);
             wc.waitForBackgroundJavaScript(1000);
 
             assertThat(os.getSelectedOptions().get(0).getText(), is("Windows"));
             assertThat(os.isDisabled(), is(true));
+            // built-in images are always launched over SSH
+            assertThat(launcher.hasAttribute("hidden"), is(true));
+            // and install Java, so an empty init script is not warned about
+            assertThat(form.getAttribute("class"), containsString("azure-vm-template--built-in"));
+            assertThat(page.querySelector(".azure-vm-init-script-entry"), notNullValue());
 
             j.submit(form);
         }
@@ -145,7 +156,7 @@ class TemplateConfigFormTest {
             form.getInputByName("name").setValue("brand-new");
             HtmlPage template = j.submit(form);
 
-            HtmlSelect builtInImage = template.getFormByName("config").getSelectByName("_.builtInImage");
+            HtmlSelect builtInImage = template.querySelector(".azure-vm-built-in-image select");
             assertThat(builtInImage.getOptionSize(), is(6));
             assertThat(builtInImage.getSelectedOptions().get(0).getValueAttribute(), is(Constants.UBUNTU_2604_LTS));
         }
@@ -238,11 +249,17 @@ class TemplateConfigFormTest {
 
         AzureVMAgentTemplate.DescriptorImpl template =
                 j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        // for every image, the form hides it for built-in images
+        assertThat(template.doCheckInitScript("").renderHtml(), containsString("Java"));
+        assertThat(template.doCheckInitScript("apt-get install -y openjdk-21-jre").renderHtml(),
+                not(containsString("Java")));
         assertThat(template.doCheckEphemeralOSDisk(true, Constants.DISK_UNMANAGED).kind,
                 is(FormValidation.Kind.ERROR));
         assertThat(template.doCheckEphemeralOSDisk(true, Constants.DISK_MANAGED).kind, is(FormValidation.Kind.OK));
-        assertThat(template.doCheckUseEntraIdForStorageAccount(true, false).kind, is(FormValidation.Kind.ERROR));
-        assertThat(template.doCheckUseEntraIdForStorageAccount(true, true).kind, is(FormValidation.Kind.OK));
+        ExistingStorageAccount.DescriptorImpl storage =
+                j.jenkins.getDescriptorByType(ExistingStorageAccount.DescriptorImpl.class);
+        assertThat(storage.doCheckUseEntraId(true, false).kind, is(FormValidation.Kind.ERROR));
+        assertThat(storage.doCheckUseEntraId(true, true).kind, is(FormValidation.Kind.OK));
 
         AutoLogon.DescriptorImpl autoLogon = j.jenkins.getDescriptorByType(AutoLogon.DescriptorImpl.class);
         SystemCredentialsProvider.getInstance().getCredentials().add(new BasicSSHUserPrivateKey(
@@ -251,6 +268,25 @@ class TemplateConfigFormTest {
                 CredentialsScope.SYSTEM, "password", null, "user", "password-123456"));
         assertThat(autoLogon.doCheckScript("ssh-key").kind, is(FormValidation.Kind.ERROR));
         assertThat(autoLogon.doCheckScript("password").kind, is(FormValidation.Kind.OK));
+    }
+
+    @Test
+    @LocalData
+    void cloudRoundTrip(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/configure");
+            HtmlSelect resourceGroup = page.querySelector("select.dropdownList");
+            assertThat(resourceGroup.getSelectedOptions().get(0).getText(), is("Create new"));
+            j.submit(page.getFormByName("config"));
+        }
+
+        AzureVMCloud cloud = (AzureVMCloud) j.jenkins.clouds.get(0);
+        assertThat(cloud.getResourceGroup(), is(new NewResourceGroup("an-rg")));
+        assertThat(cloud.getResourceGroupName(), is("an-rg"));
+        assertThat(cloud.getMaxVirtualMachinesLimit(), is(10));
+        assertThat(cloud.getVmTemplates().size(), is(4));
+        // the generated storage account name is kept
+        assertThat(template(j, "basic-linux").getStorageAccountName(), is("storageaccount"));
     }
 
     private static void submit(JenkinsRule j, String templateName) throws Exception {

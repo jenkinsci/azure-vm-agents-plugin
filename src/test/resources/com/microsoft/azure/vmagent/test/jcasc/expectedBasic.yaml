@@ -1,28 +1,21 @@
 - azureVM:
     azureCredentialsId: "azure-cred"
-    deploymentTimeout: 1200
-    maxVirtualMachinesLimit: 10
     name: "azure"
-    newResourceGroupName: "vm-agent"
-    resourceGroupReferenceType: "new"
+    resourceGroup:
+      new:
+        name: "vm-agent"
     vmTemplates:
-    - availabilityType: "none"
-      builtInImage: "Ubuntu 16.14 LTS"
-      credentialsId: "admin-cred"
-      diskType: "managed"
-      doNotUseMachineIfInitFails: true
-      imageReference:
-        version: "latest"
-      imageTopLevelType: "basic"
-      installDocker: true
-      installGit: true
-      installMaven: true
-      installQemu: true
+    - credentialsId: "admin-cred"
+      image:
+        builtIn:
+          installDocker: true
+          installGit: true
+          installMaven: true
+          installQemu: true
+          name: "Ubuntu 16.14 LTS"
       labels: "ubuntu"
-      launcher: "ssh"
       location: "East US"
-      newStorageAccountName: "agent-storage"
-      noOfParallelJobs: 1
+      maximumDeploymentSize: 0
       nodeProperties:
       - envVars:
           env:
@@ -31,14 +24,11 @@
       operatingSystem:
         linux:
           licenseType: "RHEL_BYOS"
-      retentionStrategy:
-        azureVMCloudRetentionStrategy:
-          idleTerminationMinutes: 60
-      storageAccountNameReferenceType: "new"
-      storageAccountType: "Standard_LRS"
+      storageAccount:
+        new:
+          name: "agent-storage"
       tags:
       - name: "env"
         value: "test"
       templateName: "ubuntu"
-      usageMode: NORMAL
       virtualMachineSize: "Standard_DS2_v2"

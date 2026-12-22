@@ -1,0 +1,22 @@
+jenkins:
+  clouds:
+    - azureVM:
+        name: "azure"
+        azureCredentialsId: "azure-cred"
+        vmTemplates:
+          - templateName: "linux"
+            location: "East US"
+            virtualMachineSize: "Standard_D2s_v5"
+            credentialsId: "admin-cred"
+            image:
+              builtIn:
+                name: "Ubuntu 24.04 LTS"
+          - templateName: "marketplace"
+            location: "East US"
+            virtualMachineSize: "Standard_D2s_v5"
+            credentialsId: "admin-cred"
+            image:
+              marketplace:
+                publisher: "canonical"
+                offer: "ubuntu-24_04-lts"
+                sku: "server"

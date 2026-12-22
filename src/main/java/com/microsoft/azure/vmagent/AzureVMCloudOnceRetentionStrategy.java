@@ -11,6 +11,7 @@ import hudson.model.ExecutorListener;
 import hudson.model.Queue;
 import hudson.slaves.AbstractCloudComputer;
 import hudson.slaves.RetentionStrategy;
+import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 
 import java.util.concurrent.TimeUnit;
@@ -94,9 +95,20 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
         return DESCRIPTOR;
     }
 
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof AzureVMCloudOnceRetentionStrategy;
+    }
+
+    @Override
+    public int hashCode() {
+        return AzureVMCloudOnceRetentionStrategy.class.hashCode();
+    }
+
     @Extension
     public static final DescriptorImpl DESCRIPTOR = new AzureVMCloudOnceRetentionStrategy.DescriptorImpl();
 
+    @Symbol("once")
     public static class DescriptorImpl extends Descriptor<RetentionStrategy<?>> {
         @Override @NonNull
         public String getDisplayName() {

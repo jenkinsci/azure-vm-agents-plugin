@@ -2,7 +2,10 @@ package com.microsoft.azure.vmagent.builders;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
+import com.microsoft.azure.vmagent.resources.AzureResourceGroup;
+import com.microsoft.azure.vmagent.util.Constants;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -129,14 +132,13 @@ public class AzureVMCloudBuilder {
     //CHECKSTYLE:ON
 
     public AzureVMCloud build() {
+        AzureResourceGroup resourceGroup = AzureVMCloud.resourceGroup(
+                resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
         AzureVMCloud cloud = new AzureVMCloud(StringUtils.defaultString(cloudName),
-                StringUtils.defaultString(azureCredentialsId),
-                String.valueOf(maxVirtualMachinesLimit),
-                deploymentTimeout,
-                resourceGroupReferenceType,
-                StringUtils.defaultString(newResourceGroupName),
-                StringUtils.defaultString(existingResourceGroupName),
-                vmTemplates);
+                StringUtils.defaultString(azureCredentialsId), resourceGroup);
+        cloud.setMaxVirtualMachinesLimit(maxVirtualMachinesLimit);
+        cloud.setDeploymentTimeout(NumberUtils.toInt(deploymentTimeout, Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC));
+        cloud.setVmTemplates(vmTemplates);
         cloud.setDisableNoDelayProvisioning(disableNoDelayProvisioning);
         return cloud;
     }

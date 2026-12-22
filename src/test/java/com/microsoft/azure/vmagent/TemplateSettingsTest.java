@@ -1,0 +1,147 @@
+package com.microsoft.azure.vmagent;
+
+import com.microsoft.azure.vmagent.builders.AzureVMCloudBuilder;
+import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
+import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
+import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
+import com.microsoft.azure.vmagent.resources.NewResourceGroup;
+import com.microsoft.azure.vmagent.resources.NewStorageAccount;
+import com.microsoft.azure.vmagent.util.Constants;
+import org.apache.commons.lang3.reflect.FieldUtils;
+import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import java.util.List;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.instanceOf;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
+
+/**
+ * The settings of a template and a cloud that are views over the fields they store, and the defaults of templates.
+ */
+@WithJenkins
+class TemplateSettingsTest {
+
+    @Test
+    void storageAccountWithoutTypeUsesTheExistingName(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template(new BuiltInImage(null));
+        // older configuration has only the name of the account it uses
+        FieldUtils.writeField(template, "storageAccountNameReferenceType", null, true);
+        FieldUtils.writeField(template, "newStorageAccountName", null, true);
+        FieldUtils.writeField(template, "existingStorageAccountName", "existingacct", true);
+        FieldUtils.writeField(template, "useEntraIdForStorageAccount", true, true);
+
+        ExistingStorageAccount account = (ExistingStorageAccount) template.getStorageAccount();
+        assertThat(account.getName(), is("existingacct"));
+        assertThat(account.isUseEntraId(), is(true));
+    }
+
+    @Test
+    void resourceGroupWithoutTypeUsesTheExistingName(JenkinsRule j) throws Exception {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", new NewResourceGroup("unused"));
+        FieldUtils.writeField(cloud, "resourceGroupReferenceType", null, true);
+        FieldUtils.writeField(cloud, "newResourceGroupName", null, true);
+        FieldUtils.writeField(cloud, "existingResourceGroupName", "existing-rg", true);
+
+        assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void olderSettingsWithOnlyAnExistingResourceGroupKeepIt(JenkinsRule j) throws Exception {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", "5", "1200", null, null, "existing-rg", null);
+        assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
+
+        // a copy of a cloud loaded from older configuration, without the type
+        FieldUtils.writeField(cloud, "resourceGroupReferenceType", null, true);
+        AzureVMCloud copy = new AzureVMCloudBuilder(cloud).build();
+        assertThat(copy.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
+        assertThat(new AzureVMCloudBuilder().withCloudName("new").build().getResourceGroupName(),
+                is(Constants.DEFAULT_RESOURCE_GROUP_NAME));
+    }
+
+    @Test
+    void negativeVirtualMachineLimitKeepsTheDefault(JenkinsRule j) {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", null);
+        cloud.setMaxVirtualMachinesLimit(-1);
+        assertThat(cloud.getMaxVirtualMachinesLimit(), is(Constants.DEFAULT_MAX_VM_LIMIT));
+        cloud.setMaxVirtualMachinesLimit(0);
+        assertThat(cloud.getEffectiveCloudMaxVirtualMachinesLimit(), is(Integer.MAX_VALUE));
+    }
+
+    @Test
+    void generatedStorageAccountNameIsKept(JenkinsRule j) {
+        AzureVMAgentTemplate template = template(new BuiltInImage(null));
+        AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", new NewResourceGroup("agents"));
+        cloud.setVmTemplates(List.of(template));
+        String generated = AzureVMAgentTemplate.generateUniqueStorageAccountName("agents", "linux");
+        assertThat(template.getStorageAccountName(), is(generated));
+
+        // shown in the form, so that renaming the template keeps the account
+        assertThat(template.getStorageAccount(), is(new NewStorageAccount(generated)));
+    }
+
+    @Test
+    void osDiskTypeIsOnlyWhatIsConfigured(JenkinsRule j) {
+        AzureVMAgentTemplate template = template(new BuiltInImage(null));
+        template.setStorageAccountType("Premium_LRS");
+        assertThat(template.getOsDiskStorageAccountType(), nullValue());
+        assertThat(template.getEffectiveOsDiskStorageAccountType(), is("Premium_LRS"));
+
+        template.setOsDiskStorageAccountType("Standard_LRS");
+        assertThat(template.getOsDiskStorageAccountType(), is("Standard_LRS"));
+        assertThat(template.getEffectiveOsDiskStorageAccountType(), is("Standard_LRS"));
+    }
+
+    @Test
+    void builtInImageDecidesTheOperatingSystemAndLauncher(JenkinsRule j) {
+        AzureVMAgentTemplate template = template(new BuiltInImage(Constants.WINDOWS_SERVER_2022));
+        assertThat(template.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
+
+        template.setImage(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        assertThat(template.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
+        assertThat(template.getExecuteInitScriptAsRoot(), is(true));
+
+        // settings of the wrong operating system are replaced
+        template.setOperatingSystem(new WindowsOSConfiguration());
+        assertThat(template.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
+
+        // built-in images are launched over SSH
+        template.setLauncher(new AzureInboundLauncher());
+        assertThat(template.getLauncher(), is(new AzureSSHLauncher()));
+
+        AzureVMAgentTemplate custom = template(new ManagedImage("/subscriptions/x/images/y"));
+        AzureSSHLauncher ssh = new AzureSSHLauncher();
+        ssh.setSshConfig("Port 2222");
+        custom.setLauncher(ssh);
+        custom.setOperatingSystem(new WindowsOSConfiguration());
+        assertThat(custom.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
+        custom.setImage(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        // the SSH settings still apply, as they can be set with Configuration as Code
+        assertThat(custom.getLauncher(), is(ssh));
+        assertThat(custom.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
+    }
+
+    @Test
+    void builderKeepsMaximumDeploymentSize(JenkinsRule j) {
+        // no limit, as before templates defaulted to 10
+        assertThat(new AzureVMTemplateBuilder().build().getMaximumDeploymentSize(), is(0));
+
+        AzureVMAgentTemplate template = template(new BuiltInImage(null));
+        template.setMaximumDeploymentSize(5);
+        assertThat(new AzureVMTemplateBuilder(template).build().getMaximumDeploymentSize(), is(5));
+    }
+
+    private static AzureVMAgentTemplate template(AzureImage image) {
+        return new AzureVMAgentTemplate("linux", "East US", "Standard_D2s_v5", "admin", image);
+    }
+}

@@ -4,8 +4,10 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
-import com.microsoft.azure.vmagent.AzureVMAgentTemplate.ImageReferenceTypeClass;
-import hudson.model.Node;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -13,51 +15,37 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 @WithJenkins
 class TemplateUtilTest {
 
-    private static AzureVMAgentTemplate template(String topLevelType, ImageReferenceTypeClass image, String subnet) {
-        return new AzureVMAgentTemplate("pool", null, "linux", "UK South", null, "Standard_D2s_v5", null,
-                "Standard_LRS", null, null, "managed", "1", Node.Mode.NORMAL, topLevelType, image, null, null, null,
-                "creds", "vnet", "rg", subnet, null, "/home/jenkins", null, null, false);
-    }
-
-    private static ImageReferenceTypeClass marketplace(String publisher, String galleryName) {
-        return new ImageReferenceTypeClass(null, null, publisher, "offer", "sku", "latest", galleryName, null, null,
-                null, null);
-    }
-
-    private static ImageReferenceTypeClass gallery(String name, String publisher) {
-        return new ImageReferenceTypeClass(null, null, publisher, null, null, null, name, "definition", "1.0.0",
-                "subscription", "rg");
+    private static AzureVMAgentTemplate template(AzureImage image) {
+        return new AzureVMAgentTemplate("pool", "UK South", "Standard_D2s_v5", "creds", image);
     }
 
     @Test
     void emptyAndMissingValuesAreTheSame(@SuppressWarnings("unused") JenkinsRule j) {
-        assertThat(TemplateUtil.checkSame(
-                template(Constants.IMAGE_TOP_LEVEL_ADVANCED, gallery("images", null), ""),
-                template(Constants.IMAGE_TOP_LEVEL_ADVANCED, gallery("images", null), null)), is(true));
+        AzureVMAgentTemplate empty = template(new GalleryImage("rg", "images", "definition"));
+        empty.setSubnetName("");
+        AzureVMAgentTemplate missing = template(new GalleryImage("rg", "images", "definition"));
+        missing.setSubnetName(null);
+
+        assertThat(TemplateUtil.checkSame(empty, missing), is(true));
     }
 
     @Test
     void onlyTheSettingsOfTheImageInUseAreCompared(@SuppressWarnings("unused") JenkinsRule j) {
-        AzureVMAgentTemplate stored = template(Constants.IMAGE_TOP_LEVEL_ADVANCED, gallery("images", "old"), null);
+        // an agent keeps the template it was created with, which may still have the built-in image it once used
+        AzureVMAgentTemplate stored = template(new GalleryImage("rg", "images", "definition"));
         stored.setBuiltInImage(Constants.WINDOWS_SERVER_2022);
-        AzureVMAgentTemplate saved = template(Constants.IMAGE_TOP_LEVEL_ADVANCED, gallery("images", null), null);
-        saved.setBuiltInImage(Constants.UBUNTU_2404_LTS);
+        AzureVMAgentTemplate saved = template(new GalleryImage("rg", "images", "definition"));
 
         assertThat(TemplateUtil.checkSame(stored, saved), is(true));
     }
 
     @Test
     void aDifferentImageIsNotTheSame(@SuppressWarnings("unused") JenkinsRule j) {
-        assertThat(TemplateUtil.checkSame(
-                template(Constants.IMAGE_TOP_LEVEL_ADVANCED, gallery("images", null), null),
-                template(Constants.IMAGE_TOP_LEVEL_ADVANCED, gallery("other", null), null)), is(false));
-        assertThat(TemplateUtil.checkSame(
-                template(Constants.IMAGE_TOP_LEVEL_ADVANCED, marketplace("canonical", null), null),
-                template(Constants.IMAGE_TOP_LEVEL_ADVANCED, gallery("images", "canonical"), null)), is(false));
-        AzureVMAgentTemplate ubuntu = template(Constants.IMAGE_TOP_LEVEL_BASIC, null, null);
-        ubuntu.setBuiltInImage(Constants.UBUNTU_2404_LTS);
-        AzureVMAgentTemplate windows = template(Constants.IMAGE_TOP_LEVEL_BASIC, null, null);
-        windows.setBuiltInImage(Constants.WINDOWS_SERVER_2022);
-        assertThat(TemplateUtil.checkSame(ubuntu, windows), is(false));
+        assertThat(TemplateUtil.checkSame(template(new GalleryImage("rg", "images", "definition")),
+                template(new GalleryImage("rg", "other", "definition"))), is(false));
+        assertThat(TemplateUtil.checkSame(template(new MarketplaceImage("canonical", "offer", "sku")),
+                template(new GalleryImage("rg", "images", "definition"))), is(false));
+        assertThat(TemplateUtil.checkSame(template(new BuiltInImage(Constants.UBUNTU_2404_LTS)),
+                template(new BuiltInImage(Constants.WINDOWS_SERVER_2022))), is(false));
     }
 }
