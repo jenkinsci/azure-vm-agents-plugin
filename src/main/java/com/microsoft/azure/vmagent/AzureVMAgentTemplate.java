@@ -51,6 +51,7 @@ import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
 import com.microsoft.azure.vmagent.util.InitScriptSamples;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Extension;
@@ -260,6 +261,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private transient String diskType;
 
     private boolean ephemeralOSDisk;
+
+    /**
+     * Where the ephemeral OS disk goes, such as {@code NvmeDisk}; null leaves it to Azure.
+     */
+    private String ephemeralOSDiskPlacement;
 
     private boolean encryptionAtHost;
 
@@ -1097,6 +1103,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.ephemeralOSDisk = ephemeralOSDisk;
     }
 
+    @CheckForNull
+    public String getEphemeralOSDiskPlacement() {
+        return ephemeralOSDiskPlacement;
+    }
+
+    @DataBoundSetter
+    public void setEphemeralOSDiskPlacement(String ephemeralOSDiskPlacement) {
+        this.ephemeralOSDiskPlacement = Util.fixEmptyAndTrim(ephemeralOSDiskPlacement);
+    }
+
     public boolean isEncryptionAtHost() {
         return encryptionAtHost;
     }
@@ -1864,6 +1880,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             model.add(DiskSkuTypes.STANDARD_LRS.toString());
             model.add(DiskSkuTypes.STANDARD_SSD_LRS.toString());
             model.add(DiskSkuTypes.PREMIUM_LRS.toString());
+            return model;
+        }
+
+        @POST
+        public ListBoxModel doFillEphemeralOSDiskPlacementItems() {
+            ListBoxModel model = new ListBoxModel();
+            model.add(Messages.Ephemeral_OS_Disk_Placement_Default(), "");
+            model.add(Messages.Ephemeral_OS_Disk_Placement_ResourceDisk(), "ResourceDisk");
+            model.add(Messages.Ephemeral_OS_Disk_Placement_CacheDisk(), "CacheDisk");
+            model.add(Messages.Ephemeral_OS_Disk_Placement_NvmeDisk(), "NvmeDisk");
             return model;
         }
 

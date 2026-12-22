@@ -323,6 +323,22 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void ephemeralOsDiskPlacementRoundTrip(JenkinsRule j) throws Exception {
+        template(j, "advanced-linux").setEphemeralOSDisk(true);
+        template(j, "advanced-linux").setEphemeralOSDiskPlacement("NvmeDisk");
+
+        submit(j, "advanced-linux");
+
+        assertThat(template(j, "advanced-linux").isEphemeralOSDisk(), is(true));
+        assertThat(template(j, "advanced-linux").getEphemeralOSDiskPlacement(), is("NvmeDisk"));
+
+        template(j, "advanced-linux").setEphemeralOSDiskPlacement(null);
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").getEphemeralOSDiskPlacement() == null, is(true));
+    }
+
+    @Test
+    @LocalData
     void timeZoneOfAScheduleIsSuggestedAsTheUserTypes(JenkinsRule j) throws Exception {
         AgentSchedule workingHours = new AgentSchedule(2, "08:00", "18:00");
         workingHours.setTimeZone("Europe/London");

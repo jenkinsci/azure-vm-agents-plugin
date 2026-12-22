@@ -600,7 +600,10 @@ final class DeploymentTemplate {
         osDisk.putObject("managedDisk").put("storageAccountType", "[variables('osDiskStorageAccountType')]");
         if (template.isEphemeralOSDisk()) {
             osDisk.put("caching", "ReadOnly");
-            osDisk.putObject("diffDiskSettings").put("option", "Local");
+            ObjectNode diffDiskSettings = osDisk.putObject("diffDiskSettings").put("option", "Local");
+            if (template.getEphemeralOSDiskPlacement() != null) {
+                diffDiskSettings.put("placement", template.getEphemeralOSDiskPlacement());
+            }
         }
         if (template.getOsDiskSize() > 0) {
             osDisk.put("diskSizeGB", template.getOsDiskSize());

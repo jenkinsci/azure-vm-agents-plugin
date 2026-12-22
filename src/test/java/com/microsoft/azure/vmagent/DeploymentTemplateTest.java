@@ -272,6 +272,10 @@ class DeploymentTemplateTest {
                     t.setTags(List.of(new AzureTagPair("team", "ci")));
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
                 })),
+                of("linux-ephemeral-nvme", all(image(ubuntu()), linux(), t -> {
+                    t.setEphemeralOSDisk(true);
+                    t.setEphemeralOSDiskPlacement("NvmeDisk");
+                })),
                 of("linux-network", all(image(ubuntu()), linux(), t -> {
                     t.setVirtualNetworkName("vnet");
                     t.setVirtualNetworkResourceGroupName("network-rg");
