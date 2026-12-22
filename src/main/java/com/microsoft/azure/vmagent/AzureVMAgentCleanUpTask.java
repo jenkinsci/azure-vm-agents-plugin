@@ -733,11 +733,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         if (jenkins == null) {
             return;
         }
-        Set<String> nodeNames = new HashSet<>();
-        for (Node node : jenkins.getNodes()) {
-            nodeNames.add(node.getNodeName());
-        }
-        ScaleSetAgents.cleanUp(jenkins.clouds.getAll(AzureVMCloud.class), nodeNames, ScaleSetInstanceRegistry.get(),
+        ScaleSetAgents.cleanUp(jenkins.clouds.getAll(AzureVMCloud.class),
+                ScaleSetAgents.attachedInstances(jenkins.getNodes()), ScaleSetInstanceRegistry.get(),
                 System.currentTimeMillis());
     }
 

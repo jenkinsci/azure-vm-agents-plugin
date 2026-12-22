@@ -72,6 +72,8 @@ public final class TemplateUtil {
     public static boolean canStartAgainFor(@CheckForNull AzureVMAgentTemplate deployedWith,
                                            AzureVMAgentTemplate template) {
         return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix())
+                // a VM on its own is not one of a scale set's instances
+                && Objects.equals(deployedWith == null ? null : deployedWith.getScaleSet(), template.getScaleSet())
                 && dataDisks(deployedWith).equals(dataDisks(template))
                 && StringUtils.equalsIgnoreCase(
                         Util.fixEmptyAndTrim(deployedWith == null ? null : deployedWith.getDiskEncryptionSetId()),

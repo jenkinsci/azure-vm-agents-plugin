@@ -35,6 +35,8 @@ import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
+import hudson.slaves.DumbSlave;
+import hudson.slaves.JNLPLauncher;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -115,7 +117,7 @@ class ScaleSetCleanUpTest {
         // instance 6 is in the scale set but the plugin didn't add it
         instancesInAzure("1", "2", "3", "4", "6");
 
-        ScaleSetAgents.cleanUp(List.of(cloud), Set.of("agents_1"), registry, System.currentTimeMillis()
+        ScaleSetAgents.cleanUp(List.of(cloud), Set.of(instance("1")), registry, System.currentTimeMillis()
                 + ScaleSetAgents.ORPHAN_GRACE_MILLIS + 1);
         ScaleSetAgents.cleanUp(List.of(cloud), Set.of(), recent, System.currentTimeMillis());
 
@@ -239,6 +241,14 @@ class ScaleSetCleanUpTest {
     }
 
     @Test
+    void onlyTheAgentOfAnInstanceIsItsAgent() throws Exception {
+        // a node of another kind that has an instance's name, such as one added while Jenkins was stopped
+        DumbSlave other = new DumbSlave("agents_1", "/home/jenkins", new JNLPLauncher());
+
+        assertThat(ScaleSetAgents.attachedInstances(List.of(other, agent("2"))), is(Set.of(instance("2"))));
+    }
+
+    @Test
     void theInstancesOfAScaleOutJenkinsStoppedDuringAreFoundAndDeleted() {
         ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
         registry.abandon(registry.startScaleOut("azure", "vmss", "vmss-rg", "agents", null, Set.of("0")), false);
@@ -246,7 +256,7 @@ class ScaleSetCleanUpTest {
         registry.register("azure", "vmss", List.of(instance("2")));
         instancesInAzure("0", "1", "2");
 
-        ScaleSetAgents.cleanUp(List.of(cloud), Set.of("agents_2"), registry, System.currentTimeMillis()
+        ScaleSetAgents.cleanUp(List.of(cloud), Set.of(instance("2")), registry, System.currentTimeMillis()
                 + ScaleSetAgents.ORPHAN_GRACE_MILLIS + 1);
 
         verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("1"), false);

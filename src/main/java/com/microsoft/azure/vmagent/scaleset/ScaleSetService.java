@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -50,7 +51,7 @@ public class ScaleSetService {
     private static final Logger LOGGER = Logger.getLogger(ScaleSetService.class.getName());
 
     /** One scale out at a time for each scale set, so that two never claim the same new instances. */
-    private static final Map<String, Object> SCALE_OUT_LOCKS = new ConcurrentHashMap<>();
+    private static final Map<String, ReentrantLock> SCALE_OUT_LOCKS = new ConcurrentHashMap<>();
 
     private static final String DELETING = "Deleting";
 
@@ -92,7 +93,9 @@ public class ScaleSetService {
                                            BiConsumer<String, Set<String>> onStarting,
                                            Consumer<List<ScaleSetInstance>> onNewInstances)
             throws AzureCloudException {
-        synchronized (scaleOutLock(resourceGroup, name)) {
+        ReentrantLock lock = scaleOutLock(resourceGroup, name);
+        lock.lock();
+        try {
             VirtualMachineScaleSet scaleSet;
             Set<String> before;
             try {
@@ -134,6 +137,8 @@ public class ScaleSetService {
             }
             LOGGER.log(Level.INFO, "Scale set {0} has new instances {1}", new Object[]{name, added});
             return added;
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -191,17 +196,24 @@ public class ScaleSetService {
 
     /**
      * Finds the instances a scale out added that was never seen to finish, such as when Jenkins stopped while it
-     * ran. Waits for any scale out of the scale set in this Jenkins, so that the instances it adds are not among them.
+     * ran. Not while the scale set is being scaled out in this Jenkins, so that the instances that adds are not among
+     * them.
      *
      * @param scaleSetId the unique ID of the scale set when it was scaled out
      * @param before     the IDs of its instances before
      * @return the instances that are not among those before; none if the scale set no longer exists, or is another
-     *     one of the same name; null while Azure is still changing the scale set, which may add more of them
+     *     one of the same name; null while Azure, or this Jenkins, is still changing the scale set, which may add
+     *     more of them
      */
     @CheckForNull
     public List<ScaleSetInstance> instancesAddedSince(String resourceGroup, String name,
                                                       @CheckForNull String scaleSetId, Set<String> before) {
-        synchronized (scaleOutLock(resourceGroup, name)) {
+        ReentrantLock lock = scaleOutLock(resourceGroup, name);
+        // the clean up, which asks, doesn't wait for a scale out: it asks again next time
+        if (!lock.tryLock()) {
+            return null;
+        }
+        try {
             VirtualMachineScaleSet scaleSet;
             try {
                 scaleSet = azureClient.virtualMachineScaleSets().getByResourceGroup(resourceGroup, name);
@@ -219,6 +231,8 @@ public class ScaleSetService {
             }
             return newInstances(subscriptionId(), scaleSetId, resourceGroup, name, before,
                     scaleSet.virtualMachines().list());
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -228,8 +242,8 @@ public class ScaleSetService {
         return "Updating".equalsIgnoreCase(state) || "Creating".equalsIgnoreCase(state);
     }
 
-    private static Object scaleOutLock(String resourceGroup, String name) {
-        return SCALE_OUT_LOCKS.computeIfAbsent(UniformScaleSet.key(resourceGroup, name), key -> new Object());
+    private static ReentrantLock scaleOutLock(String resourceGroup, String name) {
+        return SCALE_OUT_LOCKS.computeIfAbsent(UniformScaleSet.key(resourceGroup, name), key -> new ReentrantLock());
     }
 
     @CheckForNull

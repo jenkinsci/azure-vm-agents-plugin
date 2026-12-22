@@ -13,12 +13,14 @@ import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.InitScriptFetcher;
 import hudson.Util;
 import hudson.model.Descriptor;
+import hudson.model.Node;
 import hudson.util.FormValidation;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -140,12 +142,12 @@ final class ScaleSetAgents {
      * instances the plugin didn't add, are left alone.
      *
      * @param clouds    the clouds, which have the credentials for their instances
-     * @param nodeNames the names of the Jenkins nodes
+     * @param attached  the instances of the agents in Jenkins, see {@link #attachedInstances}
      * @param registry  the instances the plugin added
      * @param now       the time now, in milliseconds since the epoch
      */
-    static void cleanUp(Collection<AzureVMCloud> clouds, Set<String> nodeNames, ScaleSetInstanceRegistry registry,
-                        long now) {
+    static void cleanUp(Collection<AzureVMCloud> clouds, Set<ScaleSetInstance> attached,
+                        ScaleSetInstanceRegistry registry, long now) {
         findInstancesOfAbandonedScaleOuts(clouds, registry);
         // by cloud, then by scale set
         Map<String, Map<List<String>, List<ScaleSetInstanceRegistry.Entry>>> entries = new HashMap<>();
@@ -163,7 +165,7 @@ final class ScaleSetAgents {
             }
             for (List<ScaleSetInstanceRegistry.Entry> scaleSetEntries : scaleSets.values()) {
                 try {
-                    cleanUp(cloud.getServiceDelegate().getScaleSets(), scaleSetEntries, nodeNames, registry, now);
+                    cleanUp(cloud.getServiceDelegate().getScaleSets(), scaleSetEntries, attached, registry, now);
                 } catch (RuntimeException e) {
                     LOGGER.log(Level.WARNING, "Could not clean up the instances of scale set "
                             + scaleSetEntries.get(0).getInstance().getScaleSetName(), e);
@@ -201,8 +203,22 @@ final class ScaleSetAgents {
         }
     }
 
+    /**
+     * @return the instances of the scale set agents among the nodes: a node of another kind, or of another
+     *     instance, that has an instance's name is not its agent
+     */
+    static Set<ScaleSetInstance> attachedInstances(Collection<? extends Node> nodes) {
+        Set<ScaleSetInstance> instances = new HashSet<>();
+        for (Node node : nodes) {
+            if (node instanceof AzureVMAgent agent && agent.getScaleSetInstance() != null) {
+                instances.add(agent.getScaleSetInstance());
+            }
+        }
+        return instances;
+    }
+
     private static void cleanUp(ScaleSetService service, List<ScaleSetInstanceRegistry.Entry> scaleSetEntries,
-                                Set<String> nodeNames, ScaleSetInstanceRegistry registry, long now) {
+                                Set<ScaleSetInstance> attached, ScaleSetInstanceRegistry registry, long now) {
         ScaleSetInstance first = scaleSetEntries.get(0).getInstance();
         Set<ScaleSetInstance> existing;
         try {
@@ -220,7 +236,7 @@ final class ScaleSetAgents {
             if (!existing.contains(instance)) {
                 LOGGER.log(Level.FINE, "Scale set instance {0} no longer exists", instance);
                 registry.unregister(instance);
-            } else if (nodeNames.contains(instance.getAgentName())) {
+            } else if (attached.contains(instance)) {
                 registry.hasAgent(instance);
             } else if (!entry.isKept()
                     && now - registry.noAgent(instance, now) > ORPHAN_GRACE_MILLIS) {
