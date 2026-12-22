@@ -89,6 +89,12 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
         if (wanted <= 0) {
             return;
         }
+        // neither stopped agents are started nor new ones created, as for agents provisioned for builds
+        if (template.retrieveTemplateProvisionStrategy().isNoCapacity()) {
+            LOGGER.log(Level.INFO, "Template {0} has no capacity in Azure for now, not provisioning its agents",
+                    template.getTemplateName());
+            return;
+        }
         // agents stopped when idle are started first, they add themselves to Jenkins;
         // only agents that count towards the minimum once started
         wanted = cloud.reuseStoppedAgents(template, wanted, new ArrayList<>(),

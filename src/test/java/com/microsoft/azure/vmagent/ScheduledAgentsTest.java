@@ -147,6 +147,18 @@ class ScheduledAgentsTest {
     }
 
     @Test
+    void noStoppedAgentIsStartedWhileAzureHasNoCapacity(JenkinsRule j) {
+        AzureVMAgentTemplate template = template(withSchedules(new AzureVMCloudRetensionStrategy(30), open(3)), j);
+        template.retrieveTemplateProvisionStrategy().noCapacity();
+        AzureVMMaintainPoolTask task = task();
+
+        task.execute(null);
+
+        // the template is left before stopped agents are started again or new ones are created
+        verify(task, never()).provisionNodes(any(), any(), anyInt());
+    }
+
+    @Test
     void nothingIsProvisionedWhileQuietingDown(JenkinsRule j) throws Exception {
         template(withSchedules(new AzureVMCloudRetensionStrategy(30), open(3)), j);
         j.jenkins.doQuietDown();
