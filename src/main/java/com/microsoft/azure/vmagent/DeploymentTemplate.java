@@ -749,6 +749,11 @@ final class DeploymentTemplate {
             if (dataDisk.getDiskType().getThroughputMBps() != null) {
                 diskProperties.put("diskMBpsReadWrite", dataDisk.getDiskType().getThroughputMBps());
             }
+            if (template.getDiskEncryptionSetId() != null) {
+                diskProperties.putObject("encryption")
+                        .put("diskEncryptionSetId", template.getDiskEncryptionSetId())
+                        .put("type", "EncryptionAtRestWithCustomerKey");
+            }
             disk.set("tags", tags(false));
             disks.add(disk);
         }

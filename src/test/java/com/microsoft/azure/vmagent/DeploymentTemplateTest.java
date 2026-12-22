@@ -299,7 +299,10 @@ class DeploymentTemplateTest {
                 of("linux-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
                     t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
                             + "Microsoft.Compute/diskEncryptionSets/agents");
-                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
+                    t.setAvailabilityType(new AvailabilityZone("1"));
+                    DataDisk ultra = new DataDisk(64, null, "UltraSSD_LRS");
+                    ultra.setIops(5000);
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"), ultra));
                 })),
                 of("linux-network", all(image(ubuntu()), linux(), t -> {
                     t.setVirtualNetworkName("vnet");
