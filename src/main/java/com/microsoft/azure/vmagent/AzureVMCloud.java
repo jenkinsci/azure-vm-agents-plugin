@@ -638,7 +638,7 @@ public class AzureVMCloud extends Cloud {
      * @return whether one of the computers is a stopped agent that the template can start again, which does not
      *     count towards the maximum number of virtual machines because the virtual machine still exists
      */
-    static boolean hasReusableAgent(AzureVMAgentTemplate template, Collection<Computer> computers) {
+    boolean hasReusableAgent(AzureVMAgentTemplate template, Collection<Computer> computers) {
         for (Computer computer : computers) {
             if (computer instanceof AzureVMComputer azureComputer && computer.isOffline()) {
                 AzureVMAgent agent = azureComputer.getNode();
@@ -1354,11 +1354,18 @@ public class AzureVMCloud extends Cloud {
     /**
      * Checks if node configuration matches with template definition.
      */
-    private static boolean isNodeEligibleForReuse(AzureVMAgent agentNode, AzureVMAgentTemplate agentTemplate) {
+    private boolean isNodeEligibleForReuse(AzureVMAgent agentNode, AzureVMAgentTemplate agentTemplate) {
         if (!agentNode.isEligibleForReuse()) {
             return false;
         }
         if (!TemplateUtil.canStartAgainFor(agentNode.getTemplate(), agentTemplate)) {
+            return false;
+        }
+        // the agents of a template Azure has no capacity for are held back with it, also from the templates with the
+        // same labels that it falls back to
+        String templateName = agentNode.getTemplate() == null ? null : agentNode.getTemplate().getTemplateName();
+        AzureVMAgentTemplate deployedFrom = templateName == null ? null : getAzureAgentTemplate(templateName);
+        if (deployedFrom != null && deployedFrom.retrieveTemplateProvisionStrategy().isNoCapacity()) {
             return false;
         }
 

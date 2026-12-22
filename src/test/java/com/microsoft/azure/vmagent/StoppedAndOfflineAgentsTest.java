@@ -157,6 +157,25 @@ class StoppedAndOfflineAgentsTest {
     }
 
     @Test
+    void aStoppedAgentOfATemplateWithoutCapacityIsNotStartedForItsFallback(JenkinsRule j) {
+        AzureVMAgentTemplate heldBack = template();
+        heldBack.retrieveTemplateProvisionStrategy().noCapacity();
+        AzureVMAgentTemplate fallback = new AzureVMAgentTemplate("fallback", null, null, null, null);
+        fallback.setLabels("linux");
+        AzureVMCloud cloud = cloud(heldBack, stopped("pool-1", heldBack));
+        cloud.setVmTemplates(List.of(heldBack, fallback));
+        List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();
+
+        try (MockedStatic<AzureVMManagementServiceDelegate> azure =
+                     mockStatic(AzureVMManagementServiceDelegate.class, CALLS_REAL_METHODS)) {
+            assertThat(cloud.reuseStoppedAgents(fallback, 1, planned), is(1));
+            assertThat(cloud.hasReusableAgent(fallback, cloud.computers()), is(false));
+            azure.verifyNoInteractions();
+        }
+        assertThat(planned, is(empty()));
+    }
+
+    @Test
     void agentIsClaimedBeforeItsVirtualMachineIsLookedUp(JenkinsRule j) {
         AzureVMAgentTemplate template = template();
         AzureVMComputer computer = stopped("pool-1", template);

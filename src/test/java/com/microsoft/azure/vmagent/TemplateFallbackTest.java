@@ -160,11 +160,12 @@ class TemplateFallbackTest {
     void templateAtItsMaximumCanStillStartItsStoppedAgents(JenkinsRule j) {
         AzureVMAgentTemplate template = template("only", "linux");
         List<Computer> stopped = List.of(stoppedComputer("only-1", "linux", true));
+        AzureVMCloud cloud = new AzureVMCloud("azure", null, null);
 
-        assertThat(AzureVMCloud.hasReusableAgent(template, stopped), is(true));
-        assertThat(AzureVMCloud.hasReusableAgent(template, List.of(stoppedComputer("only-1", "linux", false))),
+        assertThat(cloud.hasReusableAgent(template, stopped), is(true));
+        assertThat(cloud.hasReusableAgent(template, List.of(stoppedComputer("only-1", "linux", false))),
                 is(false));
-        assertThat(AzureVMCloud.hasReusableAgent(template, List.of(stoppedComputer("w-1", "windows", true))),
+        assertThat(cloud.hasReusableAgent(template, List.of(stoppedComputer("w-1", "windows", true))),
                 is(false));
     }
 
