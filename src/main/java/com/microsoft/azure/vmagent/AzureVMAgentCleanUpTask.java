@@ -659,7 +659,7 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         Future<Void> result;
         try {
             result = AzureVMCloud.getThreadPool().submit(callClean);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             running.set(false);
             throw e;
         }

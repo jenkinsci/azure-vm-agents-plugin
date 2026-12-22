@@ -16,12 +16,14 @@ class OverlappingCleanUpTest {
     @Test
     void cleanUpIsSkippedWhileThePreviousOneIsStillRunning() throws Exception {
         AzureVMAgentCleanUpTask task = new AzureVMAgentCleanUpTask();
+        CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(1);
         AtomicInteger runs = new AtomicInteger();
 
         task.execute(() -> {
             runs.incrementAndGet();
+            started.countDown();
             try {
                 release.await();
             } catch (InterruptedException e) {
@@ -29,11 +31,14 @@ class OverlappingCleanUpTest {
             }
             finished.countDown();
         }, 50, TimeUnit.MILLISECONDS);
-        // the first clean up timed out but is still running
-        task.execute(runs::incrementAndGet, 50, TimeUnit.MILLISECONDS);
-        assertThat(runs.get(), is(1));
-
-        release.countDown();
+        try {
+            // the first clean up timed out but is still running
+            assertThat(started.await(10, TimeUnit.SECONDS), is(true));
+            task.execute(runs::incrementAndGet, 50, TimeUnit.MILLISECONDS);
+            assertThat(runs.get(), is(1));
+        } finally {
+            release.countDown();
+        }
         assertThat(finished.await(10, TimeUnit.SECONDS), is(true));
         // the flag is reset just after the clean up returns
         for (int i = 0; i < 100 && runs.get() == 1; i++) {
