@@ -153,8 +153,8 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
 
         @POST
         public FormValidation doCheckAgentServiceCredentialsId(@QueryParameter String value,
-                @RelativePath("../initScriptSource") @QueryParameter String script,
-                @RelativePath("../initScriptSource") @QueryParameter String url) {
+                @RelativePath("../initScript") @QueryParameter String script,
+                @RelativePath("../initScript") @QueryParameter String url) {
             if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
                 return FormValidation.ok();
             }

@@ -68,16 +68,16 @@ class InitScriptFetcherTest {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             AzureVMAgentTemplate template = new AzureVMAgentTemplate("t", "UK South", "Standard_D2s_v5", "admin",
                     new com.microsoft.azure.vmagent.image.BuiltInImage(Constants.UBUNTU_2404_LTS));
-            template.setInitScriptSource(new InlineInitScript("echo inline"));
+            template.setInitScript(new InlineInitScript("echo inline"));
             String builtIn = InitScriptFetcher.forAgent(template);
             assertThat(builtIn, containsString("echo inline"));
 
-            template.setInitScriptSource(new UrlInitScript(base + "/init.sh"));
+            template.setInitScript(new UrlInitScript(base + "/init.sh"));
             // the built-in image still installs its tools first
             assertThat(InitScriptFetcher.forAgent(template),
                     is(builtIn.replace("echo inline", "echo fetched")));
 
-            template.setInitScriptSource(new UrlInitScript(base + "/missing.sh"));
+            template.setInitScript(new UrlInitScript(base + "/missing.sh"));
             AzureCloudException e = assertThrows(AzureCloudException.class,
                     () -> InitScriptFetcher.forAgent(template));
             assertThat(e.getMessage(), containsString("404"));
@@ -87,7 +87,7 @@ class InitScriptFetcherTest {
                     new StringCredentialsImpl(CredentialsScope.GLOBAL, "token", null, Secret.fromString("s3cret")));
             UrlInitScript withToken = new UrlInitScript(base + "/init.sh");
             withToken.setCredentialsId("token");
-            template.setInitScriptSource(withToken);
+            template.setInitScript(withToken);
             assertThrows(AzureCloudException.class, () -> InitScriptFetcher.forAgent(template));
         } finally {
             server.stop(0);

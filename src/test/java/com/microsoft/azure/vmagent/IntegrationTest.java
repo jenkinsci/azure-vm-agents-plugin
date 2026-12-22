@@ -386,7 +386,7 @@ class IntegrationTest {
         when(templateMock.getAvailabilityType()).thenReturn(new AvailabilitySet(testEnv.availabilitySet));
         when(templateMock.getTemplateName()).thenReturn(templateName);
         when(templateMock.getOsType()).thenReturn(osType);
-        when(templateMock.getInitScript()).thenReturn(initScript);
+        when(templateMock.getInlineInitScript()).thenReturn(initScript);
         when(templateMock.getTerminateScript()).thenReturn(terminateScript);
         when(templateMock.getImageTopLevelType()).thenReturn(Constants.IMAGE_TOP_LEVEL_ADVANCED);
         when(templateMock.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)).thenReturn(false);

@@ -823,7 +823,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     isBasic ? "" : ((AzureSSHLauncher) launcher).getSshConfig());
         }
         templateProperties.put("initScript",
-                isBasic ? getBasicInitScript(template, template.getInitScript()) : template.getInitScript());
+                isBasic ? getBasicInitScript(template, template.getInlineInitScript())
+                        : template.getInlineInitScript());
         templateProperties.put("terminateScript", template.getTerminateScript());
         templateProperties.put("virtualNetworkName", template.getVirtualNetworkName());
         templateProperties.put("virtualNetworkResourceGroupName", template.getVirtualNetworkResourceGroupName());
@@ -913,7 +914,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private Object readResolve() {
         labelDataSet = Label.parse(labels);
         if (initScript != null) {
-            setInitScriptSource(new InlineInitScript(initScript));
+            setInitScript(new InlineInitScript(initScript));
             initScript = null;
         }
         if (ephemeralOSDisk != null) {
@@ -1270,15 +1271,15 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     }
 
     /** @return the script kept in the template; null if it has none, or its script is fetched */
-    @CheckForNull public String getInitScript() {
+    @CheckForNull public String getInlineInitScript() {
         return initScriptSource == null ? null : initScriptSource.getInlineScript();
     }
 
-    @CheckForNull public InitScriptSource getInitScriptSource() {
+    @CheckForNull public InitScriptSource getInitScript() {
         return initScriptSource;
     }
 
-    @DataBoundSetter public void setInitScriptSource(InitScriptSource source) { // an empty script is none
+    @DataBoundSetter public void setInitScript(InitScriptSource source) { // an empty script is none
         this.initScriptSource = source instanceof InlineInitScript && Util.fixEmpty(source.getInlineScript()) == null
                 ? null : source;
     }
@@ -1556,7 +1557,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 .withLaunchMethod(isSSH ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP)
                 .withPreInstallSsh(isPreInstallSsh())
                 .withSshConfig(sshConfigLocal)
-                .withInitScript(getInitScript())
+                .withInitScript(getInlineInitScript())
                 .withVirtualNetworkName(getVirtualNetworkName())
                 .withVirtualNetworkResourceGroupName(getVirtualNetworkResourceGroupName())
                 .withSubnetName(getSubnetName())
@@ -2144,7 +2145,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     template.getBuiltInImage(),
                     template.getOsType(),
                     template.getLauncher(),
-                    template.getInitScript(),
+                    template.getInlineInitScript(),
                     template.getCredentialsId(),
                     template.getVirtualNetworkName(),
                     template.getVirtualNetworkResourceGroupName(),

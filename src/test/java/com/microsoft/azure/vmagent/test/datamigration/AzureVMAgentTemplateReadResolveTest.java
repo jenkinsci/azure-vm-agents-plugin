@@ -37,8 +37,8 @@ class AzureVMAgentTemplateReadResolveTest {
         AzureVMAgentTemplate template = cloud.getVmTemplates().get(0);
         assertThat(template.getAdvancedImageInside().getSshConfig(), is("RemoteForward 1234 target.machine:1234"));
         // the script saved in the template is kept there
-        assertThat(template.getInitScriptSource(), instanceOf(InlineInitScript.class));
-        assertThat(template.getInitScript(), startsWith("sudo add-apt-repository ppa:openjdk-r/ppa -y"));
+        assertThat(template.getInitScript(), instanceOf(InlineInitScript.class));
+        assertThat(template.getInlineInitScript(), startsWith("sudo add-apt-repository ppa:openjdk-r/ppa -y"));
         // the disk type of configurations from before unmanaged disks were removed is read without complaint
         assertThat(ExtensionList.lookupSingleton(OldDataMonitor.class).getData().keySet(), empty());
     }

@@ -415,11 +415,11 @@ class TemplateConfigFormTest {
         String url = "https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh";
         UrlInitScript source = new UrlInitScript(url);
         source.setCredentialsId("token");
-        template(j, "advanced-linux").setInitScriptSource(source);
+        template(j, "advanced-linux").setInitScript(source);
 
         submit(j, "advanced-linux");
 
-        assertThat(template(j, "advanced-linux").getInitScriptSource(), is(source));
+        assertThat(template(j, "advanced-linux").getInitScript(), is(source));
         UrlInitScript.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(UrlInitScript.DescriptorImpl.class);
         assertThat(descriptor.doCheckUrl(url, "token").kind, is(FormValidation.Kind.OK));
         assertThat(descriptor.doCheckUrl("http://example.com/init.sh", "token").kind,

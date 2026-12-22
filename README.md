@@ -123,8 +123,8 @@ The built-in image only has a clean Windows or Ubuntu OS and some tools like Git
 
    Choose **Inline script** to keep the script in the template, or **Script from a URL** to fetch it over HTTPS for each deployment, so that it can be kept and reviewed in source control. For a file in GitHub, use its raw URL, such as `https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh`, with a secret text credential holding a token that can read the repository. Jenkins fetches the script and sends it to the agents, so they need no access to the URL. Other plugins can add sources. In configuration as code:
    ```yaml
-   initScriptSource:
-     url:
+   initScript:
+     remote:
        url: "https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh"
        credentialsId: "github-token"
    ```

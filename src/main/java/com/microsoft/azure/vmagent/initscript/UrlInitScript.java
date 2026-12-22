@@ -66,7 +66,7 @@ public class UrlInitScript extends InitScriptSource {
     }
 
     @Extension(ordinal = 1)
-    @Symbol("url")
+    @Symbol("remote")
     public static class DescriptorImpl extends InitScriptSourceDescriptor {
 
         @Override

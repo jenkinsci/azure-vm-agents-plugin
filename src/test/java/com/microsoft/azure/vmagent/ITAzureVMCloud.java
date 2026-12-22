@@ -94,7 +94,7 @@ class ITAzureVMCloud extends IntegrationTest {
             when(templateMock.getJvmOptions()).thenReturn(jvmOptions);
             when(templateMock.isShutdownOnIdle()).thenReturn(isShutdownOnIdle);
             when(templateMock.getRetentionTimeInMin()).thenReturn(retentionTimeInMin);
-            when(templateMock.getInitScript()).thenReturn(initScript);
+            when(templateMock.getInlineInitScript()).thenReturn(initScript);
             when(templateMock.getTerminateScript()).thenReturn(terminateScript);
             when(templateMock.getResourceGroupName()).thenReturn(testEnv.azureResourceGroup);
             when(templateMock.getExecuteInitScriptAsRoot()).thenReturn(executeInitScriptAsRoot);

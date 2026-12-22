@@ -261,10 +261,10 @@ class DeploymentTemplateTest {
                 // marketplace images, by operating system and launcher
                 of("marketplace-linux-ssh", all(image(ubuntu()), linux()), imagePlan()),
                 of("marketplace-linux-inbound", all(image(ubuntu()), linux(), inbound(),
-                        t -> t.setInitScriptSource(new InlineInitScript("echo hello")))),
+                        t -> t.setInitScript(new InlineInitScript("echo hello")))),
                 of("marketplace-windows-ssh", all(image(windowsServer()), windows(w -> { }), password())),
                 of("marketplace-windows-inbound", all(image(windowsServer()), windows(w -> { }), password(),
-                        inbound(), t -> t.setInitScriptSource(new InlineInitScript("Write-Output hello")))),
+                        inbound(), t -> t.setInitScript(new InlineInitScript("Write-Output hello")))),
                 of("marketplace-windows-inbound-without-init-script", all(image(windowsServer()),
                         windows(w -> { }), password(), inbound())),
                 // other images
@@ -378,7 +378,7 @@ class DeploymentTemplateTest {
                             + "Microsoft.ManagedIdentity/userAssignedIdentities/agent");
                 }), azure -> when(azure.identities().getById(anyString()).clientId()).thenReturn("uami-client")),
                 of("windows-options", all(image(windowsServer()), password(), inbound(),
-                        t -> t.setInitScriptSource(new InlineInitScript("Write-Output hello")), windows(w -> {
+                        t -> t.setInitScript(new InlineInitScript("Write-Output hello")), windows(w -> {
                             w.setDisableWindowsUpdates(true);
                             AutoLogon autoLogon = new AutoLogon();
                             autoLogon.setScript("Write-Output logged-on");
@@ -463,7 +463,7 @@ class DeploymentTemplateTest {
         assertEquals(false, DeploymentTemplate.usesCustomScriptExtension(template));
 
         // without an inline script, the one fetched from the URL still needs the custom script extension to run
-        template.setInitScriptSource(new UrlInitScript("https://example.com/init.ps1"));
+        template.setInitScript(new UrlInitScript("https://example.com/init.ps1"));
         assertEquals(true, DeploymentTemplate.usesCustomScriptExtension(template));
     }
 

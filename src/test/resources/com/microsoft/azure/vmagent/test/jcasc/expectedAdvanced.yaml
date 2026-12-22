@@ -31,7 +31,7 @@
           galleryName: "gallery"
           resourceGroup: "gallery"
           subscriptionId: "e5587777-5750-4d2e-9e45-d6fbae67b8ea"
-      initScriptSource:
+      initScript:
         inline:
           script: |-
             yum install -y java

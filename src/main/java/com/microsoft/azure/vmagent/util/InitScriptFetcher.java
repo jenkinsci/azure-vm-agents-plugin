@@ -162,7 +162,7 @@ public final class InitScriptFetcher {
      * @throws AzureCloudException if it can't be fetched
      */
     public static String forAgent(AzureVMAgentTemplate template) throws AzureCloudException {
-        InitScriptSource source = template.getInitScriptSource();
+        InitScriptSource source = template.getInitScript();
         String script;
         try {
             script = source == null ? null : source.getScript();
@@ -177,7 +177,7 @@ public final class InitScriptFetcher {
      * @return whether the template's script is fetched, rather than kept in the template
      */
     public static boolean isFetched(AzureVMAgentTemplate template) {
-        InitScriptSource source = template.getInitScriptSource();
+        InitScriptSource source = template.getInitScript();
         return source != null && source.getInlineScript() == null;
     }
 

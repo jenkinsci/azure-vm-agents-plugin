@@ -214,7 +214,7 @@
   </f:section>
 
   <f:section title="${%Initialization_Configuration}" icon="symbol-power">
-    <f:dropdownDescriptorSelector title="${%Init_Script}" field="initScriptSource"/>
+    <f:dropdownDescriptorSelector title="${%Init_Script}" field="initScript"/>
 
     <f:entry title="${%Do_Not_Use_Machine_If_Init_Fails}" field="doNotUseMachineIfInitFails"
              help="/plugin/azure-vm-agents/help-doNotUseMachineIfInitFails.html">

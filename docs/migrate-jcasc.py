@@ -8,7 +8,7 @@ Migrates Configuration as Code (JCasC) YAML for the Azure VM Agents plugin to th
 * the retention strategies use their short names (idle, pool, once),
 * `ephemeralOSDisk: true` becomes `ephemeralOSDisk: {}`, and `ephemeralOSDisk: false` is dropped,
 * the `storageAccountType`, `diskCache`, `iops` and `throughputMBps` of a data disk become its `diskType`,
-* `initScript` becomes `initScriptSource: inline: script`,
+* the script of `initScript` becomes `initScript: inline: script`,
 * settings whose default changed are written with the value that was used before.
 
 Running it on migrated YAML changes nothing.
@@ -412,21 +412,18 @@ def restructure_template(template, new_map, log):
             log(f"{name}: ephemeralOSDisk uses a variable, left unchanged: it is now ephemeralOSDisk: {{}} "
                 f"to use an ephemeral OS disk, or left out not to")
 
-    if "initScript" in template:
-        position = list(template.keys()).index("initScript")
-        script = template.pop("initScript")
-        if "initScriptSource" in template:
-            log(f"{name}: has both initScriptSource and initScript, initScript is dropped")
-        elif not is_blank(script):
+    # a script, not yet the source of one, which is a map
+    if "initScript" in template and not isinstance(template["initScript"], dict):
+        script = template["initScript"]
+        if is_blank(script):
+            del template["initScript"]
+        else:
             inline = new_map()
             inline["script"] = script
             source = new_map()
             source["inline"] = inline
-            if hasattr(template, "insert"):
-                # in place of initScript, where ruamel.yaml can keep the order
-                template.insert(position, "initScriptSource", source)
-            else:
-                template["initScriptSource"] = source
+            # in its place, so that the order is kept
+            template["initScript"] = source
         changed = True
 
     for disk in template.get("dataDisks") or []:

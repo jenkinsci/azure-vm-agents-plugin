@@ -129,7 +129,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setNoOfParallelJobs(NumberUtils.toInt(advanced.getNoOfParallelJobs(), 1));
         azureVMAgentTemplate.setUsageMode(fluent.getUsageMode());
         azureVMAgentTemplate.setLauncher(launcher);
-        azureVMAgentTemplate.setInitScriptSource(new InlineInitScript(advanced.getInitScript()));
+        azureVMAgentTemplate.setInitScript(new InlineInitScript(advanced.getInitScript()));
         azureVMAgentTemplate.setTerminateScript(advanced.getTerminateScript());
         azureVMAgentTemplate.setVirtualNetworkName(advanced.getVirtualNetworkName());
         azureVMAgentTemplate.setVirtualNetworkResourceGroupName(advanced.getVirtualNetworkResourceGroupName());
