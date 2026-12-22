@@ -15,7 +15,7 @@
   <f:entry field="installMaven">
     <f:checkbox title="Maven"/>
   </f:entry>
-  <f:entry field="installDocker">
+  <f:entry field="installDocker" class="azure-vm-built-in-image-docker">
     <f:checkbox title="Docker"/>
   </f:entry>
   <f:entry field="installQemu">

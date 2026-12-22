@@ -51,6 +51,11 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     if (builtIn && builtInImage && builtInImage.value) {
       selectOs(windowsImages.includes(builtInImage.value) ? "Windows" : "Linux");
     }
+    // Docker is only installed on the Ubuntu images
+    const docker = image.querySelector(".azure-vm-built-in-image-docker");
+    if (docker && builtInImage) {
+      docker.hidden = windowsImages.includes(builtInImage.value);
+    }
     // the select only picks which block is submitted, it has no value of its own, so disabling it is safe
     if (!osSelect.hasAttribute("data-read-only")) {
       osSelect.disabled = builtIn;
