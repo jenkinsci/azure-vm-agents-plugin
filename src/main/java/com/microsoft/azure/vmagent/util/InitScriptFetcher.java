@@ -232,7 +232,8 @@ public final class InitScriptFetcher {
      * @return whether the template's script is fetched, rather than kept in the template
      */
     public static boolean isFetched(AzureVMAgentTemplate template) {
-        return template.getInitScriptSource() != null && template.getInitScriptSource().getInlineScript() == null;
+        InitScriptSource source = template.getInitScriptSource();
+        return source != null && source.getInlineScript() == null;
     }
 
     /**
