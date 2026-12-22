@@ -3,13 +3,21 @@ package com.microsoft.azure.vmagent;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.azure.resourcemanager.resources.models.GenericResource;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.util.Constants;
+import com.microsoft.azure.vmagent.util.FailureStage;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -73,5 +81,52 @@ class KeepFailedDeploymentsTest {
 
         assertThat(AzureVMAgentCleanUpTask.keptVirtualMachines(List.of(cloud), List.of(
                 resource("Microsoft.Compute/virtualMachines", "normal1a2b3c", "azure", "normal"))), empty());
+    }
+
+    private AzureVMCloud cloudWithOneVm(AzureVMAgentTemplate template, AzureVMManagementServiceDelegate delegate) {
+        AzureVMCloud cloud = spy(new AzureVMCloud("azure", "credentials", new ExistingResourceGroup("agents")));
+        doReturn(delegate).when(cloud).getServiceDelegate();
+        template.addAzureCloudReference(cloud);
+        cloud.adjustApproximateVirtualMachineCount(1, template);
+        return cloud;
+    }
+
+    @Test
+    void aFailedVmIsKeptAndStillCountedWhenTheTemplateKeepsThem(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template("kept", true);
+        AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        AzureVMCloud cloud = cloudWithOneVm(template, delegate);
+
+        cloud.handleProvisioningFailure(template, "kept0", new Exception("timed out"), FailureStage.PROVISIONING);
+
+        verify(delegate, never()).terminateVirtualMachine(anyString(), any(AzureVMAgentTemplate.class));
+        assertThat(cloud.getApproximateVirtualMachineCountForTemplate(template), is(1));
+        assertThat(template.isProvisioningFailing(), is(true));
+    }
+
+    @Test
+    void aFailedVmIsDeletedAndNoLongerCountedByDefault(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template("deleted", false);
+        AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        AzureVMCloud cloud = cloudWithOneVm(template, delegate);
+
+        cloud.handleProvisioningFailure(template, "deleted0", new Exception("timed out"),
+                FailureStage.PROVISIONING);
+
+        verify(delegate).terminateVirtualMachine("deleted0", template);
+        assertThat(cloud.getApproximateVirtualMachineCountForTemplate(template), is(0));
+        assertThat(template.isProvisioningFailing(), is(true));
+    }
+
+    @Test
+    void aFailedDeploymentWithoutAVmIsNoLongerCountedEvenWhenKept(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template("kept", true);
+        AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        AzureVMCloud cloud = cloudWithOneVm(template, delegate);
+
+        cloud.handleProvisioningFailure(template, null, new Exception("quota"), FailureStage.DEPLOYMENT);
+
+        verify(delegate, never()).terminateVirtualMachine(anyString(), any(AzureVMAgentTemplate.class));
+        assertThat(cloud.getApproximateVirtualMachineCountForTemplate(template), is(0));
     }
 }

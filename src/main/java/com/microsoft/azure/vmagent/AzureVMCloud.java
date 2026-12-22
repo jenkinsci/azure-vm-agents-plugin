@@ -1096,7 +1096,7 @@ public class AzureVMCloud extends Cloud {
                                 try {
                                     info = deploymentFuture.get();
                                 } catch (InterruptedException | ExecutionException e) {
-                                    handleFailure(template, null, e, FailureStage.DEPLOYMENT);
+                                    handleProvisioningFailure(template, null, e, FailureStage.DEPLOYMENT);
                                     throw AzureCloudException.create(e);
                                 }
 
@@ -1117,7 +1117,7 @@ public class AzureVMCloud extends Cloud {
                                             String.format("Failure creating provisioned agent '%s'", vmName),
                                             e);
 
-                                    handleFailure(template, vmName, e, FailureStage.PROVISIONING);
+                                    handleProvisioningFailure(template, vmName, e, FailureStage.PROVISIONING);
                                     throw e;
                                 }
 
@@ -1148,7 +1148,7 @@ public class AzureVMCloud extends Cloud {
                                             String.format("Failure to in post-provisioning for '%s'", vmName),
                                             e);
 
-                                    handleFailure(template, vmName, e, FailureStage.POSTPROVISIONING);
+                                    handleProvisioningFailure(template, vmName, e, FailureStage.POSTPROVISIONING);
 
                                     // Remove the node from jenkins
                                     try {
@@ -1176,37 +1176,36 @@ public class AzureVMCloud extends Cloud {
                                 PoolLock.provisionUnlock(template);
                             }
                         }
-
-                        private void handleFailure(
-                                AzureVMAgentTemplate template,
-                                String vmName,
-                                Exception e,
-                                FailureStage stage) {
-                            // Attempt to terminate whatever was created if any
-                            if (vmName != null && template.isKeepFailedDeployments()) {
-                                LOGGER.log(Level.WARNING, "Keeping failed VM {0}, delete it once done",
-                                        vmName);
-                            } else if (vmName != null) {
-                                try {
-                                    getServiceDelegate().terminateVirtualMachine(vmName, template);
-                                } catch (AzureCloudException terminateEx) {
-                                    LOGGER.log(
-                                            Level.SEVERE,
-                                            String.format("Failure terminating previous failed agent '%s'", vmName),
-                                            terminateEx);
-                                    // Do not throw to avoid it being recorded
-                                }
-                            }
-                            // a kept VM still exists, and counts towards the limits until it is deleted
-                            if (vmName == null || !template.isKeepFailedDeployments()) {
-                                template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1,
-                                        template);
-                            }
-                            // Update the template status given this new issue.
-                            template.handleTemplateProvisioningFailure(e.getMessage(), stage);
-                        }
                     })));
         }
+    }
+
+    /**
+     * Cleans up after an agent failed to provision: deletes its VM, unless the template keeps the VMs of failed
+     * deployments, and marks the template as failing.
+     *
+     * @param vmName the VM that was created, null if none was
+     */
+    void handleProvisioningFailure(AzureVMAgentTemplate template, @CheckForNull String vmName, Exception e,
+                                   FailureStage stage) {
+        // Attempt to terminate whatever was created if any
+        if (vmName != null && template.isKeepFailedDeployments()) {
+            LOGGER.log(Level.WARNING, "Keeping failed VM {0}, delete it once done", vmName);
+        } else if (vmName != null) {
+            try {
+                getServiceDelegate().terminateVirtualMachine(vmName, template);
+            } catch (AzureCloudException terminateEx) {
+                LOGGER.log(Level.SEVERE, String.format("Failure terminating previous failed agent '%s'", vmName),
+                        terminateEx);
+                // Do not throw to avoid it being recorded
+            }
+        }
+        // a kept VM still exists, and counts towards the limits until it is deleted
+        if (vmName == null || !template.isKeepFailedDeployments()) {
+            template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1, template);
+        }
+        // Update the template status given this new issue.
+        template.handleTemplateProvisioningFailure(e.getMessage(), stage);
     }
 
     private void retrySshConnect(final AzureVMComputer azureComputer) throws ExecutionException, InterruptedException {
