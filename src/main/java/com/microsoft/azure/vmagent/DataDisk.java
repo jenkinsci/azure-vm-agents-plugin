@@ -143,11 +143,13 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
         }
 
         @POST
+        @SuppressWarnings("lgtm[jenkins/no-permission-check]") // only checks the number
         public FormValidation doCheckIops(@QueryParameter String value, @QueryParameter String storageAccountType) {
             return checkPerformance(value, storageAccountType);
         }
 
         @POST
+        @SuppressWarnings("lgtm[jenkins/no-permission-check]") // only checks the number
         public FormValidation doCheckThroughputMBps(@QueryParameter String value,
                                                     @QueryParameter String storageAccountType) {
             return checkPerformance(value, storageAccountType);
