@@ -1909,8 +1909,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
         // the first is the default; Windows Server 2016 is only kept for templates using it. instance: template or form
         public ListBoxModel getBuiltInImageItems(Object instance) {
-            String current = instance instanceof AzureVMAgentTemplate template
-                    && template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC) ? template.getBuiltInImage() : null;
+            // also for a template using another image, so that saving it keeps the built-in image it stores
+            String current = instance instanceof AzureVMAgentTemplate template ? template.getBuiltInImage() : null;
             ListBoxModel model = new ListBoxModel();
             for (String image : List.of(Constants.UBUNTU_2604_LTS, Constants.UBUNTU_2404_LTS, Constants.UBUNTU_2204_LTS,
                     Constants.WINDOWS_SERVER_2025, Constants.WINDOWS_SERVER_2022, Constants.WINDOWS_SERVER_2019)) {
