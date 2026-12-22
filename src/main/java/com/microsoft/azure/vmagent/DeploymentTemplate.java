@@ -312,7 +312,8 @@ final class DeploymentTemplate {
         if (!problems.isEmpty()) {
             throw AzureCloudException.create(problems.get(0));
         }
-        if (template.getConfidentialVM() != null && template.getConfidentialVM().encryptsOSDisk()
+        ConfidentialVM confidential = template.getConfidentialVM();
+        if (confidential != null && confidential.encryptsOSDisk()
                 && template.getDiskEncryptionSetId() != null && !inputs.imageDataDiskLuns.isEmpty()) {
             throw AzureCloudException.create(Messages.Confidential_VM_Disk_Encryption_Set_OS_Disk_Only());
         }
