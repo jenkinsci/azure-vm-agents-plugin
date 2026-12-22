@@ -434,12 +434,21 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     }
 
     /**
-     * Block any cleanup from happening, while the agent is started or deleted. This is not saved, so that an
-     * agent is not left blocked by a restart.
+     * Block any cleanup from happening, while the agent is started or deleted. A block saved with other changes
+     * is dropped when the agent is loaded, so that an agent is not left blocked by a restart.
      */
     public void blockCleanUpAction() {
         setCleanUpAction(CleanUpAction.BLOCK);
         setCleanUpReason(null);
+    }
+
+    @Override
+    protected Object readResolve() {
+        // a block lasts only while the agent is started or deleted, which a restart interrupted
+        if (cleanUpAction == CleanUpAction.BLOCK) {
+            setCleanUpAction(CleanUpAction.DEFAULT);
+        }
+        return super.readResolve();
     }
 
     public boolean isCleanUpBlocked() {

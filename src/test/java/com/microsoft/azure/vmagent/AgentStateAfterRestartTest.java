@@ -49,6 +49,19 @@ class AgentStateAfterRestartTest {
     }
 
     @Test
+    void aBlockedCleanUpIsNotKeptAfterARestart(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        // what the idle timeout does: block the clean up while the VM is stopped, which saves the agent
+        agent.blockCleanUpAction();
+        agent.setEligibleForReuse(true);
+
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(reloaded.isCleanUpBlocked(), is(false));
+        assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.SHUTDOWN));
+    }
+
+    @Test
     void startedAgentIsNoLongerReusableAfterARestart(JenkinsRule j) throws Exception {
         AzureVMAgent agent = agent(j);
         agent.setCleanUpAction(CleanUpAction.SHUTDOWN, Messages._Idle_Timeout_Shutdown());
