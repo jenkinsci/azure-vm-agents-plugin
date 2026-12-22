@@ -90,7 +90,10 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.getOsType(), is("Windows"));
 
         List<DataDisk> dataDisks = template.getDataDisks();
-        assertThat(dataDisks.size(), is(1));
+        assertThat(dataDisks.size(), is(2));
+        assertThat(dataDisks.get(1).getIops(), is(5000));
+        assertThat(dataDisks.get(1).getThroughputMBps(), is(200));
+        assertThat(dataDisks.get(1).hasPerformance(), is(true));
         
         DataDisk dataDisk = dataDisks.get(0);
         assertThat(dataDisk.getDiskSize(), is(10));

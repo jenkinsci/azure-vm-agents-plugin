@@ -17,6 +17,11 @@
       - diskCache: "ReadWrite"
         diskSize: 10
         storageAccountType: "Premium_LRS"
+      - diskCache: "None"
+        diskSize: 64
+        iops: 5000
+        storageAccountType: "UltraSSD_LRS"
+        throughputMBps: 200
       ephemeralOSDisk:
         placement: "NvmeDisk"
       image:

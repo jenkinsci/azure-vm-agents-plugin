@@ -279,6 +279,15 @@ class DeploymentTemplateTest {
                 })),
                 of("linux-public-ip-prefix", all(image(ubuntu()), linux(), t -> t.setPublicIPPrefix(
                         "/subscriptions/sub/resourceGroups/network-rg/providers/Microsoft.Network/publicIPPrefixes/ci"))),
+                of("linux-disk-performance", all(image(ubuntu()), linux(), t -> {
+                    t.setAvailabilityType(new AvailabilityZone("2"));
+                    DataDisk ultra = new DataDisk(64, "None", "UltraSSD_LRS");
+                    ultra.setIops(5000);
+                    ultra.setThroughputMBps(200);
+                    DataDisk premiumV2 = new DataDisk(128, null, "PremiumV2_LRS");
+                    premiumV2.setIops(4000);
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"), ultra, premiumV2));
+                })),
                 of("linux-ultra-disk", all(image(ubuntu()), linux(), t -> {
                     t.setAvailabilityType(new AvailabilityZone("1"));
                     t.setDataDisks(List.of(new DataDisk(64, "ReadOnly", "UltraSSD_LRS")));

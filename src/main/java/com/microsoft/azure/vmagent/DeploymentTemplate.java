@@ -1,5 +1,6 @@
 package com.microsoft.azure.vmagent;
 
+import com.azure.resourcemanager.compute.models.CachingTypes;
 import com.azure.resourcemanager.compute.models.DiskCreateOptionTypes;
 import com.azure.resourcemanager.compute.models.DiskDeleteOptionTypes;
 import com.azure.resourcemanager.compute.models.PurchasePlan;
@@ -40,6 +41,7 @@ final class DeploymentTemplate {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static final String VM_API_VERSION = "2024-11-01";
+    private static final String DISK_API_VERSION = "2024-03-02";
     private static final String IMAGE_API_VERSION = "2018-10-01";
     private static final String EXTENSION_API_VERSION = "2020-06-01";
     private static final String NETWORK_INTERFACE_API_VERSION = "2022-07-01";
@@ -231,6 +233,7 @@ final class DeploymentTemplate {
         }
         ObjectNode networkInterface = networkInterface();
         resources.add(networkInterface);
+        dataDiskResources().forEach(resources::add);
         resources.add(virtualMachine());
         if (StringUtils.isBlank((String) properties.get("virtualNetworkName"))) {
             resources.add(virtualNetwork());
@@ -403,6 +406,9 @@ final class DeploymentTemplate {
         dependsOn.add("[concat('Microsoft.Network/networkInterfaces/', variables('vmName'), copyIndex(), 'NIC')]");
         if (imageSource == ImageSource.VHD_TO_MANAGED_IMAGE) {
             dependsOn.add("[concat('Microsoft.Compute/images/', variables('vmName'), 'Image')]");
+        }
+        for (int i : performanceDataDisks()) {
+            dependsOn.add(String.format("[concat('Microsoft.Compute/disks/', %s)]", dataDiskName(i)));
         }
         PurchasePlan plan = inputs.plan;
         if (plan != null) {
@@ -641,6 +647,16 @@ final class DeploymentTemplate {
         for (int i = 0; i < templateDisks.size(); i++) {
             DataDisk dataDisk = templateDisks.get(i);
             ObjectNode disk = disks.addObject();
+            if (dataDisk.hasPerformance()) {
+                // created on its own, to set its performance, which a VM can't set on the disks it creates
+                disk.put("caching", CachingTypes.NONE.toString());
+                disk.put("createOption", DiskCreateOptionTypes.ATTACH.toString());
+                disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
+                disk.put("lun", lun++);
+                disk.putObject("managedDisk").put("id",
+                        String.format("[resourceId('Microsoft.Compute/disks', %s)]", dataDiskName(i)));
+                continue;
+            }
             disk.put("name", String.format("[concat(variables('vmName'), copyIndex(), '_DataDisk%d')]", i + 1));
             disk.put("caching", dataDisk.getDeployedDiskCache());
             disk.put("createOption", DiskCreateOptionTypes.EMPTY.toString());
@@ -648,6 +664,56 @@ final class DeploymentTemplate {
             disk.put("diskSizeGB", dataDisk.getDiskSize());
             disk.put("lun", lun++);
             disk.putObject("managedDisk").put("storageAccountType", dataDisk.getStorageAccountType());
+        }
+        return disks;
+    }
+
+    private static String dataDiskName(int index) {
+        return String.format("concat(variables('vmName'), copyIndex(), '_DataDisk%d')", index + 1);
+    }
+
+    /**
+     * @return the indexes of the template's data disks that set their performance
+     */
+    private List<Integer> performanceDataDisks() {
+        List<DataDisk> disks = template.getDataDisks() == null ? List.of() : template.getDataDisks();
+        List<Integer> indexes = new ArrayList<>();
+        for (int i = 0; i < disks.size(); i++) {
+            if (disks.get(i).hasPerformance()) {
+                indexes.add(i);
+            }
+        }
+        return indexes;
+    }
+
+    /**
+     * The data disks that set their performance, created on their own and attached to the VM: Azure only sets the
+     * IOPS and throughput of a disk a VM creates for scale sets. They are deleted with the VM.
+     */
+    private List<ObjectNode> dataDiskResources() {
+        List<ObjectNode> disks = new ArrayList<>();
+        for (int i : performanceDataDisks()) {
+            DataDisk dataDisk = template.getDataDisks().get(i);
+            ObjectNode disk = resource("Microsoft.Compute/disks", DISK_API_VERSION, "[" + dataDiskName(i) + "]",
+                    true);
+            disk.putObject("sku").put("name", dataDisk.getStorageAccountType());
+            // Premium SSD v2 and Ultra disks are zonal, in the zone of the VM
+            if (template.getAvailabilityType() instanceof AvailabilityZone zone
+                    && StringUtils.isNotBlank(zone.getZone())
+                    && !AvailabilityZone.AZURE_SELECTED.equals(zone.getZone())) {
+                disk.putArray("zones").add(zone.getZone());
+            }
+            ObjectNode diskProperties = disk.putObject("properties");
+            diskProperties.putObject("creationData").put("createOption", DiskCreateOptionTypes.EMPTY.toString());
+            diskProperties.put("diskSizeGB", dataDisk.getDiskSize());
+            if (dataDisk.getIops() != null) {
+                diskProperties.put("diskIOPSReadWrite", dataDisk.getIops());
+            }
+            if (dataDisk.getThroughputMBps() != null) {
+                diskProperties.put("diskMBpsReadWrite", dataDisk.getThroughputMBps());
+            }
+            disk.set("tags", tags(false));
+            disks.add(disk);
         }
         return disks;
     }

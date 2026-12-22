@@ -29,6 +29,10 @@ jenkins:
               - diskSize: 10
                 diskCache: "ReadWrite"
                 storageAccountType: "Premium_LRS"
+              - diskSize: 64
+                storageAccountType: "UltraSSD_LRS"
+                iops: 5000
+                throughputMBps: 200
             doNotUseMachineIfInitFails: true
             enableMSI: false
             enableUAMI: false

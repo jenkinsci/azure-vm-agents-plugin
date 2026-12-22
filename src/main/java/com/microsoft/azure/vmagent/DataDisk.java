@@ -4,6 +4,7 @@ import com.azure.resourcemanager.compute.models.CachingTypes;
 import com.azure.resourcemanager.compute.models.DiskSkuTypes;
 import com.azure.resourcemanager.storage.models.SkuName;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
 import hudson.model.Describable;
 import hudson.model.Descriptor;
@@ -12,6 +13,7 @@ import hudson.util.ListBoxModel;
 
 import org.apache.commons.lang3.StringUtils;
 import org.kohsuke.stapler.DataBoundConstructor;
+import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.verb.POST;
 
@@ -42,6 +44,40 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
 
     public String getStorageAccountType() {
         return StringUtils.isBlank(this.storageAccountType) ? SkuName.STANDARD_LRS.toString() : this.storageAccountType;
+    }
+
+    /** Read-write IOPS of a Premium SSD v2 or Ultra disk; null for the default for its size. */
+    private Integer iops;
+
+    /** Read-write throughput in MB/s of a Premium SSD v2 or Ultra disk; null for the default for its size. */
+    private Integer throughputMBps;
+
+    @CheckForNull
+    public Integer getIops() {
+        return iops;
+    }
+
+    @DataBoundSetter
+    public void setIops(Integer iops) {
+        this.iops = iops == null || iops <= 0 ? null : iops;
+    }
+
+    @CheckForNull
+    public Integer getThroughputMBps() {
+        return throughputMBps;
+    }
+
+    @DataBoundSetter
+    public void setThroughputMBps(Integer throughputMBps) {
+        this.throughputMBps = throughputMBps == null || throughputMBps <= 0 ? null : throughputMBps;
+    }
+
+    /**
+     * @return whether the disk sets its own performance, which a VM can only do for a disk created on its own and
+     *     attached
+     */
+    public boolean hasPerformance() {
+        return isUncached(getStorageAccountType()) && (iops != null || throughputMBps != null);
     }
 
     /**
@@ -102,6 +138,35 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
                 }
             } catch (NumberFormatException e) {
                 return FormValidation.error("Disk size must be a valid integer");
+            }
+            return FormValidation.ok();
+        }
+
+        @POST
+        public FormValidation doCheckIops(@QueryParameter String value, @QueryParameter String storageAccountType) {
+            return checkPerformance(value, storageAccountType);
+        }
+
+        @POST
+        public FormValidation doCheckThroughputMBps(@QueryParameter String value,
+                                                    @QueryParameter String storageAccountType) {
+            return checkPerformance(value, storageAccountType);
+        }
+
+        private static FormValidation checkPerformance(String value, String storageAccountType) {
+            if (StringUtils.isBlank(value)) {
+                return FormValidation.ok();
+            }
+            try {
+                if (Integer.parseInt(value.trim()) < 1) {
+                    return FormValidation.error("Must be a whole number greater than 0, or empty for the default");
+                }
+            } catch (NumberFormatException e) {
+                return FormValidation.error("Must be a whole number greater than 0, or empty for the default");
+            }
+            if (!isUncached(storageAccountType)) {
+                return FormValidation.warning("Only Premium SSD v2 (PremiumV2_LRS) and Ultra (UltraSSD_LRS) disks "
+                        + "can set their performance, so this is ignored");
             }
             return FormValidation.ok();
         }

@@ -27,4 +27,24 @@ class DataDiskTest {
                 is(FormValidation.Kind.ERROR));
         assertThat(descriptor.doCheckStorageAccountType("UltraSSD_LRS", "None").kind, is(FormValidation.Kind.OK));
     }
+
+    @Test
+    void performanceIsOnlyForPremiumV2AndUltraDisks() {
+        DataDisk.DescriptorImpl descriptor = new DataDisk.DescriptorImpl();
+        assertThat(descriptor.doCheckIops("5000", "UltraSSD_LRS").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckIops("", "UltraSSD_LRS").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckIops("0", "UltraSSD_LRS").kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckThroughputMBps("lots", "PremiumV2_LRS").kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckThroughputMBps("200", "Premium_LRS").kind, is(FormValidation.Kind.WARNING));
+
+        DataDisk premium = new DataDisk(64, null, "Premium_LRS");
+        premium.setIops(5000);
+        assertThat(premium.hasPerformance(), is(false));
+        DataDisk ultra = new DataDisk(64, null, "UltraSSD_LRS");
+        assertThat(ultra.hasPerformance(), is(false));
+        ultra.setThroughputMBps(200);
+        assertThat(ultra.hasPerformance(), is(true));
+        ultra.setThroughputMBps(0);
+        assertThat(ultra.getThroughputMBps() == null, is(true));
+    }
 }

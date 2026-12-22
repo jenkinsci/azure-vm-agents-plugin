@@ -14,4 +14,12 @@
     <f:select/>
   </f:entry>
 
+  <f:entry title="${%Iops}" field="iops">
+    <f:number min="1" clazz="positive-number"/>
+  </f:entry>
+
+  <f:entry title="${%Throughput}" field="throughputMBps">
+    <f:number min="1" clazz="positive-number"/>
+  </f:entry>
+
 </j:jelly>
