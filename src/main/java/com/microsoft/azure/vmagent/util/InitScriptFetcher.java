@@ -58,17 +58,28 @@ public final class InitScriptFetcher {
     public static String fetch(String url, String credentialsId) throws IOException {
         HttpRequest request = request(url, credentials(credentialsId));
         try {
-            HttpResponse<InputStream> response = ProxyConfiguration.newHttpClientBuilder()
-                    .connectTimeout(TIMEOUT)
-                    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
-                    .build()
-                    .send(request, HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> response;
+            try {
+                response = ProxyConfiguration.newHttpClientBuilder()
+                        .connectTimeout(TIMEOUT)
+                        .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                        .build()
+                        .send(request, HttpResponse.BodyHandlers.ofInputStream());
+            } catch (IOException e) {
+                // such as a connection failure, whose message can be empty and doesn't name the URL
+                throw new IOException("Could not fetch the initialization script from " + url + ": " + e, e);
+            }
             try (InputStream body = response.body()) {
                 if (response.statusCode() != HTTP_OK) {
                     throw new IOException("Fetching the initialization script from " + url + " returned HTTP "
                             + response.statusCode());
                 }
-                byte[] script = readBody(body, TIMEOUT);
+                byte[] script;
+                try {
+                    script = readBody(body, TIMEOUT);
+                } catch (IOException e) {
+                    throw new IOException("Could not read the initialization script from " + url + ": " + e, e);
+                }
                 if (script.length > MAX_SIZE) {
                     throw new IOException("The initialization script at " + url + " is larger than "
                             + MAX_SIZE + " bytes");
@@ -114,6 +125,11 @@ public final class InitScriptFetcher {
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(script))
                     .toString();
+            // such as a script saved as UTF-16 without a byte order mark, whose ASCII is also valid UTF-8
+            if (text.indexOf('\0') >= 0) {
+                throw new IOException("The initialization script at " + url
+                        + " contains NUL characters, as a script saved as UTF-16 does: save it as UTF-8");
+            }
             return text.startsWith("\uFEFF") ? text.substring(1) : text;
         } catch (CharacterCodingException e) {
             throw new IOException("The initialization script at " + url + " isn't UTF-8 text: save it as UTF-8",
@@ -190,12 +206,22 @@ public final class InitScriptFetcher {
                     + (scheme.equals("http") ? " to send a credential" : "") + ": " + url);
         }
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri).timeout(TIMEOUT).GET();
-        if (credentials instanceof StringCredentials token) {
-            builder.header("Authorization", "Bearer " + token.getSecret().getPlainText());
-        } else if (credentials instanceof StandardUsernamePasswordCredentials password) {
-            String pair = password.getUsername() + ":" + password.getPassword().getPlainText();
-            builder.header("Authorization",
-                    "Basic " + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8)));
+        try {
+            if (credentials instanceof StringCredentials token) {
+                // a pasted token often ends with a new line
+                builder.header("Authorization", "Bearer " + token.getSecret().getPlainText().trim());
+            } else if (credentials instanceof StandardUsernamePasswordCredentials password) {
+                String pair = password.getUsername() + ":" + password.getPassword().getPlainText();
+                builder.header("Authorization",
+                        "Basic " + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8)));
+            } else if (credentials != null) {
+                throw new IOException("The credentials " + credentials.getId() + " to fetch the initialization "
+                        + "script with must be secret text, or a username and password");
+            }
+        } catch (IllegalArgumentException e) {
+            // its message can hold the header's value: the secret is not passed on
+            throw new IOException("The credentials " + credentials.getId() + " can't be sent in an HTTP header, "
+                    + "such as a token with a space or a line break inside it");
         }
         return builder.build();
     }

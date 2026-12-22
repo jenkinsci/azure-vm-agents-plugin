@@ -236,7 +236,7 @@
     </f:entry>
 
     <f:entry title="${%Init_Script_Credentials}" field="initScriptCredentialsId">
-      <c:select/>
+      <c:select expressionAllowed="false"/>
     </f:entry>
 
     <f:entry title="${%Do_Not_Use_Machine_If_Init_Fails}" field="doNotUseMachineIfInitFails"

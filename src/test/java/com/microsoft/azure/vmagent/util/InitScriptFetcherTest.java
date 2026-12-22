@@ -3,6 +3,7 @@ package com.microsoft.azure.vmagent.util;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.cloudbees.plugins.credentials.CredentialsProvider;
@@ -123,5 +124,47 @@ class InitScriptFetcherTest {
         assertThat(e.getMessage(), containsString("isn't UTF-8"));
         // a UTF-8 byte order mark is dropped
         assertThat(InitScriptFetcher.decode("\uFEFFecho hi".getBytes(StandardCharsets.UTF_8), "url"), is("echo hi"));
+    }
+
+    @Test
+    void aTokenIsTrimmedAndOneThatCantBeAHeaderIsNotShown(JenkinsRule j) throws Exception {
+        var pasted = new StringCredentialsImpl(CredentialsScope.GLOBAL, "pasted", null, Secret.fromString("s3cret\n"));
+        assertThat(InitScriptFetcher.request("https://example.com/init.sh", pasted).headers()
+                .firstValue("Authorization").orElseThrow(), is("Bearer s3cret"));
+
+        var broken = new StringCredentialsImpl(CredentialsScope.GLOBAL, "broken", null,
+                Secret.fromString("s3c\nret"));
+        IOException e = assertThrows(IOException.class,
+                () -> InitScriptFetcher.request("https://example.com/init.sh", broken));
+        assertThat(e.getMessage(), not(containsString("s3c")));
+        assertThat(e.getCause() == null, is(true));
+    }
+
+    @Test
+    void otherKindsOfCredentialsAreRefused(JenkinsRule j) {
+        var certificate = org.mockito.Mockito.mock(com.cloudbees.plugins.credentials.common.StandardCredentials.class);
+        org.mockito.Mockito.when(certificate.getId()).thenReturn("cert");
+
+        IOException e = assertThrows(IOException.class,
+                () -> InitScriptFetcher.request("https://example.com/init.sh", certificate));
+
+        assertThat(e.getMessage(), containsString("secret text"));
+    }
+
+    @Test
+    void aUtf16ScriptWithoutAByteOrderMarkIsRefused() {
+        byte[] utf16 = "echo hi".getBytes(StandardCharsets.UTF_16LE);
+
+        IOException e = assertThrows(IOException.class, () -> InitScriptFetcher.decode(utf16, "url"));
+
+        assertThat(e.getMessage(), containsString("NUL"));
+    }
+
+    @Test
+    void aConnectionFailureNamesTheUrl(JenkinsRule j) {
+        IOException e = assertThrows(IOException.class,
+                () -> InitScriptFetcher.fetch("http://127.0.0.1:1/init.sh", null));
+
+        assertThat(e.getMessage(), containsString("http://127.0.0.1:1/init.sh"));
     }
 }
