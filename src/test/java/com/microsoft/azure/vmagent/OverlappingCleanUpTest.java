@@ -4,9 +4,12 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.microsoft.azure.vmagent.retry.NoRetryStrategy;
+import com.microsoft.azure.vmagent.retry.RetryStrategy;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -83,6 +86,8 @@ class OverlappingCleanUpTest {
         try {
             assertThat(first, notNullValue());
             assertThat(started.await(10, TimeUnit.SECONDS), is(true));
+            // which the clean up checks before anything else, such as removing a node whose VM looks gone
+            assertThat(AzureVMAgentCleanUpTask.isBeingCleanedUp("agent-1"), is(true));
             // still waiting for the agent: a later clean up doesn't queue it again, but other agents are queued
             assertThat(AzureVMAgentCleanUpTask.submitOnce(engine, "agent-1", () -> {
                 runs.incrementAndGet();
@@ -106,5 +111,20 @@ class OverlappingCleanUpTest {
         assertThat(again, notNullValue());
         again.get(10, TimeUnit.SECONDS);
         assertThat(runs.get(), is(2));
+    }
+
+    @Test
+    void anAgentWhoseCleanUpCouldNotBeQueuedIsNotLeftClaimed() {
+        ExecutionEngine engine = new ExecutionEngine() {
+            @Override
+            public <T> Future<T> executeAsync(Callable<T> task, RetryStrategy retryStrategy) {
+                throw new OutOfMemoryError("unable to create native thread");
+            }
+        };
+
+        assertThrows(OutOfMemoryError.class, () -> AzureVMAgentCleanUpTask.submitOnce(engine, "agent-3",
+                () -> null, new NoRetryStrategy()));
+
+        assertThat(AzureVMAgentCleanUpTask.isBeingCleanedUp("agent-3"), is(false));
     }
 }

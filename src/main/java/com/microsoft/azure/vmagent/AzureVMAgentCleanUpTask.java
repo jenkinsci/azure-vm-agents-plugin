@@ -518,8 +518,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         if (!AGENTS_BEING_CLEANED.add(agentName)) {
             return null;
         }
-        Callable<Void> retried = new RetryTask<>(task, retryStrategy);
         try {
+            Callable<Void> retried = new RetryTask<>(task, retryStrategy);
             // retried here rather than by the engine, so that the agent is released once all the attempts are done
             return executionEngine.executeAsync(() -> {
                 try {
@@ -528,10 +528,18 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                     AGENTS_BEING_CLEANED.remove(agentName);
                 }
             }, new NoRetryStrategy());
-        } catch (AzureCloudException | RuntimeException e) {
+        } catch (AzureCloudException | RuntimeException | Error e) {
+            // such as no thread for the task: the agent must not stay claimed by a task that never runs
             AGENTS_BEING_CLEANED.remove(agentName);
             throw e;
         }
+    }
+
+    /**
+     * @return whether the agent's shutdown or deletion is queued or running
+     */
+    static boolean isBeingCleanedUp(String agentName) {
+        return AGENTS_BEING_CLEANED.contains(agentName);
     }
 
     private void cleanVMs(ExecutionEngine executionEngine) {
@@ -562,6 +570,13 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                 // If the machine is in "keep" state, skip
                 if (agentNode.isCleanUpBlocked()) {
                     LOGGER.log(getNormalLoggingLevel(), "Node {0} blocked to cleanup", agentNode.getDisplayName());
+                    continue;
+                }
+
+                // nor while its previous shutdown or deletion runs: the node must stay until that finishes, even if
+                // its VM looks gone
+                if (isBeingCleanedUp(agentNode.getNodeName())) {
+                    LOGGER.log(getNormalLoggingLevel(), "{0} is still being cleaned up", agentNode.getDisplayName());
                     continue;
                 }
 
