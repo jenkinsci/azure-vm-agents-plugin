@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 
 @WithJenkins
@@ -139,6 +141,30 @@ class StoppedAndOfflineAgentsTest {
         assertThrows(ExecutionException.class, () -> planned.get(0).future.get());
 
         verify(computer.getNode()).setCleanUpAction(eq(CleanUpAction.DELETE), any());
+    }
+
+    @Test
+    void agentIsNoLongerReusableBeforeItsVirtualMachineIsStarted(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template();
+        AzureVMComputer computer = stopped("pool-1", template);
+        AzureVMCloud cloud = cloud(template, computer);
+        AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        doThrow(new IllegalStateException("stopped here")).when(delegate).startVirtualMachine(any());
+        doReturn(delegate).when(cloud).getServiceDelegate();
+        List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();
+
+        try (MockedStatic<AzureVMManagementServiceDelegate> azure =
+                     mockStatic(AzureVMManagementServiceDelegate.class, CALLS_REAL_METHODS)) {
+            azure.when(() -> AzureVMManagementServiceDelegate.virtualMachineExists(computer.getNode()))
+                    .thenReturn(true);
+            cloud.reuseStoppedAgents(template, 1, planned);
+        }
+        assertThrows(ExecutionException.class, () -> planned.get(0).future.get());
+
+        // saved before the VM runs, so that a restart while it starts stops it again rather than leaving it running
+        InOrder order = inOrder(computer.getNode(), delegate);
+        order.verify(computer.getNode()).setEligibleForReuse(false);
+        order.verify(delegate).startVirtualMachine(computer.getNode());
     }
 
     @Test

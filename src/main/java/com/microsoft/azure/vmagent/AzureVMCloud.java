@@ -883,6 +883,9 @@ public class AzureVMCloud extends Cloud {
                                                         agentNode.getNodeName());
 
                                                 try {
+                                                    // not reusable from here on, and saved so, so that if Jenkins
+                                                    // restarts while the VM starts, the VM is stopped again
+                                                    agentNode.setEligibleForReuse(false);
                                                     getServiceDelegate().startVirtualMachine(agentNode);
                                                     // set virtual machine details again
                                                     getServiceDelegate().setVirtualMachineDetails(
@@ -898,7 +901,6 @@ public class AzureVMCloud extends Cloud {
                                                             agentNode.getNodeName()));
                                                     azureComputer.setAcceptingTasks(true);
                                                     agentNode.clearCleanUpAction();
-                                                    agentNode.setEligibleForReuse(false);
                                                 } catch (Exception e) {
                                                     // not started again, so that a new agent replaces it
                                                     azureComputer.setAcceptingTasks(false);
