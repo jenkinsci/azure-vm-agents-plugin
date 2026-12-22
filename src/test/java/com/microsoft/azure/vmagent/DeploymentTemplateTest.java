@@ -266,6 +266,9 @@ class DeploymentTemplateTest {
                         linux())),
                 of("vhd-linux-inbound", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")),
                         linux(), inbound())),
+                of("vhd-disk-encryption-set", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")),
+                        linux(), t -> t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                                + "Microsoft.Compute/diskEncryptionSets/agents"))),
                 // virtual machine options
                 of("linux-options", all(image(ubuntu()), linux(), t -> {
                     t.setSpotInstance(true);

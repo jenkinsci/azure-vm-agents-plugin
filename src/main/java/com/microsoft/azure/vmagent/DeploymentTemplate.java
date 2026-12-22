@@ -340,6 +340,10 @@ final class DeploymentTemplate {
         if (template.hasEphemeralOSDisk()) {
             osDisk.put("caching", "ReadOnly");
         }
+        if (template.getDiskEncryptionSetId() != null) {
+            // the image made from the VHD is a copy of the OS disk too
+            osDisk.putObject("diskEncryptionSet").put("id", template.getDiskEncryptionSetId());
+        }
         image.set("tags", tags(false));
         return image;
     }
