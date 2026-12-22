@@ -126,6 +126,8 @@ template and the resource group of a cloud work the same way: `new` or `existing
 | `imageReference: uri`                                                  | `image: vhd: uri`                                            |
 | `storageAccountNameReferenceType: "new"`, `newStorageAccountName`, `useEntraIdForStorageAccount` | `storageAccount: new: name` (optional, generated if left out), `useEntraId` |
 | `storageAccountNameReferenceType: "existing"`, `existingStorageAccountName`, `useEntraIdForStorageAccount` | `storageAccount: existing: name`, `useEntraId` |
+| `ephemeralOSDisk: true` (from the release after 1139)                 | `ephemeralOSDisk: {}`, or `ephemeralOSDisk: placement: "NvmeDisk"` |
+| `ephemeralOSDisk: false`                                               | left out                                                     |
 | cloud `resourceGroupReferenceType: "new"`, `newResourceGroupName`     | cloud `resourceGroup: new: name`                             |
 | cloud `resourceGroupReferenceType: "existing"`, `existingResourceGroupName` | cloud `resourceGroup: existing: name`                  |
 | `retentionStrategy: azureVMCloudRetentionStrategy`                    | `retentionStrategy: idle` (the old name still works)         |

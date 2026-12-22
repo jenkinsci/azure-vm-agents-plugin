@@ -6,6 +6,7 @@ Migrates Configuration as Code (JCasC) YAML for the Azure VM Agents plugin to th
 * the image settings (imageTopLevelType, builtInImage, imageReference, install*) become `image`,
 * the storage account settings become `storageAccount`, the resource group settings `resourceGroup`,
 * the retention strategies use their short names (idle, pool, once),
+* `ephemeralOSDisk: true` becomes `ephemeralOSDisk: {}`, and `ephemeralOSDisk: false` is dropped,
 * settings whose default changed are written with the value that was used before.
 
 Running it on migrated YAML changes nothing.
@@ -351,6 +352,19 @@ def restructure_template(template, new_map, log):
         # a new storage account with a generated name is the default
         replace_settings(template, STORAGE_SETTINGS, "storageAccount", storage)
         changed = True
+
+    ephemeral = template.get("ephemeralOSDisk", {})
+    if not isinstance(ephemeral, dict):
+        # the flag became the ephemeral OS disk's settings, which are left to Azure
+        if str(ephemeral).lower() == "true":
+            template["ephemeralOSDisk"] = new_map()
+            changed = True
+        elif str(ephemeral).lower() in ("false", "none", ""):
+            del template["ephemeralOSDisk"]
+            changed = True
+        else:
+            log(f"{name}: ephemeralOSDisk uses a variable, left unchanged: it is now ephemeralOSDisk: {{}} "
+                f"to use an ephemeral OS disk, or left out not to")
 
     if "diskType" in template:
         if template.pop("diskType") != "managed":
