@@ -101,6 +101,24 @@ class StoppedAndOfflineAgentsTest {
     }
 
     @Test
+    void aStoppedAgentWithAnotherPublicIPPrefixIsNotStarted(JenkinsRule j) {
+        String prefix = "/subscriptions/sub/resourceGroups/net/providers/Microsoft.Network/publicIPPrefixes/";
+        AzureVMAgentTemplate deployedWith = template();
+        deployedWith.setPublicIPPrefix(prefix + "old");
+        AzureVMAgentTemplate template = template();
+        template.setPublicIPPrefix(prefix + "agents");
+        AzureVMCloud cloud = cloud(template, stopped("pool-1", deployedWith), stopped("pool-2", template()));
+        List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();
+
+        try (MockedStatic<AzureVMManagementServiceDelegate> azure =
+                     mockStatic(AzureVMManagementServiceDelegate.class, CALLS_REAL_METHODS)) {
+            assertThat(cloud.reuseStoppedAgents(template, 1, planned), is(1));
+            azure.verifyNoInteractions();
+        }
+        assertThat(planned, is(empty()));
+    }
+
+    @Test
     void agentIsClaimedBeforeItsVirtualMachineIsLookedUp(JenkinsRule j) {
         AzureVMAgentTemplate template = template();
         AzureVMComputer computer = stopped("pool-1", template);

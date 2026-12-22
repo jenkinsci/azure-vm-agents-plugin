@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent.util;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.ImageReferenceType;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
 import org.apache.commons.lang3.StringUtils;
 
@@ -46,6 +47,19 @@ public final class TemplateUtil {
                 && same(a.getJvmOptions(), b.getJvmOptions())
                 && a.getNoOfParallelJobs() == b.getNoOfParallelJobs()
                 && a.isTemplateDisabled() == b.isTemplateDisabled();
+    }
+
+    /**
+     * Whether a stopped VM can be started again for a template: starting a VM doesn't change the settings of its
+     * own resources, so those must be the template's.
+     *
+     * @param deployedWith the template the VM was deployed with, null if not known
+     * @param template the template an agent is wanted for
+     * @return whether the VM has the template's settings
+     */
+    public static boolean canStartAgainFor(@CheckForNull AzureVMAgentTemplate deployedWith,
+                                           AzureVMAgentTemplate template) {
+        return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix());
     }
 
     /**

@@ -39,6 +39,7 @@ import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
 import com.microsoft.azure.vmagent.util.PoolLock;
+import com.microsoft.azure.vmagent.util.TemplateUtil;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -1214,6 +1215,9 @@ public class AzureVMCloud extends Cloud {
      */
     private static boolean isNodeEligibleForReuse(AzureVMAgent agentNode, AzureVMAgentTemplate agentTemplate) {
         if (!agentNode.isEligibleForReuse()) {
+            return false;
+        }
+        if (!TemplateUtil.canStartAgainFor(agentNode.getTemplate(), agentTemplate)) {
             return false;
         }
 
