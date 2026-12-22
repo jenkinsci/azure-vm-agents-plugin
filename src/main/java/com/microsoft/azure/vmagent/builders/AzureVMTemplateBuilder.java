@@ -1,5 +1,6 @@
 package com.microsoft.azure.vmagent.builders;
 
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.BuiltInImages;
@@ -128,7 +129,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setNoOfParallelJobs(NumberUtils.toInt(advanced.getNoOfParallelJobs(), 1));
         azureVMAgentTemplate.setUsageMode(fluent.getUsageMode());
         azureVMAgentTemplate.setLauncher(launcher);
-        azureVMAgentTemplate.setInitScript(advanced.getInitScript());
+        azureVMAgentTemplate.setInitScriptSource(new InlineInitScript(advanced.getInitScript()));
         azureVMAgentTemplate.setTerminateScript(advanced.getTerminateScript());
         azureVMAgentTemplate.setVirtualNetworkName(advanced.getVirtualNetworkName());
         azureVMAgentTemplate.setVirtualNetworkResourceGroupName(advanced.getVirtualNetworkResourceGroupName());

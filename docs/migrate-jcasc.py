@@ -8,6 +8,7 @@ Migrates Configuration as Code (JCasC) YAML for the Azure VM Agents plugin to th
 * the retention strategies use their short names (idle, pool, once),
 * `ephemeralOSDisk: true` becomes `ephemeralOSDisk: {}`, and `ephemeralOSDisk: false` is dropped,
 * the `storageAccountType`, `diskCache`, `iops` and `throughputMBps` of a data disk become its `diskType`,
+* `initScript` becomes `initScriptSource: inline: script`,
 * settings whose default changed are written with the value that was used before.
 
 Running it on migrated YAML changes nothing.
@@ -410,6 +411,23 @@ def restructure_template(template, new_map, log):
         else:
             log(f"{name}: ephemeralOSDisk uses a variable, left unchanged: it is now ephemeralOSDisk: {{}} "
                 f"to use an ephemeral OS disk, or left out not to")
+
+    if "initScript" in template:
+        position = list(template.keys()).index("initScript")
+        script = template.pop("initScript")
+        if "initScriptSource" in template:
+            log(f"{name}: has both initScriptSource and initScript, initScript is dropped")
+        elif not is_blank(script):
+            inline = new_map()
+            inline["script"] = script
+            source = new_map()
+            source["inline"] = inline
+            if hasattr(template, "insert"):
+                # in place of initScript, where ruamel.yaml can keep the order
+                template.insert(position, "initScriptSource", source)
+            else:
+                template["initScriptSource"] = source
+        changed = True
 
     for disk in template.get("dataDisks") or []:
         if isinstance(disk, dict) and migrate_data_disk(disk, new_map, name, log):

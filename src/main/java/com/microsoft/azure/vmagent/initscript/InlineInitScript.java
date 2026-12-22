@@ -1,0 +1,66 @@
+package com.microsoft.azure.vmagent.initscript;
+
+import com.microsoft.azure.vmagent.util.InitScriptSamples;
+import hudson.Extension;
+import java.io.IOException;
+import java.util.Objects;
+import jenkins.model.Jenkins;
+import org.jenkinsci.Symbol;
+import org.kohsuke.stapler.DataBoundConstructor;
+import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.verb.GET;
+
+/**
+ * A script kept in the template.
+ */
+public class InlineInitScript extends InitScriptSource {
+
+    private static final long serialVersionUID = 1L;
+
+    private final String script;
+
+    @DataBoundConstructor
+    public InlineInitScript(String script) {
+        this.script = script;
+    }
+
+    @Override
+    public String getScript() {
+        return script;
+    }
+
+    @Override
+    public String getInlineScript() {
+        return script;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof InlineInitScript other && Objects.equals(script, other.script);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(script);
+    }
+
+    @Extension(ordinal = 2)
+    @Symbol("inline")
+    public static class DescriptorImpl extends InitScriptSourceDescriptor {
+
+        @Override
+        public String getDisplayName() {
+            return "Script";
+        }
+
+        /**
+         * @return a sample script for the script editor
+         */
+        @GET
+        public HttpResponse doSampleInitScript(@QueryParameter String name) throws IOException {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            return InitScriptSamples.get(name);
+        }
+    }
+}

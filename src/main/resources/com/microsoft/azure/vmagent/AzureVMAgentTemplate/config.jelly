@@ -214,30 +214,7 @@
   </f:section>
 
   <f:section title="${%Initialization_Configuration}" icon="symbol-power">
-    <f:entry title="${%Init_Script}" field="initScript" class="azure-vm-init-script-entry"
-             help="/plugin/azure-vm-agents/help-initScript.html">
-      <div class="azure-vm-init-script">
-        <f:textarea/>
-        <l:isAdmin>
-          <!-- like the Pipeline script editor: offered while the script is empty -->
-          <select class="azure-vm-init-script__samples" aria-label="${%Try_Sample}"
-                  data-url="${rootURL}/${descriptor.descriptorUrl}/sampleInitScript">
-            <option value="">${%Try_Sample}</option>
-            <option value="linux-inbound-agent">${%Sample_Linux_Inbound}</option>
-            <option value="windows-ssh">${%Sample_Windows_Ssh}</option>
-            <option value="windows-inbound-agent">${%Sample_Windows_Inbound}</option>
-          </select>
-        </l:isAdmin>
-      </div>
-    </f:entry>
-
-    <f:entry title="${%Init_Script_Url}" field="initScriptUrl">
-      <f:textbox placeholder="https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh"/>
-    </f:entry>
-
-    <f:entry title="${%Init_Script_Credentials}" field="initScriptCredentialsId">
-      <c:select expressionAllowed="false"/>
-    </f:entry>
+    <f:dropdownDescriptorSelector title="${%Init_Script}" field="initScriptSource"/>
 
     <f:entry title="${%Do_Not_Use_Machine_If_Init_Fails}" field="doNotUseMachineIfInitFails"
              help="/plugin/azure-vm-agents/help-doNotUseMachineIfInitFails.html">

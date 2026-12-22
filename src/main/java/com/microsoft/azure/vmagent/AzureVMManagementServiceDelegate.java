@@ -147,7 +147,7 @@ public final class AzureVMManagementServiceDelegate {
             Map<String, Object> properties = AzureVMAgentTemplate.getTemplateProperties(template);
 
             // fetched before deploying anything, so that a script that can't be fetched doesn't cost a deployment
-            final String agentInitScript = template.getInitScriptUrl() == null
+            final String agentInitScript = !InitScriptFetcher.isFetched(template)
                     ? (String) properties.get("initScript") : InitScriptFetcher.forAgent(template);
 
             final Date timestamp = new Date(System.currentTimeMillis());
@@ -253,7 +253,7 @@ public final class AzureVMManagementServiceDelegate {
                     .withMode(DeploymentMode.INCREMENTAL)
                     .beginCreate();
             return new AzureVMDeploymentInfo(deploymentName, vmBaseName, numberOfAgents,
-                    template.getInitScriptUrl() == null ? null : agentInitScript);
+                    InitScriptFetcher.isFetched(template) ? agentInitScript : null);
         } catch (RuntimeException | InvalidPassphraseException | SshException e) {
             LOGGER.log(Level.SEVERE,
             String.format("Unable to deploy %d %s",

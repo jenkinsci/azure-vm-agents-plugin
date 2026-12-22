@@ -37,7 +37,9 @@ jenkins:
             doNotUseMachineIfInitFails: true
             enableMSI: true
             enableUAMI: false
-            initScript: "yum install -y java\nyum install -y nodejs\ncat /etc/hosts"
+            initScriptSource:
+              inline:
+                script: "yum install -y java\nyum install -y nodejs\ncat /etc/hosts"
             terminateScript: ""
             labels: "linux"
             location: "UK South"

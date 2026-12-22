@@ -1,6 +1,8 @@
 package com.microsoft.azure.vmagent.ui;
 
 import com.microsoft.azure.vmagent.AutoLogon;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.EphemeralOSDisk;
@@ -293,7 +295,7 @@ class TemplateConfigFormTest {
     @Test
     void sampleInitScripts(JenkinsRule j) throws Exception {
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            String url = "descriptorByName/" + AzureVMAgentTemplate.class.getName() + "/sampleInitScript?name=";
+            String url = "descriptorByName/" + InlineInitScript.class.getName() + "/sampleInitScript?name=";
             assertThat(wc.goTo(url + "windows-ssh", "text/plain").getWebResponse().getContentAsString(),
                     containsString("choco"));
             wc.setThrowExceptionOnFailingStatusCode(false);
@@ -407,17 +409,18 @@ class TemplateConfigFormTest {
     @LocalData
     void initScriptUrlRoundTrip(JenkinsRule j) throws Exception {
         String url = "https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh";
-        template(j, "advanced-linux").setInitScriptUrl(url);
+        UrlInitScript source = new UrlInitScript(url);
+        source.setCredentialsId("token");
+        template(j, "advanced-linux").setInitScriptSource(source);
 
         submit(j, "advanced-linux");
 
-        assertThat(template(j, "advanced-linux").getInitScriptUrl(), is(url));
-        AzureVMAgentTemplate.DescriptorImpl descriptor =
-                j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
-        assertThat(descriptor.doCheckInitScriptUrl(url, "token").kind, is(FormValidation.Kind.OK));
-        assertThat(descriptor.doCheckInitScriptUrl("http://example.com/init.sh", "token").kind,
+        assertThat(template(j, "advanced-linux").getInitScriptSource(), is(source));
+        UrlInitScript.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(UrlInitScript.DescriptorImpl.class);
+        assertThat(descriptor.doCheckUrl(url, "token").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckUrl("http://example.com/init.sh", "token").kind,
                 is(FormValidation.Kind.ERROR));
-        assertThat(descriptor.doCheckInitScriptUrl("http://example.com/init.sh", "").kind,
+        assertThat(descriptor.doCheckUrl("http://example.com/init.sh", "").kind,
                 is(FormValidation.Kind.WARNING));
     }
 

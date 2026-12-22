@@ -22,7 +22,8 @@ import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.storage.models.SkuName;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
-import com.microsoft.azure.vmagent.util.InitScriptFetcher;
+import com.microsoft.azure.vmagent.initscript.InitScriptSource;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import com.jcraft.jsch.OpenSSHConfig;
@@ -50,7 +51,6 @@ import com.microsoft.azure.vmagent.util.AzureClientHolder;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
-import com.microsoft.azure.vmagent.util.InitScriptSamples;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -102,7 +102,6 @@ import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.HttpResponses;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
-import org.kohsuke.stapler.verb.GET;
 import org.kohsuke.stapler.verb.POST;
 
 /**
@@ -353,7 +352,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private transient String sshConfig;
 
-    private String initScript;
+    private String initScript; // only read, from templates saved before initScriptSource
 
     private String terminateScript;
 
@@ -407,8 +406,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      */
     private boolean keepFailedDeployments;
 
-    private String initScriptUrl; // fetched in place of initScript
-    private String initScriptCredentialsId;
+    private InitScriptSource initScriptSource; // null for none; replaces initScript
 
     private boolean enableMSI;
 
@@ -577,10 +575,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         followBuiltInImage();
     }
 
-    @DataBoundSetter
-    public void setInitScript(String initScript) {
-        this.initScript = Util.fixEmpty(initScript);
-    }
 
     @DataBoundSetter
     public void setTerminateScript(String terminateScript) {
@@ -918,6 +912,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @SuppressWarnings("ConstantConditions") // fields are assigned by xstream
     private Object readResolve() {
         labelDataSet = Label.parse(labels);
+        if (initScript != null) {
+            setInitScriptSource(new InlineInitScript(initScript));
+            initScript = null;
+        }
         if (ephemeralOSDisk != null) {
             if (ephemeralOSDisk && ephemeralOS == null) {
                 ephemeralOS = new EphemeralOSDisk();
@@ -1271,24 +1269,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return operatingSystem == null ? Constants.OS_TYPE_LINUX : operatingSystem.getOsType();
     }
 
-    public String getInitScript() {
-        return initScript;
+    /** @return the script kept in the template; null if it has none, or its script is fetched */
+    @CheckForNull public String getInitScript() {
+        return initScriptSource == null ? null : initScriptSource.getInlineScript();
     }
 
-    @CheckForNull public String getInitScriptUrl() {
-        return initScriptUrl;
+    @CheckForNull public InitScriptSource getInitScriptSource() {
+        return initScriptSource;
     }
 
-    @DataBoundSetter public void setInitScriptUrl(String initScriptUrl) {
-        this.initScriptUrl = Util.fixEmptyAndTrim(initScriptUrl);
-    }
-
-    @CheckForNull public String getInitScriptCredentialsId() {
-        return initScriptCredentialsId;
-    }
-
-    @DataBoundSetter public void setInitScriptCredentialsId(String initScriptCredentialsId) {
-        this.initScriptCredentialsId = Util.fixEmptyAndTrim(initScriptCredentialsId);
+    @DataBoundSetter public void setInitScriptSource(InitScriptSource source) { // an empty script is none
+        this.initScriptSource = source instanceof InlineInitScript && Util.fixEmpty(source.getInlineScript()) == null
+                ? null : source;
     }
 
     public String getTerminateScript() {
@@ -1823,18 +1815,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
 
         @POST
-        public ListBoxModel doFillInitScriptCredentialsIdItems(@QueryParameter String initScriptCredentialsId) {
-            return InitScriptFetcher.credentialItems(initScriptCredentialsId);
-        }
-
-        @POST
-        public FormValidation doCheckInitScriptUrl(@QueryParameter String value,
-                                                   @QueryParameter String initScriptCredentialsId) {
-            return Jenkins.get().hasPermission(Jenkins.ADMINISTER)
-                    ? InitScriptFetcher.check(value, initScriptCredentialsId) : FormValidation.ok();
-        }
-
-        @POST
         public ListBoxModel doFillCredentialsIdItems(@QueryParameter String credentialsId) {
             StandardListBoxModel model = new StandardListBoxModel();
             Jenkins context = Jenkins.get();
@@ -2007,12 +1987,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.warning(Messages.Azure_GC_Template_StorageAccountType());
             }
             return FormValidation.ok();
-        }
-
-        @GET
-        public HttpResponse doSampleInitScript(@QueryParameter String name) throws IOException {
-            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            return InitScriptSamples.get(name);
         }
 
         @POST

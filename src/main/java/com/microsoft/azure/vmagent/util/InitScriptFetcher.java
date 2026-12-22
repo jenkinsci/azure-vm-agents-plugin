@@ -12,6 +12,7 @@ import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.initscript.InitScriptSource;
 import hudson.ProxyConfiguration;
 import hudson.Util;
 import hudson.util.FormValidation;
@@ -209,23 +210,29 @@ public final class InitScriptFetcher {
     }
 
     /**
-     * The initialization script for a new agent of the template: fetched from its URL when set, so that every agent
-     * gets the current version, otherwise the template's own; after the tools a built-in image installs.
+     * The initialization script for a new agent of the template, from its source: fetched for each deployment by a
+     * source that fetches it, so that every agent gets the current version; after the tools a built-in image
+     * installs.
      *
      * @throws AzureCloudException if it can't be fetched
      */
     public static String forAgent(AzureVMAgentTemplate template) throws AzureCloudException {
-        String script = template.getInitScript();
-        String url = template.getInitScriptUrl();
-        if (url != null) {
-            try {
-                script = fetch(url, template.getInitScriptCredentialsId());
-            } catch (IOException e) {
-                throw AzureCloudException.create(e.getMessage(), e);
-            }
+        InitScriptSource source = template.getInitScriptSource();
+        String script;
+        try {
+            script = source == null ? null : source.getScript();
+        } catch (IOException e) {
+            throw AzureCloudException.create(e.getMessage(), e);
         }
         return template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
                 ? AzureVMAgentTemplate.getBasicInitScript(template, script) : script;
+    }
+
+    /**
+     * @return whether the template's script is fetched, rather than kept in the template
+     */
+    public static boolean isFetched(AzureVMAgentTemplate template) {
+        return template.getInitScriptSource() != null && template.getInitScriptSource().getInlineScript() == null;
     }
 
     /**

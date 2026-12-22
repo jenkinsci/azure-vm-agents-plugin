@@ -10,6 +10,8 @@ import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.sun.net.httpserver.HttpServer;
 import hudson.util.FormValidation;
@@ -66,16 +68,16 @@ class InitScriptFetcherTest {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             AzureVMAgentTemplate template = new AzureVMAgentTemplate("t", "UK South", "Standard_D2s_v5", "admin",
                     new com.microsoft.azure.vmagent.image.BuiltInImage(Constants.UBUNTU_2404_LTS));
-            template.setInitScript("echo inline");
+            template.setInitScriptSource(new InlineInitScript("echo inline"));
             String builtIn = InitScriptFetcher.forAgent(template);
             assertThat(builtIn, containsString("echo inline"));
 
-            template.setInitScriptUrl(base + "/init.sh");
+            template.setInitScriptSource(new UrlInitScript(base + "/init.sh"));
             // the built-in image still installs its tools first
             assertThat(InitScriptFetcher.forAgent(template),
                     is(builtIn.replace("echo inline", "echo fetched")));
 
-            template.setInitScriptUrl(base + "/missing.sh");
+            template.setInitScriptSource(new UrlInitScript(base + "/missing.sh"));
             AzureCloudException e = assertThrows(AzureCloudException.class,
                     () -> InitScriptFetcher.forAgent(template));
             assertThat(e.getMessage(), containsString("404"));
@@ -83,8 +85,9 @@ class InitScriptFetcherTest {
             CredentialsProvider.lookupStores(j.jenkins).iterator().next().addCredentials(
                     com.cloudbees.plugins.credentials.domains.Domain.global(),
                     new StringCredentialsImpl(CredentialsScope.GLOBAL, "token", null, Secret.fromString("s3cret")));
-            template.setInitScriptUrl(base + "/init.sh");
-            template.setInitScriptCredentialsId("token");
+            UrlInitScript withToken = new UrlInitScript(base + "/init.sh");
+            withToken.setCredentialsId("token");
+            template.setInitScriptSource(withToken);
             assertThrows(AzureCloudException.class, () -> InitScriptFetcher.forAgent(template));
         } finally {
             server.stop(0);

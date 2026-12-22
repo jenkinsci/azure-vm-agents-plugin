@@ -14,6 +14,7 @@ import com.microsoft.azure.vmagent.availability.AzureAvailabilityType;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.util.Constants;
+import com.microsoft.azure.vmagent.util.InitScriptFetcher;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
 import org.apache.commons.lang3.StringUtils;
@@ -226,7 +227,7 @@ final class DeploymentTemplate {
         }
         if (isWindows(properties)) {
             return inbound && (StringUtils.isNotBlank((String) properties.get("initScript"))
-                    || template.getInitScriptUrl() != null);
+                    || InitScriptFetcher.isFetched(template));
         }
         return inbound;
     }

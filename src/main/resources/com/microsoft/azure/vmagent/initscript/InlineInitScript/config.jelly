@@ -1,0 +1,19 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:l="/lib/layout">
+  <f:entry title="${%Script}" field="script" class="azure-vm-init-script-entry"
+           help="/plugin/azure-vm-agents/help-initScript.html">
+    <div class="azure-vm-init-script">
+      <f:textarea/>
+      <l:isAdmin>
+        <!-- like the Pipeline script editor: offered while the script is empty -->
+        <select class="azure-vm-init-script__samples" aria-label="${%Try_Sample}"
+                data-url="${rootURL}/${descriptor.descriptorUrl}/sampleInitScript">
+          <option value="">${%Try_Sample}</option>
+          <option value="linux-inbound-agent">${%Sample_Linux_Inbound}</option>
+          <option value="windows-ssh">${%Sample_Windows_Ssh}</option>
+          <option value="windows-inbound-agent">${%Sample_Windows_Inbound}</option>
+        </select>
+      </l:isAdmin>
+    </div>
+  </f:entry>
+</j:jelly>
