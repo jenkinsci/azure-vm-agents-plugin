@@ -24,6 +24,7 @@ import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.util.StorageAccountNames;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import com.jcraft.jsch.OpenSSHConfig;
@@ -76,11 +77,7 @@ import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import java.io.IOException;
 import java.io.Serializable;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -236,8 +233,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private static final String DEFAULT_JAVA_PATH = "java";
 
     private static final int DEFAULT_MAXIMUM_DEPLOYMENT_SIZE = 10;
-
-    private static final int GEN_STORAGE_ACCOUNT_UID_LENGTH = 22;
 
     // General Configuration
     private final String templateName;
@@ -2189,28 +2184,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         getServiceDelegate().setVirtualMachineDetails(agent, this);
     }
 
-    public static String generateUniqueStorageAccountName(String resourceGroupName,
-                                                          String templateName) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            if (null != templateName) {
-                md.update(templateName.getBytes(StandardCharsets.UTF_8));
-            }
-            if (null != resourceGroupName) {
-                md.update(resourceGroupName.getBytes(StandardCharsets.UTF_8));
-            }
-
-            String uid = Base64.getEncoder().encodeToString(md.digest());
-            uid = uid.substring(0, GEN_STORAGE_ACCOUNT_UID_LENGTH);
-            uid = uid.toLowerCase();
-            uid = uid.replaceAll("[^a-z0-9]", "a");
-            return "jn" + uid;
-        } catch (NoSuchAlgorithmException e) {
-            LOGGER.log(Level.WARNING,
-                    "Could not generate UID from the resource group name. "
-                            + "Will fallback on using the resource group name.",
-                    e);
-            return "";
-        }
+    public static String generateUniqueStorageAccountName(String resourceGroupName, String templateName) {
+        return StorageAccountNames.generate(resourceGroupName, templateName);
     }
 }
