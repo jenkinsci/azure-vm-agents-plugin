@@ -27,6 +27,7 @@ class DeploymentTimeoutTest {
 
         assertThat(descriptor.doCheckDeploymentTimeout("600").kind, is(FormValidation.Kind.ERROR));
         assertThat(descriptor.doCheckDeploymentTimeout("ten").kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckDeploymentTimeout("2147483648").kind, is(FormValidation.Kind.ERROR));
         assertThat(descriptor.doCheckDeploymentTimeout("1200").kind, is(FormValidation.Kind.OK));
         assertThat(descriptor.doCheckDeploymentTimeout("").kind, is(FormValidation.Kind.OK));
     }
