@@ -1,0 +1,863 @@
+package com.microsoft.azure.vmagent;
+
+import com.azure.resourcemanager.compute.models.DiskCreateOptionTypes;
+import com.azure.resourcemanager.compute.models.DiskDeleteOptionTypes;
+import com.azure.resourcemanager.compute.models.PurchasePlan;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.microsoft.azure.vmagent.availability.AvailabilitySet;
+import com.microsoft.azure.vmagent.availability.AvailabilityZone;
+import com.microsoft.azure.vmagent.availability.AzureAvailabilityType;
+import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.util.Constants;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
+import hudson.Util;
+import org.apache.commons.lang3.StringUtils;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Builds the ARM template that deploys the virtual machines of an agent template.
+ *
+ * <p>The template is built from the agent template and the {@link Inputs} looked up for the deployment, without
+ * Azure or Jenkins, so that every combination of settings can be tested.
+ */
+final class DeploymentTemplate {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static final String VM_API_VERSION = "2024-11-01";
+    private static final String IMAGE_API_VERSION = "2018-10-01";
+    private static final String EXTENSION_API_VERSION = "2020-06-01";
+    private static final String NETWORK_INTERFACE_API_VERSION = "2022-07-01";
+    private static final String VIRTUAL_NETWORK_API_VERSION = "2019-04-01";
+    private static final String PUBLIC_IP_API_VERSION = "2024-03-01";
+
+    private static final String VM_NAME = "[concat(variables('vmName'), copyIndex())]";
+    private static final String VM_REFERENCE =
+            "[concat('Microsoft.Compute/virtualMachines/', variables('vmName'), copyIndex())]";
+    private static final String NIC_NAME = "concat(variables('vmName'), copyIndex(), 'NIC')";
+    private static final String IP_NAME = "concat(variables('vmName'), copyIndex(), 'IPName')";
+    private static final String IMAGE_NAME = "concat(variables('vmName'), 'Image')";
+    private static final String DOMAIN_JOIN_REFERENCE = "[concat('Microsoft.Compute/virtualMachines/', "
+            + "variables('vmName'), copyIndex(), '/extensions/joinDomain')]";
+    private static final String AGENT_SECRET = "parameters('agentSecrets').secrets[copyIndex()]";
+
+    /** Azure allows tag values of up to 256 characters. */
+    private static final int MAX_TAG_VALUE_LENGTH = 255;
+
+    private static final Pattern VARIABLE_REFERENCE = Pattern.compile("variables\\('([^']+)'\\)");
+
+    /**
+     * What a deployment needs besides the agent template that comes from Azure or Jenkins. It only lives for one
+     * deployment and is never saved, the credentials are transient to make that clear.
+     */
+    // CHECKSTYLE:OFF a plain holder, filled in by AzureVMManagementServiceDelegate before the template is built
+    static final class Inputs {
+        String vmBaseName;
+        int count;
+        String location;
+        String deploymentTag;
+        String cloudName;
+        /** The cloud's tags, then the template's. */
+        List<AzureTagPair> tags = new ArrayList<>();
+        String blobEndpointSuffix;
+        /** The purchase plan of the image, from the marketplace or the tags of a managed or gallery image. */
+        @CheckForNull
+        PurchasePlan plan;
+        /** The LUNs of the data disks of a managed or gallery image. */
+        List<Integer> imageDataDiskLuns = new ArrayList<>();
+        /** The id of the gallery image version to use. */
+        @CheckForNull
+        String galleryImageVersionId;
+        @CheckForNull
+        String jenkinsUrl;
+        /** The secrets inbound agents connect with, one per virtual machine. */
+        List<String> agentSecrets = new ArrayList<>();
+        /** The init script uploaded to the storage account, for the custom script extension. */
+        @CheckForNull
+        String startupScriptUri;
+        @CheckForNull
+        String startupScriptName;
+        /** The key the custom script extension reads the init script with, unless it uses a managed identity. */
+        @CheckForNull
+        transient String storageAccountKey;
+        /** The client id of the user assigned identity the custom script extension reads the init script with. */
+        @CheckForNull
+        String storageIdentityClientId;
+        /** The zones of the virtual machine scale set, for the public IP addresses. */
+        List<String> scaleSetZones = new ArrayList<>();
+        String adminUsername;
+        /** The password of the admin user, or null if it logs in with a key. */
+        @CheckForNull
+        transient String adminPassword;
+        @CheckForNull
+        transient String adminPublicKey;
+        @CheckForNull
+        String domainJoinUsername;
+        @CheckForNull
+        transient String domainJoinPassword;
+        @CheckForNull
+        String agentServiceUsername;
+        @CheckForNull
+        transient String agentServicePassword;
+    }
+    // CHECKSTYLE:ON
+
+    /**
+     * The template and parameters of a deployment.
+     */
+    record Deployment(ObjectNode template, ObjectNode parameters) {
+    }
+
+    /**
+     * How the virtual machine gets its operating system disk.
+     */
+    private enum ImageSource {
+        /** A marketplace image, or a built-in one. */
+        MARKETPLACE,
+        /** A managed image or a gallery image version, by id. */
+        IMAGE_ID,
+        /** A generalized VHD, made into a managed image by the deployment. */
+        VHD_TO_MANAGED_IMAGE,
+        /** A generalized VHD, copied to an unmanaged disk. */
+        VHD
+    }
+
+    private final AzureVMAgentTemplate template;
+    private final Inputs inputs;
+    private final Map<String, Object> properties;
+    private final boolean windows;
+    private final boolean inboundAgent;
+    private final boolean customScriptExtension;
+    private final boolean managedDisk;
+    private final boolean specializedImage;
+    private final ImageSource imageSource;
+
+    private final ObjectNode root = MAPPER.createObjectNode();
+    private final ObjectNode parameters;
+    private final ObjectNode variables;
+    private final ArrayNode resources;
+    private final ObjectNode values = MAPPER.createObjectNode();
+
+    private DeploymentTemplate(AzureVMAgentTemplate template, Inputs inputs) {
+        this.template = template;
+        this.inputs = inputs;
+        this.properties = AzureVMAgentTemplate.getTemplateProperties(template);
+        this.windows = isWindows(properties);
+        this.inboundAgent = Constants.LAUNCH_METHOD_JNLP.equals(properties.get("agentLaunchMethod"));
+        this.customScriptExtension = usesCustomScriptExtension(template, properties);
+        this.managedDisk = Constants.DISK_MANAGED.equals(template.getDiskType());
+        this.specializedImage = template.getImageReference() != null
+                && template.getImageReference().getGalleryImageSpecialized();
+
+        boolean basic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
+        ImageReferenceType type = template.getImageReference().getType();
+        if (!basic && type == ImageReferenceType.CUSTOM) {
+            imageSource = managedDisk ? ImageSource.VHD_TO_MANAGED_IMAGE : ImageSource.VHD;
+        } else if (managedDisk && (type == ImageReferenceType.CUSTOM_IMAGE || type == ImageReferenceType.GALLERY)) {
+            imageSource = ImageSource.IMAGE_ID;
+        } else {
+            imageSource = ImageSource.MARKETPLACE;
+        }
+
+        root.put("$schema", "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json");
+        root.put("contentVersion", "2.0.0.0");
+        parameters = root.putObject("parameters");
+        variables = root.putObject("variables");
+        resources = root.putArray("resources");
+    }
+
+    /**
+     * Builds the ARM template and parameters of a deployment.
+     */
+    static Deployment build(AzureVMAgentTemplate template, Inputs inputs) throws AzureCloudException {
+        return new DeploymentTemplate(template, inputs).build();
+    }
+
+    /**
+     * Whether the agents are started by the custom script extension, rather than over SSH by Jenkins.
+     */
+    static boolean usesCustomScriptExtension(AzureVMAgentTemplate template) {
+        return usesCustomScriptExtension(template, AzureVMAgentTemplate.getTemplateProperties(template));
+    }
+
+    /**
+     * Whether the custom script extension installs an SSH server on Windows agents, for Jenkins to launch them.
+     */
+    static boolean preInstallsSsh(AzureVMAgentTemplate template) {
+        return preInstallsSsh(template, AzureVMAgentTemplate.getTemplateProperties(template));
+    }
+
+    private static boolean isWindows(Map<String, Object> properties) {
+        return Constants.OS_TYPE_WINDOWS.equals(properties.get("osType"));
+    }
+
+    private static boolean preInstallsSsh(AzureVMAgentTemplate template, Map<String, Object> properties) {
+        return isWindows(properties)
+                && Constants.LAUNCH_METHOD_SSH.equals(properties.get("agentLaunchMethod"))
+                && (template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
+                || template.getImageReference().getType() == ImageReferenceType.REFERENCE
+                || template.isPreInstallSsh());
+    }
+
+    private static boolean usesCustomScriptExtension(AzureVMAgentTemplate template, Map<String, Object> properties) {
+        boolean inbound = Constants.LAUNCH_METHOD_JNLP.equals(properties.get("agentLaunchMethod"));
+        if (preInstallsSsh(template, properties)) {
+            return true;
+        }
+        if (isWindows(properties)) {
+            return inbound && StringUtils.isNotBlank((String) properties.get("initScript"));
+        }
+        return inbound;
+    }
+
+    private Deployment build() throws AzureCloudException {
+        ObjectNode count = parameters.putObject("count");
+        count.put("type", "int");
+        count.put("defaultValue", inputs.count);
+
+        putVariables();
+        if (imageSource == ImageSource.VHD_TO_MANAGED_IMAGE) {
+            resources.add(image());
+        }
+        ObjectNode networkInterface = networkInterface();
+        resources.add(networkInterface);
+        resources.add(virtualMachine());
+        if (StringUtils.isBlank((String) properties.get("virtualNetworkName"))) {
+            resources.add(virtualNetwork());
+            networkInterface.withArray("dependsOn")
+                    .add("[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]");
+        }
+        if (!usePrivateIp()) {
+            resources.add(publicIpAddress());
+            networkInterface.withArray("dependsOn")
+                    .add("[concat('Microsoft.Network/publicIPAddresses/', variables('vmName'), copyIndex(), "
+                            + "'IPName')]");
+        }
+        removeUnusedVariables();
+        return new Deployment(root, values);
+    }
+
+    private boolean usePrivateIp() {
+        return Boolean.TRUE.equals(properties.get("usePrivateIP"));
+    }
+
+    private void putVariables() {
+        variables.put("vmName", inputs.vmBaseName);
+        variables.put("location", inputs.location);
+        variables.put("vmSize", template.getVirtualMachineSize());
+        variables.put("jenkinsTag", Constants.AZURE_JENKINS_TAG_VALUE);
+        variables.put("resourceTag", inputs.deploymentTag);
+        variables.put("cloudTag", inputs.cloudName);
+        variables.put("templateTag", template.getTemplateName());
+        variables.put("osDiskStorageAccountType", template.getEffectiveOsDiskStorageAccountType());
+        String storageAccountName = template.getStorageAccountName();
+        variables.put("storageAccountName", StringUtils.isNotBlank(storageAccountName)
+                ? storageAccountName : "[concat('jnk',uniqueString(resourceGroup().id))]");
+        variables.put("storageAccountType", StringUtils.defaultIfBlank(template.getStorageAccountType(),
+                "Standard_LRS"));
+        variables.put("storageAccountContainerName",
+                "[concat('jnk',uniqueString(resourceGroup().id, deployment().name))]");
+        variables.put("blobEndpointSuffix", StringUtils.defaultIfBlank(inputs.blobEndpointSuffix,
+                ".blob.core.windows.net/"));
+
+        for (String name : List.of("imageId", "imagePublisher", "imageOffer", "imageSku", "imageVersion", "osType")) {
+            putIfNotBlank(name, (String) properties.get(name));
+        }
+        putIfNotBlank("image", template.getImageReference().getUri());
+        if (inputs.galleryImageVersionId != null) {
+            variables.put("imageId", inputs.galleryImageVersionId);
+        }
+
+        String virtualNetworkName = (String) properties.get("virtualNetworkName");
+        if (StringUtils.isNotBlank(virtualNetworkName)) {
+            variables.put("virtualNetworkName", virtualNetworkName);
+            variables.put("subnetName", (String) properties.get("subnetName"));
+            variables.put("virtualNetworkResourceGroupName", StringUtils.defaultIfBlank(
+                    (String) properties.get("virtualNetworkResourceGroupName"), template.getResourceGroupName()));
+        } else {
+            variables.put("virtualNetworkName", Constants.DEFAULT_VNET_NAME);
+            variables.put("subnetName", Constants.DEFAULT_SUBNET_NAME);
+            variables.put("virtualNetworkResourceGroupName", template.getResourceGroupName());
+        }
+        variables.put("vnetID", "[resourceId(variables('virtualNetworkResourceGroupName'), "
+                + "'Microsoft.Network/virtualNetworks', variables('virtualNetworkName'))]");
+        variables.put("subnetRef", "[concat(variables('vnetID'),'/subnets/',variables('subnetName'))]");
+        putIfNotBlank("nsgName", (String) properties.get("nsgName"));
+    }
+
+    private void putIfNotBlank(String name, @CheckForNull String value) {
+        if (StringUtils.isNotBlank(value)) {
+            variables.put(name, value);
+        }
+    }
+
+    private ObjectNode tags(boolean virtualMachine) {
+        ObjectNode tags = MAPPER.createObjectNode();
+        tags.put("JenkinsManagedTag", "[variables('jenkinsTag')]");
+        tags.put("JenkinsResourceTag", "[variables('resourceTag')]");
+        if (virtualMachine) {
+            tags.put("JenkinsCloudTag", "[variables('cloudTag')]");
+            tags.put("JenkinsTemplateTag", "[variables('templateTag')]");
+        }
+        for (AzureTagPair tag : inputs.tags) {
+            tags.put(tag.getName(), tag.getValue());
+        }
+        return tags;
+    }
+
+    private ObjectNode resource(String type, String apiVersion, String name, boolean perVirtualMachine) {
+        ObjectNode resource = MAPPER.createObjectNode();
+        resource.put("type", type);
+        resource.put("apiVersion", apiVersion);
+        resource.put("name", name);
+        resource.put("location", "[variables('location')]");
+        if (perVirtualMachine) {
+            ObjectNode copy = resource.putObject("copy");
+            copy.put("name", "vmcopy");
+            copy.put("count", "[parameters('count')]");
+        }
+        return resource;
+    }
+
+    private ObjectNode image() {
+        ObjectNode image = resource("Microsoft.Compute/images", IMAGE_API_VERSION, "[" + IMAGE_NAME + "]", false);
+        ObjectNode osDisk = image.putObject("properties").putObject("storageProfile").putObject("osDisk");
+        osDisk.put("osState", "Generalized");
+        osDisk.put("osType", "[variables('osType')]");
+        osDisk.put("blobUri", "[variables('image')]");
+        osDisk.put("storageAccountType", "[variables('storageAccountType')]");
+        if (template.isEphemeralOSDisk()) {
+            osDisk.put("caching", "ReadOnly");
+        }
+        image.set("tags", tags(false));
+        return image;
+    }
+
+    private ObjectNode networkInterface() {
+        ObjectNode nic = resource("Microsoft.Network/networkInterfaces", NETWORK_INTERFACE_API_VERSION,
+                "[" + NIC_NAME + "]", true);
+        nic.putArray("dependsOn");
+        ObjectNode nicProperties = nic.putObject("properties");
+        ObjectNode ipConfiguration = nicProperties.putArray("ipConfigurations").addObject();
+        ipConfiguration.put("name", "ipconfig1");
+        ObjectNode ipProperties = ipConfiguration.putObject("properties");
+        ipProperties.put("privateIPAllocationMethod", "Dynamic");
+        ipProperties.putObject("subnet").put("id", "[variables('subnetRef')]");
+        if (!usePrivateIp()) {
+            ObjectNode publicIp = ipProperties.putObject("publicIPAddress");
+            publicIp.put("id", "[resourceId('Microsoft.Network/publicIPAddresses', " + IP_NAME + ")]");
+            publicIp.putObject("properties").put("deleteOption", "Delete");
+        }
+        if (template.isAcceleratedNetworking()) {
+            nicProperties.put("enableAcceleratedNetworking", true);
+        }
+        if (variables.has("nsgName")) {
+            nicProperties.putObject("networkSecurityGroup")
+                    .put("id", "[resourceId('Microsoft.Network/networkSecurityGroups', variables('nsgName'))]");
+        }
+        nic.set("tags", tags(false));
+        return nic;
+    }
+
+    private ObjectNode virtualNetwork() {
+        ObjectNode network = resource("Microsoft.Network/virtualNetworks", VIRTUAL_NETWORK_API_VERSION,
+                "[variables('virtualNetworkName')]", false);
+        ObjectNode networkProperties = network.putObject("properties");
+        networkProperties.putObject("addressSpace").putArray("addressPrefixes").add("10.0.0.0/16");
+        ObjectNode subnet = networkProperties.putArray("subnets").addObject();
+        subnet.put("name", "[variables('subnetName')]");
+        subnet.putObject("properties").put("addressPrefix", "10.0.0.0/24");
+        network.set("tags", tags(false));
+        return network;
+    }
+
+    private ObjectNode publicIpAddress() {
+        ObjectNode ip = resource("Microsoft.Network/publicIPAddresses", PUBLIC_IP_API_VERSION,
+                "[" + IP_NAME + "]", true);
+        ObjectNode sku = ip.putObject("sku");
+        sku.put("name", "Standard");
+        sku.put("tier", "Regional");
+        ObjectNode ipProperties = ip.putObject("properties");
+        ipProperties.put("publicIPAllocationMethod", "Static");
+        ipProperties.putObject("dnsSettings").put("domainNameLabel", VM_NAME);
+        if (!inputs.scaleSetZones.isEmpty()) {
+            ArrayNode zones = ip.putArray("zones");
+            inputs.scaleSetZones.forEach(zones::add);
+        }
+        ip.set("tags", tags(false));
+        return ip;
+    }
+
+    private ObjectNode virtualMachine() throws AzureCloudException {
+        ObjectNode vm = resource("Microsoft.Compute/virtualMachines", VM_API_VERSION, VM_NAME, true);
+        ArrayNode dependsOn = vm.putArray("dependsOn");
+        dependsOn.add("[concat('Microsoft.Network/networkInterfaces/', variables('vmName'), copyIndex(), 'NIC')]");
+        if (imageSource == ImageSource.VHD_TO_MANAGED_IMAGE) {
+            dependsOn.add("[concat('Microsoft.Compute/images/', variables('vmName'), 'Image')]");
+        }
+        PurchasePlan plan = inputs.plan;
+        if (plan != null) {
+            ObjectNode planNode = vm.putObject("plan");
+            planNode.put("name", plan.name());
+            planNode.put("publisher", plan.publisher());
+            planNode.put("product", plan.product());
+        }
+        putIdentity(vm);
+
+        ObjectNode vmProperties = vm.putObject("properties");
+        vmProperties.putObject("hardwareProfile").put("vmSize", "[variables('vmSize')]");
+        if (!specializedImage) {
+            vmProperties.set("osProfile", osProfile());
+        } else if (windows && template.isAutoLogonEnabled()) {
+            throw AzureCloudException.create("Auto-logon is not supported for specialized images");
+        }
+        vmProperties.set("storageProfile", storageProfile());
+        ObjectNode networkInterface = vmProperties.putObject("networkProfile").putArray("networkInterfaces")
+                .addObject();
+        networkInterface.put("id", "[resourceId('Microsoft.Network/networkInterfaces', " + NIC_NAME + ")]");
+        networkInterface.putObject("properties").put("deleteOption", "Delete");
+        putSecurityProfile(vmProperties);
+        putAvailability(vm, vmProperties);
+        if (template.isSpotInstance()) {
+            vmProperties.put("priority", "Spot");
+            vmProperties.put("evictionPolicy", "Delete");
+        }
+        String licenseType = template.getLicenseType();
+        if (licenseType != null && !Constants.NO_LICENSE_TYPE.contains(licenseType)) {
+            vmProperties.put("licenseType", licenseType);
+        }
+
+        ArrayNode extensions = MAPPER.createArrayNode();
+        if (!customScriptExtension && StringUtils.isNotBlank(template.getAgentServiceCredentialsId())) {
+            throw AzureCloudException.create(
+                    "Agent service credentials require a Windows inbound agent with an init script");
+        }
+        if (customScriptExtension) {
+            extensions.add(customScriptExtension());
+        }
+        if (StringUtils.isNotBlank(template.getDomainName())
+                && StringUtils.isNotBlank(template.getDomainJoinCredentialsId())) {
+            // The init script runs once the VM has joined the domain and restarted
+            for (JsonNode extension : extensions) {
+                ((ArrayNode) extension.get("dependsOn")).add(DOMAIN_JOIN_REFERENCE);
+            }
+            extensions.add(domainJoinExtension());
+        }
+        if (!extensions.isEmpty()) {
+            vm.set("resources", extensions);
+        }
+
+        ObjectNode tags = tags(true);
+        String imageId = imageId();
+        if (imageId != null) {
+            tags.put("JenkinsImageId", StringUtils.left(imageId, MAX_TAG_VALUE_LENGTH));
+        }
+        vm.set("tags", tags);
+        return vm;
+    }
+
+    @CheckForNull
+    private String imageId() {
+        if (inputs.galleryImageVersionId != null) {
+            return inputs.galleryImageVersionId;
+        }
+        Object publisher = properties.get("imagePublisher");
+        if (publisher != null) {
+            return publisher + "::" + properties.get("imageOffer") + "::" + properties.get("imageSku")
+                    + "::" + properties.get("imageVersion");
+        }
+        return (String) properties.get("imageId");
+    }
+
+    /**
+     * Requests a system assigned identity, a user assigned identity, or both.
+     *
+     * @see <a href="https://learn.microsoft.com/rest/api/compute/virtual-machines/create-or-update">the API</a>
+     */
+    private void putIdentity(ObjectNode vm) {
+        boolean system = template.isEnableMSI();
+        boolean user = template.isEnableUAMI();
+        if (!system && !user) {
+            return;
+        }
+        ObjectNode identity = vm.putObject("identity");
+        if (system && user) {
+            identity.put("type", "SystemAssigned, UserAssigned");
+        } else {
+            identity.put("type", system ? "SystemAssigned" : "UserAssigned");
+        }
+        if (user) {
+            identity.putObject("userAssignedIdentities").putObject(template.getUamiID());
+        }
+    }
+
+    private ObjectNode osProfile() throws AzureCloudException {
+        ObjectNode osProfile = MAPPER.createObjectNode();
+        osProfile.put("computerName", VM_NAME);
+        defineParameter("adminUsername", "string", inputs.adminUsername);
+        osProfile.put("adminUsername", "[parameters('adminUsername')]");
+        if (inputs.adminPassword != null) {
+            defineParameter("adminPassword", "secureString", inputs.adminPassword);
+            osProfile.put("adminPassword", "[parameters('adminPassword')]");
+        } else {
+            if (inputs.adminPublicKey == null) {
+                throw AzureCloudException.create("The VM credentials must be a username with a password or an SSH key");
+            }
+            if (windows && template.isAutoLogonEnabled()) {
+                throw AzureCloudException.create("Auto-logon requires username/password credentials");
+            }
+            ObjectNode linux = osProfile.putObject("linuxConfiguration");
+            linux.put("disablePasswordAuthentication", true);
+            ObjectNode publicKey = linux.putObject("ssh").putArray("publicKeys").addObject();
+            publicKey.put("path", "/home/" + inputs.adminUsername + "/.ssh/authorized_keys");
+            publicKey.put("keyData", inputs.adminPublicKey);
+        }
+        if (windows && template.isDisableWindowsUpdates()) {
+            ObjectNode windowsConfiguration = osProfile.putObject("windowsConfiguration");
+            windowsConfiguration.put("enableAutomaticUpdates", false);
+            windowsConfiguration.putObject("patchSettings").put("patchMode", "Manual");
+        }
+        if (windows && template.isAutoLogonEnabled() && inputs.adminPassword != null) {
+            putAutoLogon(osProfile, inputs.adminPassword);
+        }
+        return osProfile;
+    }
+
+    /**
+     * Logs the VM on automatically as the admin user. If an auto-logon script is set, it is passed as custom data,
+     * which Windows saves to C:\AzureData\CustomData.bin, and run at first logon with the same arguments as the
+     * init script: Jenkins URL, agent name and secret.
+     */
+    private void putAutoLogon(ObjectNode osProfile, String password) throws AzureCloudException {
+        String script = template.getAutoLogon().getScript();
+        // Windows expects the password with "Password" appended, UTF-16LE and base64 encoded
+        String encodedPassword = Base64.getEncoder()
+                .encodeToString((password + "Password").getBytes(StandardCharsets.UTF_16LE));
+        defineParameter("windowsAutoLogonContent", "secureString", "<AutoLogon><Password><Value>"
+                + encodedPassword + "</Value><PlainText>false</PlainText></Password><Enabled>true</Enabled>"
+                + "<LogonCount>999</LogonCount><Username>" + Util.xmlEscape(inputs.adminUsername)
+                + "</Username></AutoLogon>");
+
+        ArrayNode unattendContent = osProfile.withObjectProperty("windowsConfiguration")
+                .putArray("additionalUnattendContent");
+        ObjectNode autoLogon = unattendContent.addObject();
+        autoLogon.put("passName", "OobeSystem");
+        autoLogon.put("componentName", "Microsoft-Windows-Shell-Setup");
+        autoLogon.put("settingName", "AutoLogon");
+        autoLogon.put("content", "[parameters('windowsAutoLogonContent')]");
+        if (StringUtils.isBlank(script)) {
+            return;
+        }
+        if (inputs.jenkinsUrl == null) {
+            throw AzureCloudException.create("Jenkins URL must be set");
+        }
+        // The BOM makes Windows PowerShell read the script as UTF-8
+        osProfile.put("customData", Base64.getEncoder()
+                .encodeToString(("\uFEFF" + script).getBytes(StandardCharsets.UTF_8)));
+        variables.put("autoLogonJenkinsServerURL", Util.xmlEscape(inputs.jenkinsUrl));
+        defineAgentSecrets();
+        // Copies the script out of custom data and starts it minimized, so it doesn't block the logon
+        String firstLogonCommands = """
+                [concat('<FirstLogonCommands><SynchronousCommand><CommandLine>\
+                cmd.exe /c copy /y C:\\AzureData\\CustomData.bin %PUBLIC%\\jenkins-autologon.ps1\
+                 &amp;&amp; start "Jenkins agent" /min powershell.exe -NoProfile\
+                 -ExecutionPolicy Bypass -File %PUBLIC%\\jenkins-autologon.ps1\
+                 "', variables('autoLogonJenkinsServerURL'), '" ', variables('vmName'), copyIndex(),\
+                 ' ', parameters('agentSecrets').secrets[copyIndex()], '\
+                </CommandLine><Description>Run Jenkins auto-logon script</Description>\
+                <Order>1</Order></SynchronousCommand></FirstLogonCommands>')]""";
+        ObjectNode firstLogon = unattendContent.addObject();
+        firstLogon.put("passName", "OobeSystem");
+        firstLogon.put("componentName", "Microsoft-Windows-Shell-Setup");
+        firstLogon.put("settingName", "FirstLogonCommands");
+        firstLogon.put("content", firstLogonCommands);
+    }
+
+    private ObjectNode storageProfile() {
+        ObjectNode storageProfile = MAPPER.createObjectNode();
+        switch (imageSource) {
+            case MARKETPLACE -> {
+                ObjectNode reference = storageProfile.putObject("imageReference");
+                reference.put("publisher", "[variables('imagePublisher')]");
+                reference.put("offer", "[variables('imageOffer')]");
+                reference.put("sku", "[variables('imageSku')]");
+                reference.put("version", "[variables('imageVersion')]");
+            }
+            case IMAGE_ID -> storageProfile.putObject("imageReference").put("id", "[variables('imageId')]");
+            case VHD_TO_MANAGED_IMAGE -> storageProfile.putObject("imageReference")
+                    .put("id", "[resourceId('Microsoft.Compute/images', " + IMAGE_NAME + ")]");
+            case VHD -> {
+                // the OS disk is copied from the image below
+            }
+            default -> throw new IllegalStateException("Unknown image source " + imageSource);
+        }
+
+        ObjectNode osDisk = storageProfile.putObject("osDisk");
+        osDisk.put("createOption", "FromImage");
+        if (managedDisk) {
+            osDisk.putObject("managedDisk").put("storageAccountType", "[variables('osDiskStorageAccountType')]");
+        } else {
+            osDisk.put("name", VM_NAME);
+            osDisk.putObject("vhd").put("uri", "[concat('https://', variables('storageAccountName'), "
+                    + "variables('blobEndpointSuffix'), variables('storageAccountContainerName'), '/', "
+                    + "variables('vmName'), copyIndex(), 'OSDisk.vhd')]");
+            if (imageSource == ImageSource.VHD) {
+                osDisk.put("osType", "[variables('osType')]");
+                osDisk.putObject("image").put("uri", "[variables('image')]");
+            }
+        }
+        if (template.isEphemeralOSDisk()) {
+            osDisk.put("caching", "ReadOnly");
+            osDisk.putObject("diffDiskSettings").put("option", "Local");
+        }
+        if (template.getOsDiskSize() > 0) {
+            osDisk.put("diskSizeGB", template.getOsDiskSize());
+        }
+        if (managedDisk) {
+            ArrayNode dataDisks = dataDisks();
+            if (!dataDisks.isEmpty()) {
+                storageProfile.set("dataDisks", dataDisks);
+            }
+        }
+        return storageProfile;
+    }
+
+    /**
+     * The image's own data disks, then the template's. All of them are deleted with the VM (Azure would otherwise
+     * detach the image's data disks and leave them behind).
+     */
+    private ArrayNode dataDisks() {
+        ArrayNode disks = MAPPER.createArrayNode();
+        List<Integer> imageLuns = inputs.imageDataDiskLuns;
+        for (int lun : imageLuns) {
+            ObjectNode disk = disks.addObject();
+            disk.put("lun", lun);
+            disk.put("createOption", DiskCreateOptionTypes.FROM_IMAGE.toString());
+            disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
+        }
+        List<DataDisk> templateDisks = template.getDataDisks() == null ? List.of() : template.getDataDisks();
+        // The template's disks go after the image's, so their LUNs don't collide
+        int lun = imageLuns.isEmpty() ? 0 : Collections.max(imageLuns) + 1;
+        for (int i = 0; i < templateDisks.size(); i++) {
+            DataDisk dataDisk = templateDisks.get(i);
+            ObjectNode disk = disks.addObject();
+            disk.put("name", String.format("[concat(variables('vmName'), copyIndex(), '_DataDisk%d')]", i + 1));
+            disk.put("caching", dataDisk.getDiskCache());
+            disk.put("createOption", DiskCreateOptionTypes.EMPTY.toString());
+            disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
+            disk.put("diskSizeGB", dataDisk.getDiskSize());
+            disk.put("lun", lun++);
+            disk.putObject("managedDisk").put("storageAccountType", dataDisk.getStorageAccountType());
+        }
+        return disks;
+    }
+
+    private void putSecurityProfile(ObjectNode vmProperties) {
+        ObjectNode securityProfile = MAPPER.createObjectNode();
+        if (template.isTrustedLaunch()) {
+            securityProfile.put("securityType", "TrustedLaunch");
+            ObjectNode uefi = securityProfile.putObject("uefiSettings");
+            uefi.put("secureBootEnabled", true);
+            uefi.put("vTpmEnabled", true);
+        }
+        if (template.isEncryptionAtHost()) {
+            securityProfile.put("encryptionAtHost", true);
+        }
+        if (!securityProfile.isEmpty()) {
+            vmProperties.set("securityProfile", securityProfile);
+        }
+    }
+
+    private void putAvailability(ObjectNode vm, ObjectNode vmProperties) {
+        AzureAvailabilityType availability = template.getAvailabilityType();
+        if (availability instanceof AvailabilitySet set && set.getName() != null) {
+            vmProperties.putObject("availabilitySet").put("id",
+                    String.format("[resourceId('Microsoft.Compute/availabilitySets', '%s')]", set.getName()));
+        } else if (availability instanceof VirtualMachineScaleSet scaleSet && scaleSet.getName() != null) {
+            vmProperties.putObject("virtualMachineScaleSet").put("id", String.format(
+                    "[resourceId('Microsoft.Compute/virtualMachineScaleSets', '%s')]", scaleSet.getName()));
+        } else if (availability instanceof AvailabilityZone zone && StringUtils.isNotBlank(zone.getZone())) {
+            if (AvailabilityZone.AZURE_SELECTED.equals(zone.getZone())) {
+                vm.putObject("placement").put("zonePlacementPolicy", "Any");
+            } else {
+                vm.putArray("zones").add(zone.getZone());
+            }
+        }
+    }
+
+    private ObjectNode extension(String name) {
+        ObjectNode extension = MAPPER.createObjectNode();
+        extension.put("type", "extensions");
+        extension.put("name", name);
+        extension.put("apiVersion", EXTENSION_API_VERSION);
+        extension.put("location", "[variables('location')]");
+        extension.putArray("dependsOn").add(VM_REFERENCE);
+        return extension;
+    }
+
+    /**
+     * Downloads the init script from the storage account and runs it with the Jenkins URL, the agent's name and
+     * its secret. The command is in the protected settings, as it holds the secret.
+     */
+    private ObjectNode customScriptExtension() throws AzureCloudException {
+        if (inputs.jenkinsUrl == null) {
+            throw AzureCloudException.create("Jenkins URL must be set");
+        }
+        variables.put("jenkinsServerURL", inputs.jenkinsUrl);
+        variables.put("startupScriptURI", inputs.startupScriptUri);
+        variables.put("startupScriptName", inputs.startupScriptName);
+        defineAgentSecrets();
+
+        ObjectNode extension = extension("[concat('customScript', variables('vmName'), copyIndex())]");
+        ObjectNode extensionProperties = extension.putObject("properties");
+        ObjectNode settings = MAPPER.createObjectNode();
+        String command;
+        if (windows) {
+            extensionProperties.put("publisher", "Microsoft.Compute");
+            extensionProperties.put("type", "CustomScriptExtension");
+            extensionProperties.put("typeHandlerVersion", "1.10");
+            command = "powershell.exe -ExecutionPolicy Unrestricted -File ";
+        } else {
+            extensionProperties.put("publisher", "Microsoft.Azure.Extensions");
+            extensionProperties.put("type", "CustomScript");
+            extensionProperties.put("typeHandlerVersion", "2.1");
+            settings.put("skipDos2Unix", true);
+            command = "bash ";
+        }
+        extensionProperties.put("autoUpgradeMinorVersion", true);
+        settings.putArray("fileUris").add("[variables('startupScriptURI')]");
+        extensionProperties.set("settings", settings);
+
+        ObjectNode protectedSettings = extensionProperties.putObject("protectedSettings");
+        protectedSettings.put("commandToExecute", "[concat('" + command + "', variables('startupScriptName'), "
+                + "' ', variables('jenkinsServerURL'), ' ', variables('vmName'), copyIndex(), ' ', " + AGENT_SECRET
+                + agentServiceArguments() + ")]");
+        if (template.isUseEntraIdForStorageAccount()) {
+            protectedSettings.putObject("managedIdentity").put("clientId", inputs.storageIdentityClientId);
+        } else {
+            defineParameter("storageAccountKey", "secureString", inputs.storageAccountKey);
+            protectedSettings.put("storageAccountName", "[variables('storageAccountName')]");
+            protectedSettings.put("storageAccountKey", "[parameters('storageAccountKey')]");
+        }
+        return extension;
+    }
+
+    /**
+     * The arguments that make the init script run the agent as a Windows service with the agent service account,
+     * if one is set.
+     */
+    private String agentServiceArguments() throws AzureCloudException {
+        if (StringUtils.isBlank(template.getAgentServiceCredentialsId())) {
+            return "";
+        }
+        if (!(windows && inboundAgent)) {
+            throw AzureCloudException.create(
+                    "Agent service credentials require a Windows inbound agent with an init script");
+        }
+        String username = inputs.agentServiceUsername;
+        String password = inputs.agentServicePassword;
+        if (username == null || password == null) {
+            throw AzureCloudException.create("Agent service credentials must be username/password credentials");
+        }
+        // Base64 avoids quoting problems with special characters on the command line
+        Base64.Encoder base64 = Base64.getEncoder();
+        defineParameter("agentServiceUser", "secureString",
+                base64.encodeToString(username.getBytes(StandardCharsets.UTF_8)));
+        defineParameter("agentServicePassword", "secureString",
+                base64.encodeToString(password.getBytes(StandardCharsets.UTF_8)));
+        String arguments = ", ' ', parameters('agentServiceUser'), ' ', parameters('agentServicePassword')";
+        String workspace = Util.fixEmptyAndTrim(template.getAgentWorkspace());
+        if (workspace != null) {
+            // Base64 output contains no quotes, so it can be an ARM string literal
+            arguments += ", ' ', '" + base64.encodeToString(workspace.getBytes(StandardCharsets.UTF_8)) + "'";
+        }
+        return arguments;
+    }
+
+    private ObjectNode domainJoinExtension() throws AzureCloudException {
+        if (!windows) {
+            throw AzureCloudException.create("Domain join is only supported for Windows agents");
+        }
+        if (inputs.domainJoinPassword == null) {
+            throw AzureCloudException.create("Domain join credentials must be username/password credentials");
+        }
+        defineParameter("domainJoinPassword", "secureString", inputs.domainJoinPassword);
+
+        ObjectNode extension = extension("joinDomain");
+        ObjectNode extensionProperties = extension.putObject("properties");
+        extensionProperties.put("publisher", "Microsoft.Compute");
+        extensionProperties.put("type", "JsonADDomainExtension");
+        extensionProperties.put("typeHandlerVersion", "1.3");
+        extensionProperties.put("autoUpgradeMinorVersion", true);
+        ObjectNode settings = extensionProperties.putObject("settings");
+        settings.put("Name", template.getDomainName());
+        settings.put("User", inputs.domainJoinUsername);
+        settings.put("Restart", "true");
+        // 3 = NETSETUP_JOIN_DOMAIN | NETSETUP_ACCT_CREATE
+        settings.put("Options", "3");
+        if (StringUtils.isNotBlank(template.getDomainOUPath())) {
+            settings.put("OUPath", template.getDomainOUPath());
+        }
+        extensionProperties.putObject("protectedSettings").put("Password", "[parameters('domainJoinPassword')]");
+        return extension;
+    }
+
+    private void defineAgentSecrets() {
+        if (parameters.has("agentSecrets")) {
+            return;
+        }
+        parameters.putObject("agentSecrets").put("type", "secureObject");
+        ArrayNode secrets = values.putObject("agentSecrets").putObject("value").putArray("secrets");
+        inputs.agentSecrets.forEach(secrets::add);
+    }
+
+    private void defineParameter(String name, String type, @CheckForNull String value) {
+        parameters.putObject(name).put("type", type);
+        values.putObject(name).put("value", value);
+    }
+
+    /**
+     * Removes the variables that nothing refers to, so the template only has what this deployment uses.
+     */
+    private void removeUnusedVariables() {
+        Set<String> used = new HashSet<>();
+        List<String> pending = new ArrayList<>(references(resources.toString()));
+        while (!pending.isEmpty()) {
+            String name = pending.remove(pending.size() - 1);
+            JsonNode value = variables.get(name);
+            if (used.add(name) && value != null) {
+                pending.addAll(references(value.toString()));
+            }
+        }
+        Iterator<String> names = variables.fieldNames();
+        while (names.hasNext()) {
+            if (!used.contains(names.next())) {
+                names.remove();
+            }
+        }
+    }
+
+    private static List<String> references(String json) {
+        List<String> names = new ArrayList<>();
+        Matcher matcher = VARIABLE_REFERENCE.matcher(json);
+        while (matcher.find()) {
+            names.add(matcher.group(1));
+        }
+        return names;
+    }
+}

@@ -1,0 +1,494 @@
+package com.microsoft.azure.vmagent;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.azure.resourcemanager.AzureResourceManager;
+import com.azure.resourcemanager.compute.models.GalleryImageVersion;
+import com.azure.resourcemanager.compute.models.GalleryImageVersionStorageProfile;
+import com.azure.resourcemanager.compute.models.GalleryDataDiskImage;
+import com.azure.resourcemanager.compute.models.ImageDataDisk;
+import com.azure.resourcemanager.compute.models.PurchasePlan;
+import com.azure.resourcemanager.compute.models.VirtualMachineCustomImage;
+import com.azure.resourcemanager.compute.models.VirtualMachineImage;
+import com.azure.resourcemanager.resources.fluentcore.arm.AvailabilityZoneId;
+import com.azure.resourcemanager.resources.models.Deployment;
+import com.azure.resourcemanager.storage.models.StorageAccount;
+import com.azure.resourcemanager.storage.models.StorageAccountKey;
+import com.cloudbees.jenkins.plugins.sshcredentials.impl.BasicSSHUserPrivateKey;
+import com.cloudbees.plugins.credentials.CredentialsProvider;
+import com.cloudbees.plugins.credentials.CredentialsScope;
+import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
+import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
+import com.microsoft.azure.vmagent.availability.AvailabilitySet;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.availability.AvailabilityZone;
+import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import com.microsoft.azure.vmagent.image.VhdImage;
+import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
+import com.microsoft.azure.vmagent.os.DomainJoin;
+import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
+import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
+import com.microsoft.azure.vmagent.util.AzureUtil;
+import com.microsoft.azure.vmagent.util.Constants;
+import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
+import hudson.util.Secret;
+import jenkins.slaves.JnlpAgentReceiver;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.apache.commons.lang3.reflect.FieldUtils;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
+
+/**
+ * Checks the ARM template and parameters that a deployment sends to Azure, for templates covering the images,
+ * operating systems, launchers and options, against the expected JSON in {@code src/test/resources/.../deployment}.
+ * Run with {@code -Ddeployment.update=true} to write the expected files from the current code.
+ */
+@WithJenkins
+class DeploymentTemplateTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .enable(SerializationFeature.INDENT_OUTPUT)
+            .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+
+    private static final Path EXPECTED = Paths.get(
+            "src/test/resources/com/microsoft/azure/vmagent/deployment");
+
+
+    private static JenkinsRule j;
+
+    @BeforeAll
+    static void setUp(JenkinsRule rule) throws Exception {
+        j = rule;
+        List<com.cloudbees.plugins.credentials.Credentials> credentials =
+                SystemCredentialsProvider.getInstance().getCredentials();
+        credentials.add(new UsernamePasswordCredentialsImpl(
+                CredentialsScope.GLOBAL, "admin-password", null, "azureuser", "Adm1n-Passw0rd!"));
+        credentials.add(new BasicSSHUserPrivateKey(CredentialsScope.GLOBAL, "admin-key", "azureuser",
+                new BasicSSHUserPrivateKey.DirectEntryPrivateKeySource(
+                        Files.readString(EXPECTED.resolve("admin-key.pem"), StandardCharsets.UTF_8)), null, null));
+        credentials.add(new UsernamePasswordCredentialsImpl(
+                CredentialsScope.GLOBAL, "domain-join", null, "joiner", "D0main-Passw0rd!"));
+        credentials.add(new UsernamePasswordCredentialsImpl(
+                CredentialsScope.GLOBAL, "agent-service", null, "svc-agent", "Serv1ce-Passw0rd!"));
+        SystemCredentialsProvider.getInstance().save();
+    }
+
+    /**
+     * A template to deploy and what Azure reports about its image.
+     */
+    record Case(String name, Consumer<AzureVMAgentTemplate> template, Consumer<AzureResourceManager> azure) {
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    private static Case of(String name, Consumer<AzureVMAgentTemplate> template) {
+        return new Case(name, template, azure -> { });
+    }
+
+    private static Case of(String name, Consumer<AzureVMAgentTemplate> template,
+                           Consumer<AzureResourceManager> azure) {
+        return new Case(name, template, azure);
+    }
+
+    private static Consumer<AzureVMAgentTemplate> image(AzureImage image) {
+        return t -> t.setImage(image);
+    }
+
+    private static Consumer<AzureVMAgentTemplate> linux() {
+        return t -> t.setOperatingSystem(new LinuxOSConfiguration());
+    }
+
+    private static Consumer<AzureVMAgentTemplate> windows(Consumer<WindowsOSConfiguration> configure) {
+        return t -> {
+            WindowsOSConfiguration windows = new WindowsOSConfiguration();
+            configure.accept(windows);
+            t.setOperatingSystem(windows);
+        };
+    }
+
+    private static Consumer<AzureVMAgentTemplate> inbound() {
+        return t -> t.setLauncher(new AzureInboundLauncher());
+    }
+
+    private static Consumer<AzureVMAgentTemplate> unmanaged() {
+        return t -> t.setDiskType(Constants.DISK_UNMANAGED);
+    }
+
+    private static Consumer<AzureVMAgentTemplate> password() {
+        // the credentials are only set by the constructor
+        return t -> {
+            try {
+                FieldUtils.writeField(t, "credentialsId", "admin-password", true);
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
+        };
+    }
+
+    @SafeVarargs
+    private static Consumer<AzureVMAgentTemplate> all(Consumer<AzureVMAgentTemplate>... steps) {
+        return t -> {
+            for (Consumer<AzureVMAgentTemplate> step : steps) {
+                step.accept(t);
+            }
+        };
+    }
+
+    private static MarketplaceImage ubuntu() {
+        MarketplaceImage image = new MarketplaceImage("Canonical", "ubuntu-24_04-lts", "server");
+        image.setVersion("latest");
+        return image;
+    }
+
+    private static MarketplaceImage windowsServer() {
+        MarketplaceImage image = new MarketplaceImage("MicrosoftWindowsServer", "WindowsServer",
+                "2022-datacenter-azure-edition");
+        image.setVersion("latest");
+        return image;
+    }
+
+    private static final String MANAGED_IMAGE_ID =
+            "/subscriptions/sub/resourceGroups/images/providers/Microsoft.Compute/images/agent";
+
+    private static GalleryImage gallery(boolean specialized) {
+        GalleryImage image = new GalleryImage("gallery-rg", "gallery", "agent");
+        image.setVersion("1.0.0");
+        image.setSubscriptionId("gallery-sub");
+        image.setSpecialized(specialized);
+        return image;
+    }
+
+    private static Consumer<AzureResourceManager> imagePlan() {
+        return azure -> {
+            VirtualMachineImage image = mock(VirtualMachineImage.class);
+            PurchasePlan plan = new PurchasePlan().withName("plan").withPublisher("publisher").withProduct("product");
+            when(image.plan()).thenReturn(plan);
+            when(azure.virtualMachineImages().getImage(anyString(), anyString(), anyString(), anyString(),
+                    anyString())).thenReturn(image);
+        };
+    }
+
+    private static Consumer<AzureResourceManager> customImage() {
+        return azure -> {
+            VirtualMachineCustomImage image = mock(VirtualMachineCustomImage.class);
+            when(image.dataDiskImages()).thenReturn(Map.of(0, new ImageDataDisk().withLun(0)));
+            when(image.tags()).thenReturn(Map.of(
+                    "PlanInfo", "plan", "PlanProduct", "product", "PlanPublisher", "publisher"));
+            when(azure.virtualMachineCustomImages().getById(MANAGED_IMAGE_ID)).thenReturn(image);
+        };
+    }
+
+    private static Consumer<AzureResourceManager> galleryVersion() {
+        return azure -> {
+            GalleryImageVersion version = mock(GalleryImageVersion.class);
+            when(version.id()).thenReturn("/subscriptions/gallery-sub/resourceGroups/gallery-rg/providers/"
+                    + "Microsoft.Compute/galleries/gallery/images/agent/versions/1.0.0");
+            GalleryImageVersionStorageProfile storage = new GalleryImageVersionStorageProfile()
+                    .withDataDiskImages(List.of(new GalleryDataDiskImage().withLun(1)));
+            when(version.storageProfile()).thenReturn(storage);
+            when(version.tags()).thenReturn(Map.of());
+            when(azure.galleryImageVersions().getByGalleryImage("gallery-rg", "gallery", "agent", "1.0.0"))
+                    .thenReturn(version);
+        };
+    }
+
+    static Stream<Case> cases() {
+        return Stream.of(
+                // built-in images
+                of("built-in-ubuntu", image(new BuiltInImage(Constants.UBUNTU_2404_LTS))),
+                of("built-in-windows", all(image(new BuiltInImage(Constants.WINDOWS_SERVER_2022)), password())),
+                // marketplace images, by operating system and launcher
+                of("marketplace-linux-ssh", all(image(ubuntu()), linux()), imagePlan()),
+                of("marketplace-linux-inbound", all(image(ubuntu()), linux(), inbound(),
+                        t -> t.setInitScript("echo hello"))),
+                of("marketplace-windows-ssh", all(image(windowsServer()), windows(w -> { }), password())),
+                of("marketplace-windows-inbound", all(image(windowsServer()), windows(w -> { }), password(),
+                        inbound(), t -> t.setInitScript("Write-Output hello"))),
+                of("marketplace-windows-inbound-without-init-script", all(image(windowsServer()),
+                        windows(w -> { }), password(), inbound())),
+                // other images
+                of("managed-image-linux", all(image(new ManagedImage(MANAGED_IMAGE_ID)), linux()), customImage()),
+                of("gallery-linux", all(image(gallery(false)), linux()), galleryVersion()),
+                of("gallery-specialized-linux", all(image(gallery(true)), linux()), galleryVersion()),
+                of("vhd-linux", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/agent.vhd")),
+                        linux())),
+                of("vhd-linux-inbound", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")),
+                        linux(), inbound())),
+                // unmanaged disks
+                of("unmanaged-marketplace-linux", all(image(ubuntu()), linux(), unmanaged())),
+                of("unmanaged-marketplace-linux-inbound", all(image(ubuntu()), linux(), unmanaged(), inbound())),
+                of("unmanaged-vhd-linux", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")),
+                        linux(), unmanaged())),
+                of("unmanaged-vhd-linux-inbound", all(
+                        image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")), linux(), unmanaged(),
+                        inbound())),
+                // virtual machine options
+                of("linux-options", all(image(ubuntu()), linux(), t -> {
+                    t.setSpotInstance(true);
+                    t.setTrustedLaunch(true);
+                    t.setAcceleratedNetworking(true);
+                    t.setEphemeralOSDisk(true);
+                    t.setEncryptionAtHost(true);
+                    t.setOsDiskSize(64);
+                    t.setOsDiskStorageAccountType("Premium_LRS");
+                    t.setAvailabilityType(new AvailabilityZone("2"));
+                    t.setTags(List.of(new AzureTagPair("team", "ci")));
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
+                })),
+                of("linux-network", all(image(ubuntu()), linux(), t -> {
+                    t.setVirtualNetworkName("vnet");
+                    t.setVirtualNetworkResourceGroupName("network-rg");
+                    t.setSubnetName("agents");
+                    t.setUsePrivateIP(true);
+                    t.setNsgName("agents-nsg");
+                })),
+                of("linux-existing-vnet-same-group", all(image(ubuntu()), linux(), t -> {
+                    t.setVirtualNetworkName("vnet");
+                    t.setSubnetName("agents");
+                })),
+                of("linux-managed-identities", all(image(ubuntu()), linux(), t -> {
+                    t.setEnableMSI(true);
+                    t.setEnableUAMI(true);
+                    t.setUamiID("/subscriptions/sub/resourceGroups/ids/providers/"
+                            + "Microsoft.ManagedIdentity/userAssignedIdentities/agent");
+                })),
+                of("linux-system-identity", all(image(ubuntu()), linux(), t -> t.setEnableMSI(true))),
+                of("linux-availability-set", all(image(ubuntu()), linux(),
+                        t -> t.setAvailabilityType(new AvailabilitySet("agents-set")))),
+                of("linux-any-zone", all(image(ubuntu()), linux(),
+                        t -> t.setAvailabilityType(new AvailabilityZone(AvailabilityZone.AZURE_SELECTED)))),
+                of("linux-scale-set", all(image(ubuntu()), linux(),
+                        t -> t.setAvailabilityType(new VirtualMachineScaleSet("agents-vmss"))),
+                        azure -> when(azure.virtualMachineScaleSets().getByResourceGroup(anyString(), anyString())
+                                .availabilityZones()).thenReturn(java.util.Set.of(AvailabilityZoneId.ZONE_1))),
+                of("linux-license", all(image(ubuntu()), t -> {
+                    LinuxOSConfiguration linux = new LinuxOSConfiguration();
+                    linux.setLicenseType("RHEL_BYOS");
+                    t.setOperatingSystem(linux);
+                })),
+                of("linux-inbound-entra-id-storage", all(image(ubuntu()), linux(), inbound(), t -> {
+                    ExistingStorageAccount storage = new ExistingStorageAccount("agentstore");
+                    storage.setUseEntraId(true);
+                    t.setStorageAccount(storage);
+                    t.setEnableUAMI(true);
+                    t.setUamiID("/subscriptions/sub/resourceGroups/ids/providers/"
+                            + "Microsoft.ManagedIdentity/userAssignedIdentities/agent");
+                }), azure -> when(azure.identities().getById(anyString()).clientId()).thenReturn("uami-client")),
+                of("windows-options", all(image(windowsServer()), password(), inbound(),
+                        t -> t.setInitScript("Write-Output hello"), windows(w -> {
+                            w.setDisableWindowsUpdates(true);
+                            AutoLogon autoLogon = new AutoLogon();
+                            autoLogon.setScript("Write-Output logged-on");
+                            w.setAutoLogon(autoLogon);
+                            DomainJoin domainJoin = new DomainJoin("example.com", "domain-join");
+                            domainJoin.setOuPath("OU=Agents,DC=example,DC=com");
+                            w.setDomainJoin(domainJoin);
+                            w.setAgentServiceCredentialsId("agent-service");
+                            w.setLicenseType(Constants.LICENSE_TYPE_WINDOWS_SERVER);
+                        })))
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    void deploymentTemplate(Case testCase) throws Exception {
+        AzureResourceManager azure = mock(AzureResourceManager.class, RETURNS_DEEP_STUBS);
+        StorageAccount storageAccount = mock(StorageAccount.class, RETURNS_DEEP_STUBS);
+        when(storageAccount.endPoints().primary().blob()).thenReturn("https://agentstore.blob.core.windows.net/");
+        StorageAccountKey key = mock(StorageAccountKey.class);
+        when(key.value()).thenReturn("storage-key");
+        when(storageAccount.getKeys()).thenReturn(List.of(key));
+        when(azure.storageAccounts().getByResourceGroup(anyString(), anyString())).thenReturn(storageAccount);
+        when(azure.virtualMachineImages().getImage(anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(null);
+        testCase.azure().accept(azure);
+
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        cloud.setCloudTags(List.of(new AzureTagPair("owner", "platform")));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        testCase.template().accept(template);
+        cloud.setVmTemplates(List.of(template));
+
+        AzureVMManagementServiceDelegate delegate = spy(AzureVMManagementServiceDelegate.getInstance(
+                azure, "azure-cred"));
+        doReturn("https://agentstore.blob.core.windows.net/jenkinsarm/init-script")
+                .when(delegate).uploadCustomScript(any(), anyString(), any());
+        AzureVMAgentCleanUpTask.DeploymentRegistrar registrar = mock(AzureVMAgentCleanUpTask.DeploymentRegistrar.class);
+        when(registrar.getDeploymentTag()).thenReturn(new AzureUtil.DeploymentTag("jenkins/1"));
+
+        Deployment.DefinitionStages.WithTemplate withTemplate =
+                mock(Deployment.DefinitionStages.WithTemplate.class, RETURNS_DEEP_STUBS);
+        when(azure.deployments().define(anyString()).withExistingResourceGroup(anyString()))
+                .thenReturn(withTemplate);
+
+        AzureVMDeploymentInfo info;
+        try (MockedStatic<AzureResourceManagerCache> cache = mockStatic(AzureResourceManagerCache.class)) {
+            cache.when(() -> AzureResourceManagerCache.get(anyString(), anyString())).thenReturn(azure);
+            info = delegate.createDeployment(template, 2, registrar);
+        }
+
+        ArgumentCaptor<String> templateJson = ArgumentCaptor.forClass(String.class);
+        verify(withTemplate).withTemplate(templateJson.capture());
+        ArgumentCaptor<String> parametersJson = ArgumentCaptor.forClass(String.class);
+        verify(withTemplate.withTemplate(anyString())).withParameters(parametersJson.capture());
+
+        ObjectNode actual = MAPPER.createObjectNode();
+        actual.set("template", MAPPER.readTree(templateJson.getValue()));
+        actual.set("parameters", MAPPER.readTree(parametersJson.getValue()));
+        assertReferencesAreDefined(actual);
+        assertNoSecretsInTemplate(templateJson.getValue(), info);
+        String normalized = normalize(actual, info);
+
+        Path file = EXPECTED.resolve(testCase.name() + ".json");
+        if (Boolean.getBoolean("deployment.update")) {
+            Files.createDirectories(EXPECTED);
+            Files.writeString(file, normalized, StandardCharsets.UTF_8);
+        }
+        assertEquals(Files.readString(file, StandardCharsets.UTF_8), normalized,
+                "the deployment of " + testCase.name() + " changed, see " + file);
+    }
+
+    @Test
+    void rejectsCredentialsThatAreNeitherAPasswordNorAKey() {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        cloud.setVmTemplates(List.of(template));
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.build(template, inputs));
+        assertThat(e.getMessage(), containsString("username with a password or an SSH key"));
+    }
+
+    /**
+     * Checks that every variable and parameter the template refers to is defined, and every parameter but the
+     * count has a value.
+     */
+    private static void assertReferencesAreDefined(ObjectNode deployment) {
+        JsonNode template = deployment.get("template");
+        JsonNode values = deployment.get("parameters");
+        String json = template.toString();
+        Matcher variables = Pattern.compile("variables\\('([^']+)'\\)").matcher(json);
+        while (variables.find()) {
+            assertTrue(template.get("variables").has(variables.group(1)),
+                    "variable " + variables.group(1) + " is not defined");
+        }
+        Matcher parameters = Pattern.compile("parameters\\('([^']+)'\\)").matcher(json);
+        while (parameters.find()) {
+            String name = parameters.group(1);
+            assertTrue(template.get("parameters").has(name), "parameter " + name + " is not defined");
+            assertTrue(name.equals("count") || values.has(name), "parameter " + name + " has no value");
+        }
+        template.get("parameters").fieldNames().forEachRemaining(name -> assertTrue(
+                json.contains("parameters('" + name + "')"), "parameter " + name + " is not used"));
+    }
+
+    /**
+     * Checks that passwords, keys and agent secrets are only passed as parameters, which Azure doesn't keep in the
+     * deployment history, and not written into the template.
+     */
+    private static void assertNoSecretsInTemplate(String template, AzureVMDeploymentInfo info) {
+        List<String> secrets = new ArrayList<>(List.of("Adm1n-Passw0rd!", "D0main-Passw0rd!", "Serv1ce-Passw0rd!",
+                "storage-key"));
+        for (int i = 0; i < info.getVmCount(); i++) {
+            secrets.add(JnlpAgentReceiver.SLAVE_SECRET.mac(info.getVmBaseName() + i));
+        }
+        Base64.Encoder base64 = Base64.getEncoder();
+        // auto-logon passes the admin password like this
+        secrets.add(base64.encodeToString("Adm1n-Passw0rd!Password".getBytes(StandardCharsets.UTF_16LE)));
+        // and the agent service account its password like this
+        secrets.add(base64.encodeToString("Serv1ce-Passw0rd!".getBytes(StandardCharsets.UTF_8)));
+        for (String secret : secrets) {
+            assertFalse(template.contains(secret), "the template contains a secret");
+        }
+    }
+
+    /**
+     * Replaces the agent secrets, which depend on the Jenkins instance.
+     */
+    private static void maskSecrets(JsonNode node) {
+        Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
+        while (fields.hasNext()) {
+            Map.Entry<String, JsonNode> field = fields.next();
+            if (field.getValue() instanceof ArrayNode secrets && field.getKey().toLowerCase().endsWith("secrets")) {
+                for (int i = 0; i < secrets.size(); i++) {
+                    secrets.set(i, TextNode.valueOf("<secret " + i + ">"));
+                }
+            } else {
+                maskSecrets(field.getValue());
+            }
+        }
+        if (node instanceof ArrayNode array) {
+            array.forEach(DeploymentTemplateTest::maskSecrets);
+        }
+    }
+
+    /**
+     * Replaces the values that change with each deployment, and sorts the keys.
+     */
+    private static String normalize(ObjectNode deployment, AzureVMDeploymentInfo info) throws IOException {
+        ObjectNode variables = (ObjectNode) deployment.get("template").get("variables");
+        variables.put("resourceTag", "<deployment tag>");
+        maskSecrets(deployment);
+        String json = MAPPER.writeValueAsString(MAPPER.treeToValue(deployment, Object.class));
+        return json.replace(info.getDeploymentName(), "<deployment>")
+                .replace(jenkins.model.Jenkins.get().getRootUrl(), "<jenkins url>/")
+                .replace(info.getVmBaseName(), "<vm>") + "\n";
+    }
+}

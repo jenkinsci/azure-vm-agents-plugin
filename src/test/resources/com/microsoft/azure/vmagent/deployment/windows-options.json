@@ -1,0 +1,278 @@
+{
+  "parameters" : {
+    "adminPassword" : {
+      "value" : "Adm1n-Passw0rd!"
+    },
+    "adminUsername" : {
+      "value" : "azureuser"
+    },
+    "agentSecrets" : {
+      "value" : {
+        "secrets" : [ "<secret 0>", "<secret 1>" ]
+      }
+    },
+    "agentServicePassword" : {
+      "value" : "U2VydjFjZS1QYXNzdzByZCE="
+    },
+    "agentServiceUser" : {
+      "value" : "c3ZjLWFnZW50"
+    },
+    "domainJoinPassword" : {
+      "value" : "D0main-Passw0rd!"
+    },
+    "storageAccountKey" : {
+      "value" : "storage-key"
+    },
+    "windowsAutoLogonContent" : {
+      "value" : "<AutoLogon><Password><Value>QQBkAG0AMQBuAC0AUABhAHMAcwB3ADAAcgBkACEAUABhAHMAcwB3AG8AcgBkAA==</Value><PlainText>false</PlainText></Password><Enabled>true</Enabled><LogonCount>999</LogonCount><Username>azureuser</Username></AutoLogon>"
+    }
+  },
+  "template" : {
+    "$schema" : "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json",
+    "contentVersion" : "2.0.0.0",
+    "parameters" : {
+      "adminPassword" : {
+        "type" : "secureString"
+      },
+      "adminUsername" : {
+        "type" : "string"
+      },
+      "agentSecrets" : {
+        "type" : "secureObject"
+      },
+      "agentServicePassword" : {
+        "type" : "secureString"
+      },
+      "agentServiceUser" : {
+        "type" : "secureString"
+      },
+      "count" : {
+        "defaultValue" : 2,
+        "type" : "int"
+      },
+      "domainJoinPassword" : {
+        "type" : "secureString"
+      },
+      "storageAccountKey" : {
+        "type" : "secureString"
+      },
+      "windowsAutoLogonContent" : {
+        "type" : "secureString"
+      }
+    },
+    "resources" : [ {
+      "apiVersion" : "2022-07-01",
+      "copy" : {
+        "count" : "[parameters('count')]",
+        "name" : "vmcopy"
+      },
+      "dependsOn" : [ "[concat('Microsoft.Network/virtualNetworks/', variables('virtualNetworkName'))]", "[concat('Microsoft.Network/publicIPAddresses/', variables('vmName'), copyIndex(), 'IPName')]" ],
+      "location" : "[variables('location')]",
+      "name" : "[concat(variables('vmName'), copyIndex(), 'NIC')]",
+      "properties" : {
+        "ipConfigurations" : [ {
+          "name" : "ipconfig1",
+          "properties" : {
+            "privateIPAllocationMethod" : "Dynamic",
+            "publicIPAddress" : {
+              "id" : "[resourceId('Microsoft.Network/publicIPAddresses', concat(variables('vmName'), copyIndex(), 'IPName'))]",
+              "properties" : {
+                "deleteOption" : "Delete"
+              }
+            },
+            "subnet" : {
+              "id" : "[variables('subnetRef')]"
+            }
+          }
+        } ]
+      },
+      "tags" : {
+        "JenkinsManagedTag" : "[variables('jenkinsTag')]",
+        "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "owner" : "platform"
+      },
+      "type" : "Microsoft.Network/networkInterfaces"
+    }, {
+      "apiVersion" : "2024-11-01",
+      "copy" : {
+        "count" : "[parameters('count')]",
+        "name" : "vmcopy"
+      },
+      "dependsOn" : [ "[concat('Microsoft.Network/networkInterfaces/', variables('vmName'), copyIndex(), 'NIC')]" ],
+      "location" : "[variables('location')]",
+      "name" : "[concat(variables('vmName'), copyIndex())]",
+      "properties" : {
+        "hardwareProfile" : {
+          "vmSize" : "[variables('vmSize')]"
+        },
+        "licenseType" : "Windows_Server",
+        "networkProfile" : {
+          "networkInterfaces" : [ {
+            "id" : "[resourceId('Microsoft.Network/networkInterfaces', concat(variables('vmName'), copyIndex(), 'NIC'))]",
+            "properties" : {
+              "deleteOption" : "Delete"
+            }
+          } ]
+        },
+        "osProfile" : {
+          "adminPassword" : "[parameters('adminPassword')]",
+          "adminUsername" : "[parameters('adminUsername')]",
+          "computerName" : "[concat(variables('vmName'), copyIndex())]",
+          "customData" : "77u/V3JpdGUtT3V0cHV0IGxvZ2dlZC1vbg==",
+          "windowsConfiguration" : {
+            "additionalUnattendContent" : [ {
+              "componentName" : "Microsoft-Windows-Shell-Setup",
+              "content" : "[parameters('windowsAutoLogonContent')]",
+              "passName" : "OobeSystem",
+              "settingName" : "AutoLogon"
+            }, {
+              "componentName" : "Microsoft-Windows-Shell-Setup",
+              "content" : "[concat('<FirstLogonCommands><SynchronousCommand><CommandLine>cmd.exe /c copy /y C:\\AzureData\\CustomData.bin %PUBLIC%\\jenkins-autologon.ps1 &amp;&amp; start \"Jenkins agent\" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File %PUBLIC%\\jenkins-autologon.ps1 \"', variables('autoLogonJenkinsServerURL'), '\" ', variables('vmName'), copyIndex(), ' ', parameters('agentSecrets').secrets[copyIndex()], '</CommandLine><Description>Run Jenkins auto-logon script</Description><Order>1</Order></SynchronousCommand></FirstLogonCommands>')]",
+              "passName" : "OobeSystem",
+              "settingName" : "FirstLogonCommands"
+            } ],
+            "enableAutomaticUpdates" : false,
+            "patchSettings" : {
+              "patchMode" : "Manual"
+            }
+          }
+        },
+        "storageProfile" : {
+          "imageReference" : {
+            "offer" : "[variables('imageOffer')]",
+            "publisher" : "[variables('imagePublisher')]",
+            "sku" : "[variables('imageSku')]",
+            "version" : "[variables('imageVersion')]"
+          },
+          "osDisk" : {
+            "createOption" : "FromImage",
+            "managedDisk" : {
+              "storageAccountType" : "[variables('osDiskStorageAccountType')]"
+            }
+          }
+        }
+      },
+      "resources" : [ {
+        "apiVersion" : "2020-06-01",
+        "dependsOn" : [ "[concat('Microsoft.Compute/virtualMachines/', variables('vmName'), copyIndex())]", "[concat('Microsoft.Compute/virtualMachines/', variables('vmName'), copyIndex(), '/extensions/joinDomain')]" ],
+        "location" : "[variables('location')]",
+        "name" : "[concat('customScript', variables('vmName'), copyIndex())]",
+        "properties" : {
+          "autoUpgradeMinorVersion" : true,
+          "protectedSettings" : {
+            "commandToExecute" : "[concat('powershell.exe -ExecutionPolicy Unrestricted -File ', variables('startupScriptName'), ' ', variables('jenkinsServerURL'), ' ', variables('vmName'), copyIndex(), ' ', parameters('agentSecrets').secrets[copyIndex()], ' ', parameters('agentServiceUser'), ' ', parameters('agentServicePassword'))]",
+            "storageAccountKey" : "[parameters('storageAccountKey')]",
+            "storageAccountName" : "[variables('storageAccountName')]"
+          },
+          "publisher" : "Microsoft.Compute",
+          "settings" : {
+            "fileUris" : [ "[variables('startupScriptURI')]" ]
+          },
+          "type" : "CustomScriptExtension",
+          "typeHandlerVersion" : "1.10"
+        },
+        "type" : "extensions"
+      }, {
+        "apiVersion" : "2020-06-01",
+        "dependsOn" : [ "[concat('Microsoft.Compute/virtualMachines/', variables('vmName'), copyIndex())]" ],
+        "location" : "[variables('location')]",
+        "name" : "joinDomain",
+        "properties" : {
+          "autoUpgradeMinorVersion" : true,
+          "protectedSettings" : {
+            "Password" : "[parameters('domainJoinPassword')]"
+          },
+          "publisher" : "Microsoft.Compute",
+          "settings" : {
+            "Name" : "example.com",
+            "OUPath" : "OU=Agents,DC=example,DC=com",
+            "Options" : "3",
+            "Restart" : "true",
+            "User" : "joiner"
+          },
+          "type" : "JsonADDomainExtension",
+          "typeHandlerVersion" : "1.3"
+        },
+        "type" : "extensions"
+      } ],
+      "tags" : {
+        "JenkinsCloudTag" : "[variables('cloudTag')]",
+        "JenkinsImageId" : "MicrosoftWindowsServer::WindowsServer::2022-datacenter-azure-edition::latest",
+        "JenkinsManagedTag" : "[variables('jenkinsTag')]",
+        "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "JenkinsTemplateTag" : "[variables('templateTag')]",
+        "owner" : "platform"
+      },
+      "type" : "Microsoft.Compute/virtualMachines"
+    }, {
+      "apiVersion" : "2019-04-01",
+      "location" : "[variables('location')]",
+      "name" : "[variables('virtualNetworkName')]",
+      "properties" : {
+        "addressSpace" : {
+          "addressPrefixes" : [ "10.0.0.0/16" ]
+        },
+        "subnets" : [ {
+          "name" : "[variables('subnetName')]",
+          "properties" : {
+            "addressPrefix" : "10.0.0.0/24"
+          }
+        } ]
+      },
+      "tags" : {
+        "JenkinsManagedTag" : "[variables('jenkinsTag')]",
+        "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "owner" : "platform"
+      },
+      "type" : "Microsoft.Network/virtualNetworks"
+    }, {
+      "apiVersion" : "2024-03-01",
+      "copy" : {
+        "count" : "[parameters('count')]",
+        "name" : "vmcopy"
+      },
+      "location" : "[variables('location')]",
+      "name" : "[concat(variables('vmName'), copyIndex(), 'IPName')]",
+      "properties" : {
+        "dnsSettings" : {
+          "domainNameLabel" : "[concat(variables('vmName'), copyIndex())]"
+        },
+        "publicIPAllocationMethod" : "Static"
+      },
+      "sku" : {
+        "name" : "Standard",
+        "tier" : "Regional"
+      },
+      "tags" : {
+        "JenkinsManagedTag" : "[variables('jenkinsTag')]",
+        "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "owner" : "platform"
+      },
+      "type" : "Microsoft.Network/publicIPAddresses"
+    } ],
+    "variables" : {
+      "autoLogonJenkinsServerURL" : "<jenkins url>/",
+      "cloudTag" : "azure",
+      "imageOffer" : "WindowsServer",
+      "imagePublisher" : "MicrosoftWindowsServer",
+      "imageSku" : "2022-datacenter-azure-edition",
+      "imageVersion" : "latest",
+      "jenkinsServerURL" : "<jenkins url>/",
+      "jenkinsTag" : "ManagedByAzureVMAgents",
+      "location" : "uksouth",
+      "osDiskStorageAccountType" : "Standard_LRS",
+      "resourceTag" : "<deployment tag>",
+      "startupScriptName" : "<deployment>init.ps1",
+      "startupScriptURI" : "https://agentstore.blob.core.windows.net/jenkinsarm/init-script",
+      "storageAccountName" : "agentstore",
+      "subnetName" : "jenkinsarm-snet",
+      "subnetRef" : "[concat(variables('vnetID'),'/subnets/',variables('subnetName'))]",
+      "templateTag" : "agent",
+      "virtualNetworkName" : "jenkinsarm-vnet",
+      "virtualNetworkResourceGroupName" : "agents-rg",
+      "vmName" : "<vm>",
+      "vmSize" : "Standard_D2s_v5",
+      "vnetID" : "[resourceId(variables('virtualNetworkResourceGroupName'), 'Microsoft.Network/virtualNetworks', variables('virtualNetworkName'))]"
+    }
+  }
+}
