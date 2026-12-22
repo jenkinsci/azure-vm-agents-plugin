@@ -17,7 +17,6 @@ package com.microsoft.azure.vmagent;
 
 import com.azure.core.http.rest.PagedIterable;
 import com.azure.core.management.exception.ManagementException;
-import com.azure.core.util.BinaryData;
 import com.azure.core.util.ExpandableStringEnum;
 import com.azure.resourcemanager.AzureResourceManager;
 import com.azure.resourcemanager.compute.models.GalleryImageVersion;
@@ -30,18 +29,8 @@ import com.azure.resourcemanager.compute.models.VirtualMachineImage;
 import com.azure.resourcemanager.compute.models.VirtualMachineSize;
 import com.azure.resourcemanager.network.models.PublicIpAddress;
 import com.azure.resourcemanager.resources.models.DeploymentMode;
-import com.azure.resourcemanager.storage.models.SkuName;
 import com.azure.resourcemanager.storage.models.StorageAccount;
 import com.azure.resourcemanager.storage.models.StorageAccountKey;
-import com.microsoft.jenkins.credentials.BlobServiceClientCache;
-import com.azure.resourcemanager.storage.models.StorageAccountSkuType;
-import com.azure.storage.blob.BlobClient;
-import com.azure.storage.blob.BlobContainerClient;
-import com.azure.storage.blob.BlobServiceClient;
-import com.azure.storage.blob.BlobServiceClientBuilder;
-import com.azure.storage.blob.BlobUrlParts;
-import com.azure.storage.blob.models.BlobStorageException;
-import com.azure.storage.common.StorageSharedKeyCredential;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
@@ -58,7 +47,6 @@ import com.sshtools.common.ssh.SshException;
 import hudson.Util;
 import hudson.model.Descriptor.FormException;
 import hudson.util.Secret;
-import io.jenkins.plugins.azuresdk.HttpClientRetriever;
 import jenkins.model.Jenkins;
 import jenkins.slaves.JnlpAgentReceiver;
 import org.apache.commons.lang3.StringUtils;
@@ -68,7 +56,6 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.concurrent.*;
@@ -113,6 +100,8 @@ public final class AzureVMManagementServiceDelegate {
     private final AzureResourceManager azureClient;
 
     private final String azureCredentialsId;
+
+    private final AgentStorage storage;
 
 
     private static final Cache<String, Set<String>> vmSizesByLocation = Caffeine.newBuilder()
@@ -189,8 +178,9 @@ public final class AzureVMManagementServiceDelegate {
 
             //For blob endpoint url in arm template, it's different based on different environments
             //So create StorageAccount and get suffix
-            createStorageAccount(azureClient, storageAccountType, storageAccountName, locationName, resourceGroupName, template.getTemplateName(), tags);
-            StorageAccount storageAccount = getStorageAccount(azureClient, storageAccountName, resourceGroupName);
+            storage.createIfMissing(storageAccountName, storageAccountType, locationName, resourceGroupName,
+                    template.getTemplateName(), tags);
+            StorageAccount storageAccount = storage.get(resourceGroupName, storageAccountName);
 
             DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
             inputs.vmBaseName = vmBaseName;
@@ -199,7 +189,7 @@ public final class AzureVMManagementServiceDelegate {
             inputs.deploymentTag = deploymentRegistrar.getDeploymentTag().get();
             inputs.cloudName = cloudName;
             inputs.tags = tags;
-            inputs.blobEndpointSuffix = getBlobEndpointSuffixForTemplate(storageAccount);
+            inputs.blobEndpointSuffix = AgentStorage.blobEndpointSuffix(storageAccount);
             inputs.jenkinsUrl = fixEmpty(Jenkins.get().getRootUrl());
             for (int i = 0; i < numberOfAgents; i++) {
                 inputs.agentSecrets.add(JnlpAgentReceiver.SLAVE_SECRET.mac(String.format("%s%d", vmBaseName, i)));
@@ -275,12 +265,8 @@ public final class AzureVMManagementServiceDelegate {
             // Pass the info off to the template so that it can be queued for update.
             template.handleTemplateProvisioningFailure(e.getMessage(), FailureStage.PROVISIONING);
             try {
-                removeStorageBlob(
-                        new URI(scriptUri),
-                        template.getResourceGroupName(),
-                        azureCredentialsId,
-                        template.isUseEntraIdForStorageAccount()
-                );
+                storage.removeBlob(new URI(scriptUri), template.getResourceGroupName(),
+                        template.isUseEntraIdForStorageAccount());
             } catch (Exception ex) {
                 LOGGER.log(Level.WARNING, "Delete initScript failed: {0}", scriptUri);
             }
@@ -475,28 +461,13 @@ public final class AzureVMManagementServiceDelegate {
                 createAzureResourceGroup(azureClient, location, resourceGroupName, azureVMCloud.getCloudName(), tags);
             }
 
-            createStorageAccount(
-                    azureClient, targetStorageAccountType, targetStorageAccount, location, resourceGroupName,
-                    template.getTemplateName(), tags
-            );
+            storage.createIfMissing(targetStorageAccount, targetStorageAccountType, location, resourceGroupName,
+                    template.getTemplateName(), tags);
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Got exception when checking the storage account for custom scripts", e);
         }
-
-        int scriptLength = 0;
-        try {
-            BlobContainerClient container = getCloudBlobContainer(
-                    azureClient, resourceGroupName, targetStorageAccount, Constants.CONFIG_CONTAINER_NAME,
-                    template.retrieveAzureCloudReference().getAzureCredentialsId(),
-                    template.isUseEntraIdForStorageAccount());
-            BlobClient blob = container.getBlobClient(targetScriptName);
-            scriptLength = localInitScript.getBytes(StandardCharsets.UTF_8).length;
-            blob.upload(BinaryData.fromString(localInitScript).toStream(), scriptLength, true);
-            return blob.getBlobUrl();
-        } catch (Exception e) {
-            throw AzureCloudException.create(
-                    String.format("Failed to create Page Blob with script's length: %d", scriptLength), e);
-        }
+        return storage.uploadScript(resourceGroupName, targetStorageAccount, template.isUseEntraIdForStorageAccount(),
+                targetScriptName, localInitScript);
     }
 
     public String uploadCustomScript(
@@ -941,7 +912,7 @@ public final class AzureVMManagementServiceDelegate {
 
                 // Now remove the disks
                 for (URI diskUri : diskUrisToRemove) {
-                    this.removeStorageBlob(diskUri, resourceGroupName, azureCredentialsId, isUseEntraIdForStorageAccount);
+                    storage.removeBlob(diskUri, resourceGroupName, isUseEntraIdForStorageAccount);
                 }
                 for (String id : diskIdToRemove) {
                     LOGGER.log(Level.INFO, "Removing managed disk with id: {0}", id);
@@ -971,47 +942,6 @@ public final class AzureVMManagementServiceDelegate {
                 LOGGER.log(Level.INFO, "Removing image with name: {0}", image.name());
                 azureClient.virtualMachineCustomImages().deleteById(image.id());
             }
-        }
-    }
-
-    public void removeStorageBlob(URI blobURI, String resourceGroupName, String credentialsId, boolean isUseEntraIdForStorageAccount) throws Exception {
-        // Obtain container, storage account, and blob name
-        BlobUrlParts blobUrlParts = BlobUrlParts.parse(blobURI.toURL());
-        String storageAccountName = blobUrlParts.getAccountName();
-        String containerName = blobUrlParts.getBlobContainerName();
-        String blobName = blobUrlParts.getBlobName();
-
-        LOGGER.log(Level.INFO,
-                "removeStorageBlob: Removing blob {0}, in container {1} of storage account {2}",
-                new Object[]{blobName, containerName, storageAccountName});
-        BlobContainerClient container =
-                getCloudBlobContainer(
-                        azureClient,
-                        resourceGroupName,
-                        storageAccountName,
-                        containerName,
-                        credentialsId,
-                        isUseEntraIdForStorageAccount
-                );
-        container.getBlobClient(blobName).deleteIfExists();
-        if (containerName.startsWith("jnk")) {
-            removeContainerIfEmpty(container);
-        }
-    }
-
-    /**
-     * Removes the container of a deployment once its last disk is gone. The agents of a deployment can be removed at
-     * the same time, so another may have removed the container already, or be removing it.
-     */
-    static void removeContainerIfEmpty(BlobContainerClient container) {
-        try {
-            if (container.listBlobs().iterator().hasNext()) {
-                return;
-            }
-            LOGGER.log(Level.INFO, "removeStorageBlob: Removing empty container {0}", container.getBlobContainerName());
-            container.deleteIfExists();
-        } catch (BlobStorageException e) {
-            LOGGER.log(Level.FINE, "The container " + container.getBlobContainerName() + " is already being removed", e);
         }
     }
 
@@ -1079,219 +1009,11 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    /**
-     * Create storage Account.
-     *
-     */
-    private void createStorageAccount(
-            AzureResourceManager azureClient,
-            String targetStorageAccountType,
-            String targetStorageAccount,
-            String location,
-            String resourceGroupName,
-            String templateName, List<AzureTagPair> tags
-    ) throws AzureCloudException {
-        try {
-            // Get storage account before creating.
-            // Reuse existing to prevent failure.
-            try {
-                azureClient.storageAccounts().getByResourceGroup(resourceGroupName, targetStorageAccount);
-            } catch (ManagementException e) {
-                if (e.getResponse().getStatusCode() == 404) {
-                    SkuName skuName = SkuName.fromString(targetStorageAccountType);
-                    azureClient.storageAccounts().define(targetStorageAccount)
-                            .withRegion(location)
-                            .withExistingResourceGroup(resourceGroupName)
-                            .withTags(getTags(templateName, tags))
-                            .withSku(StorageAccountSkuType.fromSkuName(skuName))
-                            .create();
-                } else {
-                    throw e;
-                }
-            }
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, e.getMessage(), e);
-            throw AzureCloudException.create(
-                    String.format(
-                            "Failed to create storage account with account name %s, location %s, "
-                                    + "resourceGroupName %s",
-                            targetStorageAccount, location, resourceGroupName),
-                    e);
-        }
-    }
-
-    private Map<String, String> getTags(String templateName, List<AzureTagPair> tags) {
-        List<AzureTagPair> tmpTags = tags;
-        if (tmpTags == null) {
-            tmpTags = new ArrayList<>();
-        }
-
-        // Template tags come after cloud tags in the list, so a template tag overrides a cloud tag of the same name
-        Map<String, String> rawTags = tmpTags
-                .stream()
-                .collect(Collectors.toMap(AzureTagPair::getName, AzureTagPair::getValue,
-                        (cloudValue, templateValue) -> templateValue, HashMap::new));
-
-        rawTags.put(Constants.AZURE_JENKINS_TAG_NAME, Constants.AZURE_JENKINS_TAG_VALUE);
-        rawTags.put(Constants.AZURE_TEMPLATE_TAG_NAME, templateName);
-        return rawTags;
-    }
-
-    /**
-     * Get StorageAccount by resourceGroup name and storageAccount name.
-     *
-     * @return StorageAccount object
-     */
-    private StorageAccount getStorageAccount(
-            AzureResourceManager azureClient, String targetStorageAccount, String resourceGroupName)
-            throws AzureCloudException {
-        try {
-            return azureClient.storageAccounts().getByResourceGroup(resourceGroupName, targetStorageAccount);
-        } catch (Exception e) {
-            throw AzureCloudException.create(e);
-        }
-    }
-
-    /**
-     * Get the blob endpoint suffix for , it's like ".blob.core.windows.net/" for public azure
-     * or ".blob.core.chinacloudapi.cn" for Azure China.
-     *
-     */
-    public static String getBlobEndpointSuffixForTemplate(StorageAccount storageAccount) {
-        return getBlobEndPointSuffix(
-                storageAccount, Constants.BLOB, Constants.BLOB_ENDPOINT_PREFIX, Constants.FWD_SLASH);
-    }
-
-    /**
-     * Get the blob endpoint
-     *
-     * @param startKey       uses to get the start position of sub string,
-     *                       if it's null or empty then whole input string will be used
-     * @param prefix         the prefix of substring will be added, if it's null or empty then it will not be added'
-     * @param suffix         the suffix will be append to substring if substring doesn't contain it,
-     *                       if it's null or empty then it will not be added
-     * @return endpointSuffix
-     */
-    private static String getBlobEndPointSuffix(
-            StorageAccount storageAccount, String startKey, String prefix, String suffix) {
-        String endpointSuffix = null;
-        if (storageAccount != null) {
-            String blobUri = storageAccount.endPoints().primary().blob().toLowerCase();
-            endpointSuffix = getSubString(blobUri, startKey, prefix, suffix);
-        }
-
-        return endpointSuffix;
-    }
-
-
-    /**
-     * Get substring with startKey,  endSuffix and prefix.
-     *
-     * @param startKey startKey used to get the start position of string,
-     *                 if it's null or empty then whole input string will be used
-     * @param prefix   the prefix of substring will be added, if it's null or empty then it will not be added'
-     * @param suffix   the suffix will be append to substring if substring doesn't contain it,
-     *                 if it's null or empty then it will not be added
-     */
-    private static String getSubString(String uri, String startKey, String prefix, String suffix) {
-        String subString = null;
-        if (StringUtils.isNotBlank(uri)) {
-            if (StringUtils.isNotEmpty(startKey) && uri.contains(startKey)) {
-                subString = uri.substring(uri.indexOf(startKey));
-            } else {
-                subString = uri;
-            }
-            subString = StringUtils.isNotEmpty(prefix) ? prefix + subString : subString;
-            if (StringUtils.isNotEmpty(suffix)
-                    && subString.lastIndexOf(suffix) < subString.length() - suffix.length()) {
-                subString = subString + suffix;
-            }
-        }
-        return subString;
-    }
-
-    /**
-     * Get CloudStorageAccount.
-     *
-     * @return CloudStorageAccount object
-     */
-    public static BlobServiceClient getCloudStorageAccount(StorageAccount storageAccount, String credentialsId, boolean isUseEntraIdForStorageAccount) throws AzureCloudException {
-        List<StorageAccountKey> storageKeys = storageAccount.getKeys();
-        if (storageKeys.isEmpty()) {
-            throw AzureCloudException.create("Exception occurred while fetching the storage account key");
-        }
-
-        String blobSuffix = storageAccount.endPoints().primary().blob().toLowerCase();
-        LOGGER.log(Level.FINE,
-                "The suffix for construct CloudStorageCloud is {0}",
-                blobSuffix);
-        if (StringUtils.isEmpty(blobSuffix)) {
-            throw AzureCloudException.create("Exception occurred while getting blobSuffix, it's empty'");
-        }
-        try {
-            if (isUseEntraIdForStorageAccount) {
-                return BlobServiceClientCache.get(credentialsId, blobSuffix);
-            }
-
-            String storageAccountKey = storageKeys.get(0).value();
-            return new BlobServiceClientBuilder()
-                    .credential(new StorageSharedKeyCredential(storageAccount.name(), storageAccountKey))
-                    .endpoint(blobSuffix)
-                    .httpClient(HttpClientRetriever.get())
-                    .buildClient();
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE,
-                    String.format(
-                            "Unable to get storage account %s and blob Suffix %s",
-                            storageAccount.name(), blobSuffix),
-                    e);
-            throw AzureCloudException.create(e);
-        }
-    }
-
-    /**
-     * Get CloudBlobContainer.
-     *
-     */
-    public static BlobContainerClient getCloudBlobContainer(
-            BlobServiceClient account, String containerName) throws AzureCloudException {
-        try {
-            BlobContainerClient blobContainerClient = account.getBlobContainerClient(containerName);
-            if (!blobContainerClient.exists()) {
-                blobContainerClient.create();
-            }
-            return blobContainerClient;
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, "Unable to get container " + containerName, e);
-            throw AzureCloudException.create(e);
-        }
-    }
-
-    public BlobContainerClient getCloudBlobContainer(
-            AzureResourceManager azureClient,
-            String resourceGroupName,
-            String targetStorageAccount,
-            String blobContainerName,
-            String credentialsId,
-            boolean isUseEntraIdForStorageAccount
-    )
-            throws AzureCloudException {
-
-        StorageAccount storageAccount;
-        try {
-            storageAccount = azureClient.storageAccounts()
-                    .getByResourceGroup(resourceGroupName, targetStorageAccount);
-        } catch (Exception e) {
-            throw AzureCloudException.create(e);
-        }
-
-        BlobServiceClient account = getCloudStorageAccount(storageAccount, credentialsId, isUseEntraIdForStorageAccount);
-        return getCloudBlobContainer(account, blobContainerName);
-    }
 
     private AzureVMManagementServiceDelegate(AzureResourceManager azureClient, String azureCredentialsId) {
         this.azureClient = azureClient;
         this.azureCredentialsId = azureCredentialsId;
+        this.storage = new AgentStorage(azureClient, azureCredentialsId);
     }
 
     /**
@@ -1299,6 +1021,13 @@ public final class AzureVMManagementServiceDelegate {
      */
     public TemplateVerifier getVerifier() {
         return new TemplateVerifier(azureClient, azureCredentialsId);
+    }
+
+    /**
+     * The storage accounts of templates in this subscription.
+     */
+    public AgentStorage getStorage() {
+        return storage;
     }
 
     private static List<AzureTagPair> concat(List<AzureTagPair> cloudTags, List<AzureTagPair> templateTags) {

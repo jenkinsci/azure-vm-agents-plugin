@@ -1050,8 +1050,8 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
             final String deletedContainerBlobURI = uploadFile(storageAccount, fileName, data, containerName_from_jenkins);
             final String existingContainerBlobURI = uploadFile(storageAccount, fileName, data, containerName_from_user);
 
-            delegate.removeStorageBlob(new URI(deletedContainerBlobURI), testEnv.azureResourceGroup, null, false);
-            delegate.removeStorageBlob(new URI(existingContainerBlobURI), testEnv.azureResourceGroup, null, false);
+            delegate.getStorage().removeBlob(new URI(deletedContainerBlobURI), testEnv.azureResourceGroup, false);
+            delegate.getStorage().removeBlob(new URI(existingContainerBlobURI), testEnv.azureResourceGroup, false);
 
             assertFalse(containerExists(deletedContainerBlobURI)); // both container and blob are missing
             assertTrue(containerExists(existingContainerBlobURI)); // the container is there, but the blob is missing
@@ -1072,7 +1072,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     .withNewResourceGroup(testEnv.azureResourceGroup)
                     .create();
             StorageAccount storageAccount = azureClient.storageAccounts().getByResourceGroup(testEnv.azureResourceGroup, testEnv.azureStorageAccountName);
-            String endSuffix = AzureVMManagementServiceDelegate.getBlobEndpointSuffixForTemplate(storageAccount);
+            String endSuffix = AgentStorage.blobEndpointSuffix(storageAccount);
             assertEquals(endSuffix, testEnv.blobEndpointSuffixForTemplate.get(TestEnvironment.AZUREPUBLIC));
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
@@ -1101,7 +1101,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
             final String blobToBeDeleted = uploadFile(storageAccount, fileName1, data, containerName);
             final String notDeletedBlob = uploadFile(storageAccount, fileName2, data, containerName);
 
-            delegate.removeStorageBlob(new URI(blobToBeDeleted), testEnv.azureResourceGroup, null, false);
+            delegate.getStorage().removeBlob(new URI(blobToBeDeleted), testEnv.azureResourceGroup, false);
 
             assertTrue(containerExists(blobToBeDeleted));
             assertFalse(blobExists(blobToBeDeleted));
