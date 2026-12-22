@@ -390,6 +390,21 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void diskEncryptionSetRoundTrip(JenkinsRule j) throws Exception {
+        String set = "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents";
+        template(j, "advanced-linux").setDiskEncryptionSetId(set);
+
+        submit(j, "advanced-linux");
+
+        assertThat(template(j, "advanced-linux").getDiskEncryptionSetId(), is(set));
+        AzureVMAgentTemplate.DescriptorImpl descriptor =
+                j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        assertThat(descriptor.doCheckDiskEncryptionSetId(set).kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckDiskEncryptionSetId("my-key").kind, is(FormValidation.Kind.ERROR));
+    }
+
+    @Test
+    @LocalData
     void keepFailedDeploymentsRoundTrip(JenkinsRule j) throws Exception {
         template(j, "advanced-linux").setKeepFailedDeployments(true);
 

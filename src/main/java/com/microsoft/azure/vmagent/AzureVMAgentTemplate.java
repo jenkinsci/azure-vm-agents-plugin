@@ -267,6 +267,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     /** The ephemeral OS disk; null for a managed OS disk. */
     private EphemeralOSDisk ephemeralOS;
 
+    /**
+     * The resource ID of the disk encryption set that encrypts the disks with a customer-managed key; null for
+     * platform-managed keys.
+     */
+    private String diskEncryptionSetId;
+
     private boolean encryptionAtHost;
 
     private int osDiskSize;
@@ -1127,6 +1133,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.ephemeralOS = ephemeralOSDisk;
     }
 
+    @CheckForNull
+    public String getDiskEncryptionSetId() {
+        return diskEncryptionSetId;
+    }
+
+    @DataBoundSetter
+    public void setDiskEncryptionSetId(String diskEncryptionSetId) {
+        this.diskEncryptionSetId = Util.fixEmptyAndTrim(diskEncryptionSetId);
+    }
+
     public boolean isEncryptionAtHost() {
         return encryptionAtHost;
     }
@@ -1917,6 +1933,17 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             model.add(DiskSkuTypes.STANDARD_SSD_LRS.toString());
             model.add(DiskSkuTypes.PREMIUM_LRS.toString());
             return model;
+        }
+
+        @POST
+        public FormValidation doCheckDiskEncryptionSetId(@QueryParameter String value) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER) || Util.fixEmptyAndTrim(value) == null
+                    || value.trim().matches(
+                            "(?i)/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Compute/"
+                                    + "diskEncryptionSets/[^/]+")) {
+                return FormValidation.ok();
+            }
+            return FormValidation.error(Messages.Disk_Encryption_Set_Invalid());
         }
 
         @POST

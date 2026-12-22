@@ -1,0 +1,10 @@
+<div>
+  Encrypts the OS disk and the data disks with your own key, rather than a key Azure manages, through a
+  <a href="https://learn.microsoft.com/azure/virtual-machines/disk-encryption">disk encryption set</a>. Enter the
+  resource ID of the disk encryption set. Leave empty for platform-managed keys.
+  <p>
+  The disk encryption set must be in the agents' region, its identity must be able to use the key in Key Vault,
+  and the credentials Jenkins uses need read access to the disk encryption set. An ephemeral OS disk is not
+  encrypted this way; use encryption at host for it.
+  </p>
+</div>

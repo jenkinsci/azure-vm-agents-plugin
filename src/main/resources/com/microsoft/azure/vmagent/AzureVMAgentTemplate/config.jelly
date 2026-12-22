@@ -117,6 +117,10 @@
       <f:select/>
     </f:entry>
 
+    <f:entry title="${%Disk_Encryption_Set}" field="diskEncryptionSetId">
+      <f:textbox placeholder="/subscriptions/…/resourceGroups/…/providers/Microsoft.Compute/diskEncryptionSets/…"/>
+    </f:entry>
+
     <f:optionalProperty title="${%Use_Ephemeral_OS_Disk}" field="ephemeralOSDisk"/>
 
     <f:entry title="${%OS_Disk_Size}" field="osDiskSize" help="/plugin/azure-vm-agents/help-osDiskSize.html">

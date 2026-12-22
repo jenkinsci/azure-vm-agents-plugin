@@ -611,7 +611,12 @@ final class DeploymentTemplate {
 
         ObjectNode osDisk = storageProfile.putObject("osDisk");
         osDisk.put("createOption", "FromImage");
-        osDisk.putObject("managedDisk").put("storageAccountType", "[variables('osDiskStorageAccountType')]");
+        ObjectNode osManagedDisk = osDisk.putObject("managedDisk")
+                .put("storageAccountType", "[variables('osDiskStorageAccountType')]");
+        // an ephemeral OS disk is on the host, not a managed disk that can be encrypted with a customer-managed key
+        if (!template.hasEphemeralOSDisk()) {
+            putDiskEncryptionSet(osManagedDisk);
+        }
         if (template.hasEphemeralOSDisk()) {
             osDisk.put("caching", "ReadOnly");
             ObjectNode diffDiskSettings = osDisk.putObject("diffDiskSettings").put("option", "Local");
@@ -628,6 +633,12 @@ final class DeploymentTemplate {
             storageProfile.set("dataDisks", dataDisks);
         }
         return storageProfile;
+    }
+
+    private void putDiskEncryptionSet(ObjectNode managedDisk) {
+        if (template.getDiskEncryptionSetId() != null) {
+            managedDisk.putObject("diskEncryptionSet").put("id", template.getDiskEncryptionSetId());
+        }
     }
 
     /**
@@ -665,7 +676,8 @@ final class DeploymentTemplate {
             disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
             disk.put("diskSizeGB", dataDisk.getDiskSize());
             disk.put("lun", lun++);
-            disk.putObject("managedDisk").put("storageAccountType", dataDisk.getDiskType().getSku());
+            putDiskEncryptionSet(disk.putObject("managedDisk")
+                    .put("storageAccountType", dataDisk.getDiskType().getSku()));
         }
         return disks;
     }
