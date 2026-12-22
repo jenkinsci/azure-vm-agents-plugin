@@ -150,6 +150,14 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
         return AgentSchedule.minimumAgents(currentSchedules(agent), ZonedDateTime.now());
     }
 
+    /**
+     * @return whether an agent that stops when idle needs stopping after Jenkins started: not if it is being
+     *     started or deleted, or was saved as already stopped and reusable
+     */
+    static boolean needsShutdownAfterRestart(AzureVMAgent agent) {
+        return agent.getTemplate().isShutdownOnIdle() && !agent.isCleanUpBlocked() && !agent.isEligibleForReuse();
+    }
+
     public void resetShutdownVMStatus(final AzureVMAgent agent) {
         Computer computer = Jenkins.get().toComputer();
         if (computer != null
@@ -157,7 +165,7 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
             Computer.threadPoolForRemoting.submit(new Runnable() {
                 @Override
                 public void run() {
-                    if (agent.getTemplate().isShutdownOnIdle() && !agent.isCleanUpBlocked()) {
+                    if (needsShutdownAfterRestart(agent)) {
                         agent.setEligibleForReuse(false);
                         agent.shutdown(agent.getCleanUpReason());
                         agent.blockCleanUpAction();

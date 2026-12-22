@@ -62,6 +62,20 @@ class AgentStateAfterRestartTest {
     }
 
     @Test
+    void aStoppedAgentIsNotStoppedAgainAfterARestart(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        agent.getTemplate().setShutdownOnIdle(true);
+        agent.blockCleanUpAction();
+        agent.setEligibleForReuse(true);
+
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(AzureVMCloudBaseRetentionStrategy.needsShutdownAfterRestart(reloaded), is(false));
+        reloaded.setEligibleForReuse(false);
+        assertThat(AzureVMCloudBaseRetentionStrategy.needsShutdownAfterRestart(reloaded), is(true));
+    }
+
+    @Test
     void startedAgentIsNoLongerReusableAfterARestart(JenkinsRule j) throws Exception {
         AzureVMAgent agent = agent(j);
         agent.setCleanUpAction(CleanUpAction.SHUTDOWN, Messages._Idle_Timeout_Shutdown());
