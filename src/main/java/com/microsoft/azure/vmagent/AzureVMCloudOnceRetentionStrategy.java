@@ -34,7 +34,8 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
     @Override
     public long check(final AzureVMComputer agentComputer) {
         // a new agent is kept while it is provisioned, such as while its init script runs
-        if (agentComputer.getNode() != null && AzureVMCloud.isProvisioning(agentComputer.getNode())) {
+        AzureVMAgent provisioned = agentComputer.getNode();
+        if (provisioned != null && AzureVMCloud.isProvisioning(provisioned)) {
             return 1;
         }
         if (agentComputer.isIdle()) {
