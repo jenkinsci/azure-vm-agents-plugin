@@ -84,6 +84,15 @@ public class AzureVMComputer extends AbstractCloudComputer<AzureVMAgent> impleme
         return new HttpRedirect("..");
     }
 
+    /**
+     * A retired agent no longer accepts builds, also after a restart, which creates its computer again.
+     */
+    @Override
+    public boolean isAcceptingTasks() {
+        AzureVMAgent agent = getNode();
+        return super.isAcceptingTasks() && (agent == null || !agent.isRetired());
+    }
+
     public boolean isSetOfflineByUser() {
         return (this.getOfflineCause() instanceof OfflineCause.UserCause);
     }

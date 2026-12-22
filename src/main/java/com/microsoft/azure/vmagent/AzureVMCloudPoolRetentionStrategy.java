@@ -334,11 +334,6 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
     }
 
     @Override
-    public void taskAccepted(Executor executor, Queue.Task task) {
-
-    }
-
-    @Override
     public void taskCompleted(Executor executor, Queue.Task task, long durationMS) {
         done(executor);
     }
@@ -408,13 +403,13 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
                 && dynamicBufferEnabled == that.dynamicBufferEnabled && bufferPercentage == that.bufferPercentage
                 && minimumBuffer == that.minimumBuffer && maximumBuffer == that.maximumBuffer
                 && idleTerminationMinutes == that.idleTerminationMinutes
-                && getSchedules().equals(that.getSchedules());
+                && getSchedules().equals(that.getSchedules()) && getMaxUses() == that.getMaxUses();
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(retentionMillis, poolSize, singleUseAgents, dynamicBufferEnabled, bufferPercentage,
-                minimumBuffer, maximumBuffer, idleTerminationMinutes, getSchedules());
+                minimumBuffer, maximumBuffer, idleTerminationMinutes, getSchedules(), getMaxUses());
     }
 
     @Extension

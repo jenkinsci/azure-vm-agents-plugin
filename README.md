@@ -76,6 +76,8 @@ The template page is split into sections, which are also linked from the side pa
     and an optional time zone, the controller's by default. When several windows are open, the largest minimum
     applies. With the pool strategy and a maximum number of virtual machines, set the idle termination of extra agents
     so that agents above the pool size are deleted after a window closes.
+  * Maximum builds per agent, for the idle and pool strategies. An agent that has accepted this many builds stops
+    accepting more and is deleted once they finish, so that agents are replaced regularly with fresh VMs.
 
   If you change your cloud name, template name or most of the parameters (e.g. Region, Image), we will delete the existing agents at once and provision the new one according to your new template.
   But if you only change your Retention Time or Pool Size, we will only scale in, scale out or do nothing for you.

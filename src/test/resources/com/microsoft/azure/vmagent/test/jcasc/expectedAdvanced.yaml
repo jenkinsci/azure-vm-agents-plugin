@@ -46,6 +46,7 @@
       retentionStrategy:
         idle:
           idleTerminationMinutes: 40
+          maxUses: 5
           schedules:
           - days: "Mon-Fri"
             from: "08:00"
