@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -49,6 +50,7 @@ import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
 import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
 import hudson.slaves.JNLPLauncher;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -193,7 +195,8 @@ class ScaleSetProvisionerTest {
         // 1 was deleted, 2 could not be, and is left for the clean up
         assertThat(remaining.get(), is(1));
         assertThat(registered(), contains(instance("2")));
-        assertThat(registry.getAbandonedScaleOuts(), empty());
+        // and Azure may still add instances, which the clean up looks for once it has finished
+        assertThat(registry.getAbandonedScaleOuts().size(), is(1));
     }
 
     @Test
@@ -290,5 +293,37 @@ class ScaleSetProvisionerTest {
         verify(cloud).waitUntilJNLPNodeIsOnline(agent);
         // the scale set model, the same for all instances, is not changed to start the agent
         verify(scaleSets, never()).updateAsync(anyString(), anyString(), any());
+    }
+
+    @Test
+    void inboundAgentsTakeNoBuildsUntilTheirInitScriptHasFinished() throws Exception {
+        AzureVMAgent agent = ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
+                instance("4"), new ScaleSetService.InstanceDetails("10.0.0.7", OperatingSystemTypes.LINUX));
+        j.jenkins.addNode(agent);
+        List<Boolean> accepting = new ArrayList<>();
+        doAnswer(invocation -> {
+            accepting.add(agent.getComputer().isAcceptingTasks());
+            return null;
+        }).when(cloud).waitUntilJNLPNodeIsOnline(any());
+        runCommandOutputs("started\njenkins-init-script-exit=0");
+
+        new ScaleSetProvisioner(cloud, template, registry).connect(agent, instance("4"), OperatingSystemTypes.LINUX);
+
+        // the agent the script starts could otherwise take a build before the script has finished
+        assertThat(accepting, contains(false));
+        assertThat(agent.getComputer().isAcceptingTasks(), is(true));
+    }
+
+    @Test
+    void anInboundAgentWhoseInitScriptFailedTakesNoBuilds() throws Exception {
+        AzureVMAgent agent = ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
+                instance("4"), new ScaleSetService.InstanceDetails("10.0.0.7", OperatingSystemTypes.LINUX));
+        j.jenkins.addNode(agent);
+        runCommandOutputs("started\njenkins-init-script-exit=1");
+
+        assertThrows(AzureCloudException.class, () -> new ScaleSetProvisioner(cloud, template, registry)
+                .connect(agent, instance("4"), OperatingSystemTypes.LINUX));
+
+        assertThat(agent.getComputer().isAcceptingTasks(), is(false));
     }
 }

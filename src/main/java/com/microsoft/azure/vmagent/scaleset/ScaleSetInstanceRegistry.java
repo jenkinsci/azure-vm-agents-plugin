@@ -107,10 +107,27 @@ public final class ScaleSetInstanceRegistry {
     }
 
     /**
-     * Gives up on a scale out whose instances could not be found, leaving it for the clean up.
+     * Forgets a scale out that finished, once its instances are registered.
      */
-    public synchronized void abandon(PendingScaleOut scaleOut) {
+    public synchronized void finish(PendingScaleOut scaleOut) {
+        if (pendingScaleOuts().remove(scaleOut)) {
+            save();
+        }
+    }
+
+    /**
+     * Gives up on a scale out that failed, or whose instances could not be found, leaving it for the clean up, which
+     * finds the instances it added once Azure has finished with the scale set: a scale out that timed out can still
+     * add some.
+     *
+     * @param keep whether the instances it added are kept, for the template's "keep failed deployments" setting
+     */
+    public synchronized void abandon(PendingScaleOut scaleOut, boolean keep) {
         scaleOut.running = false;
+        scaleOut.keep = keep;
+        if (pendingScaleOuts().contains(scaleOut)) {
+            save();
+        }
     }
 
     /**
@@ -129,8 +146,10 @@ public final class ScaleSetInstanceRegistry {
             if (entries.stream().noneMatch(entry -> entry.instance.equals(scaleSetInstance))) {
                 LOGGER.log(Level.INFO, "Found scale set instance {0}, added while Jenkins was not watching",
                         scaleSetInstance);
-                entries.add(new Entry(scaleOut.cloudName, scaleOut.templateName, scaleSetInstance,
-                        scaleOut.started));
+                Entry entry = new Entry(scaleOut.cloudName, scaleOut.templateName, scaleSetInstance,
+                        scaleOut.started);
+                entry.kept = scaleOut.keep;
+                entries.add(entry);
             }
         }
         pendingScaleOuts().remove(scaleOut);
@@ -165,6 +184,41 @@ public final class ScaleSetInstanceRegistry {
             }
         }
         save();
+    }
+
+    /**
+     * Records that the instance has no agent: since it was added if it never had one, otherwise from now, unless it
+     * already had none.
+     *
+     * @return since when it has had no agent, in milliseconds since the epoch
+     */
+    public synchronized long noAgent(ScaleSetInstance scaleSetInstance, long now) {
+        for (Entry entry : entries) {
+            if (entry.instance.equals(scaleSetInstance)) {
+                if (!entry.hadAgent) {
+                    return entry.created;
+                }
+                if (entry.orphanedSince == 0) {
+                    entry.orphanedSince = now;
+                    save();
+                }
+                return entry.orphanedSince;
+            }
+        }
+        return now;
+    }
+
+    /**
+     * Records that the instance has an agent.
+     */
+    public synchronized void hasAgent(ScaleSetInstance scaleSetInstance) {
+        for (Entry entry : entries) {
+            if (entry.instance.equals(scaleSetInstance) && (!entry.hadAgent || entry.orphanedSince != 0)) {
+                entry.hadAgent = true;
+                entry.orphanedSince = 0;
+                save();
+            }
+        }
     }
 
     public synchronized List<Entry> getEntries() {
@@ -208,6 +262,8 @@ public final class ScaleSetInstanceRegistry {
         private final String scaleSetId;
         private final Set<String> before;
         private final long started;
+        /** Whether the instances it added are kept, as those of a failed scale out of a template that keeps them. */
+        private boolean keep;
         private transient boolean running;
 
         PendingScaleOut(String cloudName, String templateName, String resourceGroup, String scaleSetName,
@@ -253,6 +309,10 @@ public final class ScaleSetInstanceRegistry {
         private final ScaleSetInstance instance;
         private final long created;
         private boolean kept;
+        /** Whether it was seen with an agent. */
+        private boolean hadAgent;
+        /** Since when it has had no agent after having one, in milliseconds since the epoch; 0 while it has one. */
+        private long orphanedSince;
 
         Entry(String cloudName, String templateName, ScaleSetInstance instance, long created) {
             this.cloudName = cloudName;

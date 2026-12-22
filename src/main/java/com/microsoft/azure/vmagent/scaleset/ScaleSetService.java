@@ -196,8 +196,9 @@ public class ScaleSetService {
      * @param scaleSetId the unique ID of the scale set when it was scaled out
      * @param before     the IDs of its instances before
      * @return the instances that are not among those before; none if the scale set no longer exists, or is another
-     *     one of the same name
+     *     one of the same name; null while Azure is still changing the scale set, which may add more of them
      */
+    @CheckForNull
     public List<ScaleSetInstance> instancesAddedSince(String resourceGroup, String name,
                                                       @CheckForNull String scaleSetId, Set<String> before) {
         synchronized (scaleOutLock(resourceGroup, name)) {
@@ -213,9 +214,18 @@ public class ScaleSetService {
             if (scaleSet == null || !Objects.equals(scaleSetId, uniqueId(scaleSet))) {
                 return List.of();
             }
+            if (isChanging(scaleSet)) {
+                return null;
+            }
             return newInstances(subscriptionId(), scaleSetId, resourceGroup, name, before,
                     scaleSet.virtualMachines().list());
         }
+    }
+
+    /** @return whether Azure is still creating or updating the scale set, such as for a scale out that timed out */
+    static boolean isChanging(VirtualMachineScaleSet scaleSet) {
+        String state = scaleSet.innerModel() == null ? null : scaleSet.innerModel().provisioningState();
+        return "Updating".equalsIgnoreCase(state) || "Creating".equalsIgnoreCase(state);
     }
 
     private static Object scaleOutLock(String resourceGroup, String name) {
@@ -413,8 +423,10 @@ public class ScaleSetService {
      */
     public static List<String> inboundStartScript(OperatingSystemTypes osType, String initScript, String jenkinsUrl,
                                                   String agentName, String secret) {
+        String text = initScript == null ? "" : initScript;
+        // the BOM makes Windows PowerShell read the script as UTF-8, as for the agents of other templates
         String encoded = Base64.getEncoder().encodeToString(
-                (initScript == null ? "" : initScript).getBytes(StandardCharsets.UTF_8));
+                (osType == OperatingSystemTypes.WINDOWS ? "\uFEFF" + text : text).getBytes(StandardCharsets.UTF_8));
         if (osType == OperatingSystemTypes.WINDOWS) {
             return List.of(
                     "$ErrorActionPreference = 'Stop'",

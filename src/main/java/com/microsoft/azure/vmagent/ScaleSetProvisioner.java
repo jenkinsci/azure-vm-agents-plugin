@@ -13,6 +13,7 @@ import hudson.Util;
 import hudson.model.Computer;
 import hudson.model.Node;
 import hudson.slaves.NodeProvisioner.PlannedNode;
+import hudson.slaves.SlaveComputer;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -67,8 +68,12 @@ class ScaleSetProvisioner {
     void provision(int count, List<PlannedNode> plannedNodes, boolean isProvisionOutside) {
         // how many instances of a failed scale out still exist, and so stay counted
         AtomicInteger remaining = new AtomicInteger();
-        Future<List<ScaleSetInstance>> scaleOut = AzureVMCloud.getThreadPool().submit(() -> scaleOut(count,
-                remaining));
+        Future<Batch> scaleOut = AzureVMCloud.getThreadPool().submit(() -> {
+            // once for all the agents, and before any instance is added, which a script that can't be fetched would
+            // only fail
+            String initScript = InitScriptFetcher.templateScript(template);
+            return new Batch(scaleOut(count, remaining), initScript);
+        });
         for (int i = 0; i < count; i++) {
             final int index = i;
             ProvisioningActivity.Id id = new ProvisioningActivity.Id(cloud.getCloudName(), template.getTemplateName());
@@ -76,6 +81,10 @@ class ScaleSetProvisioner {
                     Computer.threadPoolForRemoting.submit(() -> provisionAgent(id, scaleOut, index, remaining,
                             isProvisionOutside))));
         }
+    }
+
+    /** The instances a scale out added, and the init script of their agents. */
+    record Batch(List<ScaleSetInstance> instances, String initScript) {
     }
 
     List<ScaleSetInstance> scaleOut(int count) throws AzureCloudException {
@@ -104,9 +113,9 @@ class ScaleSetProvisioner {
                             template.getTemplateName(), resourceGroup, scaleSet.getName(), scaleSetId, before)),
                     instances -> {
                         found.addAll(instances);
-                        registry.register(cloud.getCloudName(), template.getTemplateName(), instances,
-                                pending.isEmpty() ? null : pending.get(0));
+                        registry.register(cloud.getCloudName(), template.getTemplateName(), instances);
                     });
+            pending.forEach(registry::finish);
         } catch (AzureCloudException e) {
             LOGGER.log(Level.WARNING, "Could not scale out scale set " + scaleSet.getName(), e);
             int kept = 0;
@@ -116,10 +125,13 @@ class ScaleSetProvisioner {
                 }
             }
             remaining.set(kept);
+            // Azure can still add instances after a scale out that timed out, and the instances may not have been
+            // listed at all: the clean up finds them once Azure has finished, keeping them as these are kept
+            pending.forEach(scaleOut -> registry.abandon(scaleOut, template.isKeepFailedDeployments()));
             throw e;
-        } finally {
-            // when the instances it added could not be listed, the clean up finds them later
-            pending.forEach(registry::abandon);
+        } catch (RuntimeException e) {
+            pending.forEach(scaleOut -> registry.abandon(scaleOut, template.isKeepFailedDeployments()));
+            throw e;
         }
         // such as an instance Azure added back for one deleted while the scale set was scaled out
         for (ScaleSetInstance extra : added.subList(Math.min(count, added.size()), added.size())) {
@@ -129,7 +141,7 @@ class ScaleSetProvisioner {
         return added.subList(0, Math.min(count, added.size()));
     }
 
-    private Node provisionAgent(ProvisioningActivity.Id id, Future<List<ScaleSetInstance>> scaleOut, int index,
+    private Node provisionAgent(ProvisioningActivity.Id id, Future<Batch> scaleOut, int index,
                                 AtomicInteger remaining, boolean isProvisionOutside) throws AzureCloudException {
         try {
             PoolLock.provisionLock(template); // only locks out maintaining the pool
@@ -137,8 +149,11 @@ class ScaleSetProvisioner {
                 CloudStatistics.ProvisioningListener.get().onStarted(id);
             }
             ScaleSetInstance instance;
+            String initScript;
             try {
-                List<ScaleSetInstance> added = scaleOut.get();
+                Batch batch = scaleOut.get();
+                List<ScaleSetInstance> added = batch.instances();
+                initScript = batch.initScript();
                 if (index >= added.size()) {
                     throw AzureCloudException.create(String.format("The scale set of template %s only had %d "
                             + "instances added", template.getTemplateName(), added.size()));
@@ -154,38 +169,49 @@ class ScaleSetProvisioner {
             ScaleSetService.InstanceDetails details;
             try {
                 details = service().details(instance);
-                agent = ScaleSetAgents.createAgent(id, template, cloud, instance, details);
+                agent = ScaleSetAgents.createAgent(id, template, cloud, instance, details, initScript);
             } catch (Exception e) {
                 LOGGER.log(Level.SEVERE, "Failure creating the agent of scale set instance " + instance, e);
                 failed(instance, e, FailureStage.PROVISIONING);
                 throw AzureCloudException.create(e);
             }
 
+            boolean guarded = false;
+            boolean added = false;
             try {
                 LOGGER.log(Level.FINE, "Adding agent {0} to Jenkins nodes", agent.getNodeName());
-                // the clean up leaves the agent alone while it starts
-                agent.blockCleanUpAction();
-                try {
-                    if (Jenkins.get().getNode(agent.getNodeName()) != null) {
-                        // such as an agent of a scale set of the same name in another resource group
-                        throw AzureCloudException.create("There is already a node named " + agent.getNodeName()
-                                + "; scale sets used for agents need names of their own");
-                    }
-                    Jenkins.get().addNode(agent);
-                    connect(agent, instance, details.osType());
-                } finally {
-                    agent.clearCleanUpAction();
+                if (Jenkins.get().getNode(agent.getNodeName()) != null) {
+                    // such as an agent of a scale set of the same name in another resource group
+                    throw AzureCloudException.create("There is already a node named " + agent.getNodeName()
+                            + "; scale sets used for agents need names of their own");
                 }
+                // the clean up leaves the agent alone while it starts, and while a failure is handled: a launcher
+                // that fails marks the agent for deletion, so its clean up action alone isn't enough
+                AzureVMCloud.PROVISIONING_AGENTS.add(agent.getNodeName());
+                guarded = true;
+                agent.blockCleanUpAction();
+                Jenkins.get().addNode(agent);
+                added = true;
+                connect(agent, instance, details.osType(), initScript);
+                agent.clearCleanUpAction();
             } catch (Exception e) {
                 LOGGER.log(Level.SEVERE, "Failure in post-provisioning for " + agent.getNodeName(), e);
-                failed(instance, e, FailureStage.POSTPROVISIONING);
-                try {
-                    Jenkins.get().removeNode(agent);
-                } catch (IOException removeException) {
-                    LOGGER.log(Level.SEVERE, "Failure removing Jenkins node for " + agent.getNodeName(),
-                            removeException);
+                agent.blockCleanUpAction();
+                // the SSH launcher reports some of its failures to the template itself
+                failed(instance, e, FailureStage.POSTPROVISIONING, false, !agent.isLaunchFailureReported());
+                if (added) {
+                    try {
+                        Jenkins.get().removeNode(agent);
+                    } catch (IOException removeException) {
+                        LOGGER.log(Level.SEVERE, "Failure removing Jenkins node for " + agent.getNodeName(),
+                                removeException);
+                    }
                 }
                 throw AzureCloudException.create(e);
+            } finally {
+                if (guarded) {
+                    AzureVMCloud.PROVISIONING_AGENTS.remove(agent.getNodeName());
+                }
             }
             if (isProvisionOutside) {
                 CloudStatistics.ProvisioningListener.get().onComplete(id, agent);
@@ -207,12 +233,30 @@ class ScaleSetProvisioner {
      * Command, as the scale set model, the same for every instance, can't hold the agent's secret.
      */
     void connect(AzureVMAgent agent, ScaleSetInstance instance, OperatingSystemTypes osType) throws Exception {
+        connect(agent, instance, osType, InitScriptFetcher.templateScript(template));
+    }
+
+    /**
+     * @param initScript the template's init script, as fetched for the whole scale out
+     */
+    void connect(AzureVMAgent agent, ScaleSetInstance instance, OperatingSystemTypes osType, String initScript)
+            throws Exception {
+        SlaveComputer computer = agent.getComputer();
         if (ScaleSetAgents.isSsh(template)) {
-            Computer computer = agent.toComputer();
             if (computer != null) {
                 computer.connect(false).get();
+                // the launcher returns normally when it fails to connect or initialize
+                if (computer.isOffline()) {
+                    throw AzureCloudException.create("Agent " + agent.getNodeName() + " could not be launched "
+                            + "over SSH");
+                }
             }
             return;
+        }
+        // the init script starts the agent, which takes no builds until the script has finished: a script that
+        // fails after starting it, or times out, has its instance deleted
+        if (computer != null) {
+            computer.setAcceptingTasks(false);
         }
         String jenkinsUrl = Util.fixEmpty(Jenkins.get().getRootUrl());
         if (jenkinsUrl == null) {
@@ -220,13 +264,16 @@ class ScaleSetProvisioner {
         }
         String secret = JnlpAgentReceiver.SLAVE_SECRET.mac(agent.getNodeName());
         String output = service().runScript(instance, osType, ScaleSetService.inboundStartScript(osType,
-                InitScriptFetcher.templateScript(template), jenkinsUrl, agent.getNodeName(), secret),
+                initScript, jenkinsUrl, agent.getNodeName(), secret),
                 Duration.ofSeconds(cloud.getDeploymentTimeout()));
         LOGGER.log(Level.FINE, "The init script of {0} ran:\n{1}",
                 new Object[]{agent.getNodeName(), output.replace(secret, "****")});
         // fail now rather than wait for an agent that a failed script didn't start
         ScaleSetService.checkInitScript(output, secret);
         cloud.waitUntilJNLPNodeIsOnline(agent);
+        if (computer != null) {
+            computer.setAcceptingTasks(true);
+        }
     }
 
     /**
@@ -242,13 +289,24 @@ class ScaleSetProvisioner {
      *                     counted
      */
     private void failed(ScaleSetInstance instance, Exception e, FailureStage stage, boolean stillCounted) {
+        failed(instance, e, stage, stillCounted, true);
+    }
+
+    /**
+     * @param recordFailure whether to mark the template as failing, which is already done when the failure was
+     *                      reported to it
+     */
+    private void failed(ScaleSetInstance instance, Exception e, FailureStage stage, boolean stillCounted,
+                        boolean recordFailure) {
         // an instance that is kept, or could not be deleted, still exists, and counts towards the limits until the
         // clean up deletes it
         boolean exists = stillCounted || instance != null && !discard(instance);
         if (!exists) {
             cloud.adjustApproximateVirtualMachineCount(-1, template);
         }
-        template.handleTemplateProvisioningFailure(e.getMessage(), stage);
+        if (recordFailure) {
+            template.handleTemplateProvisioningFailure(e.getMessage(), stage);
+        }
     }
 
     /**

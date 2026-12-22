@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -315,7 +316,8 @@ class ScaleSetServiceTest {
         List<String> script = ScaleSetService.inboundStartScript(OperatingSystemTypes.WINDOWS, init,
                 "https://jenkins.example.com/", "it's", "abc123");
 
-        assertThat(decodedScript(script), is(init));
+        // with a BOM, for Windows PowerShell to read it as UTF-8
+        assertThat(decodedScript(script), is("\uFEFF" + init));
         assertThat(script.get(script.size() - 2), is("& powershell.exe -ExecutionPolicy Unrestricted -File $script "
                 + "'https://jenkins.example.com/' 'it''s' 'abc123'"));
         assertThat(script.get(script.size() - 1), is("Write-Output ('jenkins-init-script-exit=' + $LASTEXITCODE)"));
@@ -400,5 +402,17 @@ class ScaleSetServiceTest {
                 contains(new ScaleSetInstance(null, "set-1", "vmss-rg", "agents", "1"),
                         new ScaleSetInstance(null, "set-1", "vmss-rg", "agents", "2")));
         assertThat(service.instancesAddedSince("vmss-rg", "agents", "set-0", Set.of("0")), empty());
+    }
+
+    @Test
+    void theInstancesAddedSinceAScaleOutStartedAreNotFoundWhileAzureStillChangesTheScaleSet() {
+        when(scaleSet.innerModel().uniqueId()).thenReturn("set-1");
+        when(scaleSet.innerModel().provisioningState()).thenReturn("Updating");
+        PagedIterable<VirtualMachineScaleSetVM> all = instances(vm("0"), vm("1"));
+        when(scaleSet.virtualMachines().list()).thenReturn(all);
+
+        // a scale out that timed out can still add instances
+        assertThat(new ScaleSetService(azure).instancesAddedSince("vmss-rg", "agents", "set-1", Set.of("0")),
+                nullValue());
     }
 }

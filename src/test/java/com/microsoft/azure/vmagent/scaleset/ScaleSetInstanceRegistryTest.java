@@ -94,8 +94,47 @@ class ScaleSetInstanceRegistryTest {
         ScaleSetInstanceRegistry.PendingScaleOut scaleOut = registry.startScaleOut("azure", "linux", "vmss-rg",
                 "agents", null, Set.of());
 
-        registry.abandon(scaleOut);
+        registry.abandon(scaleOut, false);
 
         assertThat(registry.getAbandonedScaleOuts(), contains(scaleOut));
+    }
+
+    @Test
+    void theInstancesOfAFailedScaleOutOfATemplateThatKeepsThemAreKept(JenkinsRule j) {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        ScaleSetInstanceRegistry.PendingScaleOut scaleOut = registry.startScaleOut("azure", "linux", "vmss-rg",
+                "agents", null, Set.of());
+
+        registry.abandon(scaleOut, true);
+        registry.resolve(scaleOut, List.of(FIRST));
+
+        assertThat(registry.getEntries().get(0).isKept(), is(true));
+    }
+
+    @Test
+    void aFinishedScaleOutIsForgotten(JenkinsRule j) {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        ScaleSetInstanceRegistry.PendingScaleOut scaleOut = registry.startScaleOut("azure", "linux", "vmss-rg",
+                "agents", null, Set.of());
+
+        registry.finish(scaleOut);
+        registry.abandon(scaleOut, false);
+
+        assertThat(registry.getAbandonedScaleOuts(), empty());
+    }
+
+    @Test
+    void anInstanceHasNoAgentFromWhenItLostIt(JenkinsRule j) {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        registry.register("azure", "linux", List.of(FIRST));
+        long created = registry.getEntries().get(0).getCreated();
+
+        // one that never had an agent has had none since it was added
+        assertThat(registry.noAgent(FIRST, created + 1000), is(created));
+        registry.hasAgent(FIRST);
+        assertThat(registry.noAgent(FIRST, created + 2000), is(created + 2000));
+        assertThat(registry.noAgent(FIRST, created + 3000), is(created + 2000));
+        registry.hasAgent(FIRST);
+        assertThat(registry.noAgent(FIRST, created + 4000), is(created + 4000));
     }
 }

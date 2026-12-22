@@ -62,6 +62,17 @@ final class ScaleSetAgents {
     static AzureVMAgent createAgent(ProvisioningActivity.Id id, AzureVMAgentTemplate template, AzureVMCloud cloud,
                                     ScaleSetInstance instance, ScaleSetService.InstanceDetails details)
             throws AzureCloudException, Descriptor.FormException, IOException {
+        return createAgent(id, template, cloud, instance, details,
+                isSsh(template) ? InitScriptFetcher.templateScript(template) : template.getInitScript());
+    }
+
+    /**
+     * @param initScript the template's init script, as fetched for the whole scale out
+     */
+    static AzureVMAgent createAgent(ProvisioningActivity.Id id, AzureVMAgentTemplate template, AzureVMCloud cloud,
+                                    ScaleSetInstance instance, ScaleSetService.InstanceDetails details,
+                                    String initScript)
+            throws AzureCloudException, Descriptor.FormException, IOException {
         boolean ssh = isSsh(template);
         UniformScaleSet scaleSet = template.getScaleSet();
         String sshConfig = ssh && template.getLauncher() != null
@@ -87,7 +98,7 @@ final class ScaleSetAgents {
                 null,
                 template.getRetentionStrategy(),
                 // SSH agents run their init script once connected, inbound agents were started by it
-                ssh ? InitScriptFetcher.templateScript(template) : template.getInitScript(),
+                ssh ? initScript : template.getInitScript(),
                 template.getTerminateScript(),
                 cloud.getAzureCredentialsId(),
                 ssh ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP,
@@ -173,9 +184,15 @@ final class ScaleSetAgents {
                     continue;
                 }
                 try {
-                    registry.resolve(scaleOut, cloud.getServiceDelegate().getScaleSets().instancesAddedSince(
+                    List<ScaleSetInstance> added = cloud.getServiceDelegate().getScaleSets().instancesAddedSince(
                             scaleOut.getResourceGroup(), scaleOut.getScaleSetName(), scaleOut.getScaleSetId(),
-                            scaleOut.getBefore()));
+                            scaleOut.getBefore());
+                    if (added == null) {
+                        LOGGER.log(Level.FINE, "Scale set {0} is still changing, looking for the instances it "
+                                + "added later", scaleOut.getScaleSetName());
+                    } else {
+                        registry.resolve(scaleOut, added);
+                    }
                 } catch (RuntimeException e) {
                     LOGGER.log(Level.WARNING, "Could not find the instances added to scale set "
                             + scaleOut.getScaleSetName(), e);
@@ -203,8 +220,10 @@ final class ScaleSetAgents {
             if (!existing.contains(instance)) {
                 LOGGER.log(Level.FINE, "Scale set instance {0} no longer exists", instance);
                 registry.unregister(instance);
-            } else if (!entry.isKept() && !nodeNames.contains(instance.getAgentName())
-                    && now - entry.getCreated() > ORPHAN_GRACE_MILLIS) {
+            } else if (nodeNames.contains(instance.getAgentName())) {
+                registry.hasAgent(instance);
+            } else if (!entry.isKept()
+                    && now - registry.noAgent(instance, now) > ORPHAN_GRACE_MILLIS) {
                 LOGGER.log(Level.INFO, "Deleting scale set instance {0}, which has no agent", instance);
                 try {
                     service.deleteInstance(instance);
