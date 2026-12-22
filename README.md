@@ -78,6 +78,8 @@ The template page is split into sections, which are also linked from the side pa
     so that agents above the pool size are deleted after a window closes.
   * Maximum builds per agent, for the idle and pool strategies. An agent that has accepted this many builds stops
     accepting more and is deleted once they finish, so that agents are replaced regularly with fresh VMs.
+  * Maximum agent age, for the idle strategy; the pool strategy has its retention time. An agent older than this stops
+    accepting builds and is deleted once they finish.
 
   If you change your cloud name, template name or most of the parameters (e.g. Region, Image), we will delete the existing agents at once and provision the new one according to your new template.
   But if you only change your Retention Time or Pool Size, we will only scale in, scale out or do nothing for you.

@@ -6,6 +6,10 @@
         <f:textbox default="60"/>
     </f:entry>
 
+    <f:entry title="${%Max_Age_Hours}" field="maxAgeHours">
+        <f:number clazz="non-negative-number-required" min="0" default="0"/>
+    </f:entry>
+
     <f:entry title="${%Max_Uses}" field="maxUses">
         <f:number clazz="non-negative-number-required" min="0" default="0"/>
     </f:entry>
