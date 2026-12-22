@@ -92,6 +92,21 @@ class AgentStateAfterRestartTest {
     }
 
     @Test
+    void anAgentBeingStartedAgainIsNotShutDown(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        AzureVMCloud.STARTING_AGENTS.add(agent.getNodeName());
+        try {
+            // what the clean up task does for an agent it found waiting to be stopped
+            agent.shutdown(Messages._Idle_Timeout_Shutdown());
+        } finally {
+            AzureVMCloud.STARTING_AGENTS.remove(agent.getNodeName());
+        }
+
+        assertThat(agent.toComputer().isAcceptingTasks(), is(true));
+        assertThat(agent.isEligibleForReuse(), is(false));
+    }
+
+    @Test
     void startedAgentIsNoLongerReusableAfterARestart(JenkinsRule j) throws Exception {
         AzureVMAgent agent = agent(j);
         agent.setCleanUpAction(CleanUpAction.SHUTDOWN, Messages._Idle_Timeout_Shutdown());

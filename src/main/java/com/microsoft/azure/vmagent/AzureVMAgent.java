@@ -667,6 +667,11 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     }
 
     public synchronized void shutdown(Localizable reason) {
+        // a stopped agent being started again blocks its clean up while it holds this lock, see AzureVMCloud
+        if (AzureVMCloud.isStarting(this)) {
+            LOGGER.log(Level.INFO, "Agent {0} is being started again, not shutting it down", getDisplayName());
+            return;
+        }
         if (isEligibleForReuse()) {
             LOGGER.log(Level.INFO, "Agent {0} is shut down", this.
                     getDisplayName());
