@@ -70,18 +70,6 @@ These settings now apply to built-in images too.
   templates. Templates that use it keep working, and show it as no longer supported: choose another image.
 * `AzureVMTemplateBuilder` now defaults to Ubuntu 26.04 instead of Windows Server 2016.
 
-### Unmanaged disks removed
-
-Azure retired unmanaged disks, so deployments that use them fail. Every template now uses managed disks:
-
-* Templates set to unmanaged disks, and older templates without a disk type, now use managed disks. Choose the OS
-  disk type, which defaults to the storage account type.
-* The "Disk type" setting is gone, along with `diskType` in Configuration as Code and `withDiskType` in
-  `AzureVMTemplateBuilder`. The migration script drops `diskType`.
-* VHD images are made into a managed image for each deployment, as they already were with managed disks.
-* The storage account now only holds the init scripts that the custom script extension runs, so templates that
-  are launched over SSH no longer create one.
-
 ### Configuration as Code: breaking change
 
 The YAML format has been restructured so that settings which go together are nested together, only the settings
