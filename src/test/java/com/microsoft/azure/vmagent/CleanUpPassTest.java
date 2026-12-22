@@ -15,6 +15,7 @@ import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import hudson.model.Node;
 import hudson.slaves.JNLPLauncher;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -30,6 +31,41 @@ import org.mockito.MockedStatic;
  */
 @WithJenkins
 class CleanUpPassTest {
+
+    private static AzureVMAgent agent(String name, AzureVMAgentTemplate template) throws Exception {
+        return new AzureVMAgent(name, "linux", null, OperatingSystemTypes.LINUX, "/home/jenkins",
+                1, Node.Mode.NORMAL, "linux", new JNLPLauncher(), new AzureVMCloudRetensionStrategy(30),
+                name + ".example.com", "azure", null, null, null, null, null, true, false, null, 0, null, null, null,
+                null, "JNLP", CleanUpAction.DEFAULT, null, "agents-rg", false, false, false, false, false, false,
+                null, null, null, false, template);
+    }
+
+    @Test
+    void aStoppedAgentThatCantBeStartedAgainForItsChangedTemplateIsDeleted(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("linux", null, null, null, null);
+        template.setPublicIPPrefix("/subscriptions/sub/resourceGroups/net/providers/Microsoft.Network/"
+                + "publicIPPrefixes/agents");
+        AzureVMCloud cloud = new AzureVMCloud("azure", null, null);
+        cloud.setVmTemplates(List.of(template));
+        j.jenkins.clouds.add(cloud);
+        // deployed before the template had the prefix, and stopped
+        AzureVMAgent before = agent("linux-1", new AzureVMAgentTemplate("linux", null, null, null, null));
+        AzureVMAgent current = agent("linux-2", template);
+        for (AzureVMAgent agent : List.of(before, current)) {
+            j.jenkins.addNode(agent);
+            agent.blockCleanUpAction();
+            agent.setEligibleForReuse(true);
+        }
+
+        // it would still count towards the template's virtual machines, and could keep it from deploying new ones
+        assertThat(AzureVMAgentCleanUpTask.deleteIfItCantBeStartedAgain(before), is(true));
+        assertThat(before.getCleanUpAction(), is(CleanUpAction.DELETE));
+        assertThat(before.isEligibleForReuse(), is(false));
+
+        assertThat(AzureVMAgentCleanUpTask.deleteIfItCantBeStartedAgain(current), is(false));
+        assertThat(current.getCleanUpAction(), is(CleanUpAction.BLOCK));
+        assertThat(current.isEligibleForReuse(), is(true));
+    }
 
     @Test
     void anAgentStillBeingCleanedUpIsNotRemovedByTheNextPass(JenkinsRule j) throws Exception {

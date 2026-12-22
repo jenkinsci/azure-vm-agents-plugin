@@ -29,6 +29,7 @@ import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
+import com.microsoft.azure.vmagent.util.TemplateUtil;
 import hudson.Extension;
 import hudson.model.AsyncPeriodicWork;
 import hudson.model.Computer;
@@ -542,6 +543,30 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         return AGENTS_BEING_CLEANED.contains(agentName);
     }
 
+    /**
+     * Sets a stopped agent for deletion when its template changed so that its VM can't be started again for it,
+     * such as when the template's public IP prefix changed: kept, it would still count towards the template's
+     * virtual machines, and could keep the template from deploying new ones.
+     *
+     * @return whether the agent was set for deletion
+     */
+    static boolean deleteIfItCantBeStartedAgain(AzureVMAgent agent) {
+        AzureVMAgentTemplate deployedWith = agent.getTemplate();
+        AzureVMCloud cloud = agent.getCloud();
+        if (!agent.isEligibleForReuse() || AzureVMCloud.isStarting(agent) || deployedWith == null || cloud == null) {
+            return false;
+        }
+        AzureVMAgentTemplate template = cloud.getAzureAgentTemplate(deployedWith.getTemplateName());
+        if (template == null || TemplateUtil.canStartAgainFor(deployedWith, template)) {
+            return false;
+        }
+        LOGGER.log(Level.INFO, "Deleting the stopped agent {0}, which can't be started again for its changed"
+                + " template", agent.getDisplayName());
+        agent.setEligibleForReuse(false);
+        agent.setCleanUpAction(CleanUpAction.DELETE, Messages._Stopped_Agent_Template_Changed());
+        return true;
+    }
+
     void cleanVMs(ExecutionEngine executionEngine) {
         LOGGER.log(getNormalLoggingLevel(), "Beginning");
         for (Computer computer : Jenkins.get().getComputers()) {
@@ -566,6 +591,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                             agentNode.getDisplayName());
                     continue;
                 }
+
+                deleteIfItCantBeStartedAgain(agentNode);
 
                 // If the machine is in "keep" state, skip
                 if (agentNode.isCleanUpBlocked()) {
