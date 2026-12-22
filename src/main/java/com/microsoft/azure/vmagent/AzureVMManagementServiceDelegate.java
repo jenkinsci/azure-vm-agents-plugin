@@ -38,6 +38,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.util.*;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
@@ -202,7 +203,7 @@ public final class AzureVMManagementServiceDelegate {
                 if (DeploymentTemplate.preInstallsSsh(template)) {
                     initScript = BuiltInImages.script(PRE_INSTALL_SSH_FILENAME);
                 } else {
-                    initScript = (String) properties.get("initScript");
+                    initScript = template.resolveInitScript((String) properties.get("initScript"));
                 }
                 scriptUri = uploadCustomScript(template, scriptName, initScript);
                 inputs.startupScriptUri = scriptUri;
@@ -650,7 +651,10 @@ public final class AzureVMManagementServiceDelegate {
                     false,
                     deploymentName,
                     template.getRetentionStrategy(),
-                    (String) properties.get("initScript"),
+                    // only SSH agents run their init script after deployment: inbound agents ran theirs already
+                    template.getLauncher() instanceof AzureSSHLauncher
+                            ? template.resolveInitScript((String) properties.get("initScript"))
+                            : (String) properties.get("initScript"),
                     (String) properties.get("terminateScript"),
                     azureCloud.getAzureCredentialsId(),
                     (String) properties.get("agentLaunchMethod"),

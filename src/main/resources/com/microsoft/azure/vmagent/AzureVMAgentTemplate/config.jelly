@@ -231,6 +231,14 @@
       </div>
     </f:entry>
 
+    <f:entry title="${%Init_Script_Url}" field="initScriptUrl">
+      <f:textbox placeholder="https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh"/>
+    </f:entry>
+
+    <f:entry title="${%Init_Script_Credentials}" field="initScriptCredentialsId">
+      <c:select/>
+    </f:entry>
+
     <f:entry title="${%Do_Not_Use_Machine_If_Init_Fails}" field="doNotUseMachineIfInitFails"
              help="/plugin/azure-vm-agents/help-doNotUseMachineIfInitFails.html">
       <f:checkbox default="true"/>

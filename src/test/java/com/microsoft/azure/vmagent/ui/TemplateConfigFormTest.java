@@ -405,6 +405,24 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void initScriptUrlRoundTrip(JenkinsRule j) throws Exception {
+        String url = "https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh";
+        template(j, "advanced-linux").setInitScriptUrl(url);
+
+        submit(j, "advanced-linux");
+
+        assertThat(template(j, "advanced-linux").getInitScriptUrl(), is(url));
+        AzureVMAgentTemplate.DescriptorImpl descriptor =
+                j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        assertThat(descriptor.doCheckInitScriptUrl(url, "token").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckInitScriptUrl("http://example.com/init.sh", "token").kind,
+                is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckInitScriptUrl("http://example.com/init.sh", "").kind,
+                is(FormValidation.Kind.WARNING));
+    }
+
+    @Test
+    @LocalData
     void keepFailedDeploymentsRoundTrip(JenkinsRule j) throws Exception {
         template(j, "advanced-linux").setKeepFailedDeployments(true);
 

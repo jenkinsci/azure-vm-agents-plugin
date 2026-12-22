@@ -1,0 +1,15 @@
+<div>
+  Fetches the initialization script from a URL each time an agent is created, in place of the script above, so that
+  you can keep it in source control, such as a GitHub repository, and change it without changing the template.
+  For a file in GitHub, use its raw URL, for example
+  <code>https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh</code>.
+  <p>
+  Jenkins fetches the script and sends it to the agent as it does an inline script, so the agent needs no access to
+  the URL and the credentials never reach it. If the script can't be fetched, the agent isn't created.
+  </p>
+  <p>
+  For secrets the script needs, don't put them in the script: give the agents a managed identity (under
+  Identity) that can read them from Key Vault, and fetch them in the script, for example with
+  <code>az keyvault secret show</code>.
+  </p>
+</div>

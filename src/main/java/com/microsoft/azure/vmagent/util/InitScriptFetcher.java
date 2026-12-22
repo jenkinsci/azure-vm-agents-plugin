@@ -1,0 +1,151 @@
+package com.microsoft.azure.vmagent.util;
+
+import com.cloudbees.plugins.credentials.CredentialsProvider;
+import com.cloudbees.plugins.credentials.common.StandardCredentials;
+import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
+import com.microsoft.azure.vmagent.Messages;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import hudson.ProxyConfiguration;
+import hudson.Util;
+import hudson.util.FormValidation;
+import hudson.util.ListBoxModel;
+import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
+import hudson.security.ACL;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
+import jenkins.model.Jenkins;
+import org.jenkinsci.plugins.plaincredentials.StringCredentials;
+
+/**
+ * Fetches an initialization script kept outside Jenkins, such as in a GitHub repository, so that it can be
+ * changed without changing the template. The script is fetched by Jenkins and sent to the agents as an inline
+ * script is, so the credential used to fetch it never leaves Jenkins.
+ */
+public final class InitScriptFetcher {
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(30);
+    private static final int HTTP_OK = 200;
+
+    private InitScriptFetcher() {
+    }
+
+    /**
+     * @param url the script, for example {@code https://raw.githubusercontent.com/org/repo/main/init.sh}
+     * @param credentialsId a secret text credential, sent as a bearer token, or a username and password, sent as
+     *     basic authentication; null for none
+     * @return the script
+     * @throws IOException if it can't be fetched
+     */
+    public static String fetch(String url, String credentialsId) throws IOException {
+        HttpRequest request = request(url, credentials(credentialsId));
+        try {
+            HttpResponse<String> response = ProxyConfiguration.newHttpClientBuilder()
+                    .connectTimeout(TIMEOUT)
+                    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                    .build()
+                    .send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() != HTTP_OK) {
+                throw new IOException("Fetching the initialization script from " + url + " returned HTTP "
+                        + response.statusCode());
+            }
+            return response.body();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted fetching the initialization script from " + url, e);
+        }
+    }
+
+    /**
+     * Fetches the script for a template, as {@link #fetch(String, String)} does.
+     *
+     * @throws AzureCloudException if it can't be fetched
+     */
+    public static String fetchForTemplate(String url, String credentialsId) throws AzureCloudException {
+        try {
+            return fetch(url, credentialsId);
+        } catch (IOException e) {
+            throw AzureCloudException.create(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * @return the credentials the template form offers to fetch the script with
+     */
+    public static ListBoxModel credentialItems(String current) {
+        StandardListBoxModel model = new StandardListBoxModel();
+        Jenkins context = Jenkins.get();
+        if (!context.hasPermission(Jenkins.ADMINISTER)) {
+            return model.includeCurrentValue(current);
+        }
+        return model
+                .includeEmptyValue()
+                .includeAs(ACL.SYSTEM2, context, StringCredentials.class, List.of())
+                .includeAs(ACL.SYSTEM2, context, StandardUsernamePasswordCredentials.class, List.of())
+                .includeCurrentValue(current);
+    }
+
+    /**
+     * Checks the URL in the template form: credentials are only sent over HTTPS.
+     */
+    public static FormValidation check(String value, String credentialsId) {
+        if (Util.fixEmptyAndTrim(value) == null) {
+            return FormValidation.ok();
+        }
+        String url = value.trim().toLowerCase(Locale.ROOT);
+        if (url.startsWith("https://")) {
+            return FormValidation.ok();
+        }
+        if (url.startsWith("http://") && Util.fixEmptyAndTrim(credentialsId) == null) {
+            return FormValidation.warning(Messages.Init_Script_Url_Not_Https());
+        }
+        return FormValidation.error(Messages.Init_Script_Url_Invalid());
+    }
+
+    /**
+     * Builds the request, refusing to send a credential other than over HTTPS.
+     */
+    static HttpRequest request(String url, StandardCredentials credentials) throws IOException {
+        URI uri;
+        try {
+            uri = URI.create(url.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IOException("The initialization script URL is not valid: " + url, e);
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("https") && !(scheme.equals("http") && credentials == null)) {
+            throw new IOException("The initialization script URL must use HTTPS"
+                    + (scheme.equals("http") ? " to send a credential" : "") + ": " + url);
+        }
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri).timeout(TIMEOUT).GET();
+        if (credentials instanceof StringCredentials token) {
+            builder.header("Authorization", "Bearer " + token.getSecret().getPlainText());
+        } else if (credentials instanceof StandardUsernamePasswordCredentials password) {
+            String pair = password.getUsername() + ":" + password.getPassword().getPlainText();
+            builder.header("Authorization",
+                    "Basic " + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8)));
+        }
+        return builder.build();
+    }
+
+    private static StandardCredentials credentials(String credentialsId) throws IOException {
+        if (credentialsId == null || credentialsId.isBlank()) {
+            return null;
+        }
+        List<StandardCredentials> all = CredentialsProvider.lookupCredentialsInItemGroup(StandardCredentials.class,
+                Jenkins.get(), ACL.SYSTEM2, List.of());
+        for (StandardCredentials credentials : all) {
+            if (credentialsId.equals(credentials.getId())) {
+                return credentials;
+            }
+        }
+        throw new IOException("Could not find the credentials " + credentialsId
+                + " to fetch the initialization script with");
+    }
+}

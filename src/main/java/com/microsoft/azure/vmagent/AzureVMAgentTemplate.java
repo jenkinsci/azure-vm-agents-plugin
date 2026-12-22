@@ -22,6 +22,7 @@ import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.storage.models.SkuName;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
+import com.microsoft.azure.vmagent.util.InitScriptFetcher;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import com.jcraft.jsch.OpenSSHConfig;
@@ -405,6 +406,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * Whether to leave the VMs of failed or timed out deployments in Azure, to find out what went wrong.
      */
     private boolean keepFailedDeployments;
+
+    private String initScriptUrl; // fetched in place of initScript
+    private String initScriptCredentialsId;
 
     private boolean enableMSI;
 
@@ -1271,6 +1275,28 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return initScript;
     }
 
+    @CheckForNull public String getInitScriptUrl() {
+        return initScriptUrl;
+    }
+
+    @DataBoundSetter public void setInitScriptUrl(String initScriptUrl) {
+        this.initScriptUrl = Util.fixEmptyAndTrim(initScriptUrl);
+    }
+
+    @CheckForNull public String getInitScriptCredentialsId() {
+        return initScriptCredentialsId;
+    }
+
+    @DataBoundSetter public void setInitScriptCredentialsId(String initScriptCredentialsId) {
+        this.initScriptCredentialsId = Util.fixEmptyAndTrim(initScriptCredentialsId);
+    }
+
+    /** @return the script fetched from the init script URL when set, otherwise the inline one */
+    public String resolveInitScript(String inline) throws AzureCloudException {
+        return initScriptUrl == null ? inline : InitScriptFetcher.fetchForTemplate(initScriptUrl,
+                initScriptCredentialsId);
+    }
+
     public String getTerminateScript() {
         return terminateScript;
     }
@@ -1800,6 +1826,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 }
             }
             return model;
+        }
+
+        @POST
+        public ListBoxModel doFillInitScriptCredentialsIdItems(@QueryParameter String initScriptCredentialsId) {
+            return InitScriptFetcher.credentialItems(initScriptCredentialsId);
+        }
+
+        @POST
+        public FormValidation doCheckInitScriptUrl(@QueryParameter String value,
+                                                   @QueryParameter String initScriptCredentialsId) {
+            return Jenkins.get().hasPermission(Jenkins.ADMINISTER)
+                    ? InitScriptFetcher.check(value, initScriptCredentialsId) : FormValidation.ok();
         }
 
         @POST
