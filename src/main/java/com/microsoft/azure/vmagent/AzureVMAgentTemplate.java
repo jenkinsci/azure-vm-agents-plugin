@@ -1884,6 +1884,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
 
         @POST
+        @SuppressWarnings("lgtm[jenkins/no-permission-check]") // a fixed list, like the OS disk types above
         public ListBoxModel doFillEphemeralOSDiskPlacementItems() {
             ListBoxModel model = new ListBoxModel();
             model.add(Messages.Ephemeral_OS_Disk_Placement_Default(), "");
