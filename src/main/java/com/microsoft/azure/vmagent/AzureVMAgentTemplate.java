@@ -1659,6 +1659,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * @throws Exception On Error
      */
     public List<String> verifyTemplate() throws Exception {
+        if (scaleSet != null) {
+            return ScaleSetAgents.verify(this, getServiceDelegate(), getResourceGroupName());
+        }
         return getServiceDelegate().getVerifier().verifyTemplate(
                 templateName,
                 labels,
@@ -2156,6 +2159,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
             if (template.isUseEntraIdForStorageAccount() && StringUtils.isBlank(template.getUamiID())) {
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
+            }
+            if (template.getScaleSet() != null) {
+                return ScaleSetAgents.verifyForm(template, delegate, cloud.getResourceGroupName());
             }
 
             final List<String> errors = delegate.getVerifier().verifyTemplate(

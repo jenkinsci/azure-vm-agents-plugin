@@ -6,11 +6,14 @@ import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
+import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
+import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.InitScriptFetcher;
 import hudson.Util;
 import hudson.model.Descriptor;
+import hudson.util.FormValidation;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.util.ArrayList;
@@ -23,6 +26,7 @@ import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import jenkins.model.JenkinsLocationConfiguration;
 import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
 
 /**
@@ -194,5 +198,70 @@ final class ScaleSetAgents {
         Map<String, Integer> counts = new TreeMap<>(virtualMachineCounts);
         registry.countsByTemplate(cloudName).forEach((template, count) -> counts.merge(template, count, Integer::sum));
         return counts;
+    }
+
+    /**
+     * Verifies a template whose agents come from a scale set: its settings for agents, and that the scale set
+     * exists, can be read with the cloud's credentials, is Uniform and doesn't overprovision. The settings that
+     * describe virtual machines are not used, so they are not verified.
+     *
+     * @return the problems, empty if there are none
+     */
+    static List<String> verify(AzureVMAgentTemplate template, AzureVMManagementServiceDelegate delegate,
+                               String cloudResourceGroup) {
+        List<String> errors = new ArrayList<>();
+        addIfFailed(errors, TemplateVerifier.verifyNoOfExecutors(String.valueOf(template.getNoOfParallelJobs())));
+        if (template.getRetentionStrategy() instanceof AzureVMCloudBaseRetentionStrategy strategy) {
+            addIfFailed(errors, TemplateVerifier.verifyRetentionTime(strategy));
+        }
+        addIfFailed(errors, TemplateVerifier.verifyJvmOptions(template.getJvmOptions()));
+        if (isSsh(template)) {
+            try {
+                AzureUtil.getCredentials(template.getCredentialsId());
+            } catch (AzureCloudException e) {
+                errors.add(e.getMessage());
+            }
+            if (template.getLauncher() instanceof AzureSSHLauncher ssh) {
+                addIfFailed(errors, TemplateVerifier.verifySshConfig(ssh.getSshConfig()));
+            }
+        } else {
+            if (Util.fixEmptyAndTrim(template.getInitScript()) == null && template.getInitScriptUrl() == null) {
+                errors.add(Messages.UniformScaleSet_Inbound_Needs_Init_Script());
+            }
+            if (Util.fixEmptyAndTrim(JenkinsLocationConfiguration.get().getUrl()) == null) {
+                errors.add(Messages.UniformScaleSet_Inbound_Needs_Jenkins_Url());
+            }
+        }
+        UniformScaleSet scaleSet = template.getScaleSet();
+        if (scaleSet != null) {
+            errors.addAll(delegate.getScaleSets().verify(scaleSet.resolveResourceGroup(cloudResourceGroup),
+                    scaleSet.getName()));
+        }
+        return errors;
+    }
+
+    private static void addIfFailed(List<String> errors, String result) {
+        if (!Constants.OP_SUCCESS.equalsIgnoreCase(result)) {
+            errors.add(result);
+        }
+    }
+
+    /**
+     * Verifies a template whose agents come from a scale set, for the Verify button of the template page.
+     */
+    static FormValidation verifyForm(AzureVMAgentTemplate template, AzureVMManagementServiceDelegate delegate,
+                                     String cloudResourceGroup) {
+        List<String> errors = verify(template, delegate, cloudResourceGroup);
+        if (!errors.isEmpty()) {
+            StringBuilder message = new StringBuilder(Messages.Azure_GC_Template_Error_List()).append("\n");
+            for (int i = 0; i < errors.size(); i++) {
+                message.append(i + 1).append(": ").append(errors.get(i)).append("\n");
+            }
+            return FormValidation.error(message.toString());
+        }
+        if (template.isShutdownOnIdle()) {
+            return FormValidation.warning(Messages.UniformScaleSet_No_Shutdown());
+        }
+        return FormValidation.ok(Messages.Azure_Template_Config_Success());
     }
 }

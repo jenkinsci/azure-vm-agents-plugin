@@ -164,6 +164,19 @@ Note:
 * The Init Script and the Auto-logon script are not guaranteed to run in order; logon can happen while the Init Script is still running. If the Auto-logon script depends on the Init Script's setup, it must wait for it, for example by polling for a marker file the Init Script writes when it finishes.
 * The plugin does not track the Auto-logon script's result. If it fails, provisioning still succeeds and nothing is reported to Jenkins; an inbound agent just never connects. Log to a file on the VM to troubleshoot.
 
+## Use an Existing Uniform Scale Set
+Instead of creating a VM for each agent, a template can take its agents from an existing [virtual machine scale set](https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/overview) in Uniform orchestration mode. Scale set extensions, such as the Azure Monitor agent, then apply to the agents.
+
+Create the scale set yourself, with the image, size, network and extensions the agents need. Disable overprovisioning (`--disable-overprovision`) and don't use autoscale on it, as the plugin manages its capacity. Then select **Use an existing Uniform scale set** in the **Scale set** section of the template and enter its name, and its resource group if it is not the cloud's.
+
+The plugin then:
+* increases the capacity of the scale set for new agents, and makes an agent of each instance it added, named after the instance, such as `agents_3`;
+* launches SSH agents over SSH to the private IP address of the instance, with the admin credentials of the template;
+* starts inbound agents by running the template's init script on the instance with [Run Command](https://learn.microsoft.com/en-us/azure/virtual-machines/run-command-overview), with the Jenkins URL, the agent name and the agent secret as arguments, like the [sample inbound init scripts](docs/init-scripts) take them. The secret is not put in the scale set model;
+* deletes the instance of an agent when the agent is deleted, and the instances it added that have no agent, such as after Jenkins stopped while provisioning. It never deletes the scale set or instances it didn't add.
+
+The image, operating system, virtual machine, storage, networking and identity settings of the template are not used. Idle agents are deleted rather than stopped, as stopping is not supported for scale set agents. **Verify Template** checks that the scale set exists, can be read with the cloud's credentials, is Uniform and does not overprovision.
+
 ## Advanced Configurations
 1. Virtual Network Name, Virtual Network Resource Group Name and Subnet name: by default the VM does not belong to any virtual network, you can provide one if you want the VM to be in a virtual network for network security. Please be noted the virtual network must exist.
 2. Use private networking only: by default the plugin will create a public IP for the VM so it's public accessible on internet. Check this option if you don't want the public IP to be created.
@@ -255,6 +268,9 @@ The simplest permission to deploy will be 'Contributor' on the resource group th
     - On the resource group
   - [Network Contributor](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/networking#network-contributor) to deploy the Virtual Network and Public IP Address
     - On the resource group if deploying new resources, or on the Virtual Network if using an existing network and no Public IP addresses
+- **Existing Uniform scale sets**:
+  - [Virtual Machine Contributor](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/compute#virtual-machine-contributor) to change the capacity of the scale set, delete its instances and run the init script on them
+    - On the scale set
 - **Uploading file to storage account** - Used by Windows agents and Inbound Agents
   - [Reader and Data Access](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage#storage-account-contributor) if using Storage account keys (default)
     - On storage account resource
