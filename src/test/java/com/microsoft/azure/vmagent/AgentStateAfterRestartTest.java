@@ -3,8 +3,14 @@ package com.microsoft.azure.vmagent;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import hudson.model.Node;
 import hudson.slaves.JNLPLauncher;
@@ -47,6 +53,38 @@ class AgentStateAfterRestartTest {
 
         assertThat(reloaded.isEligibleForReuse(), is(true));
         assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.SHUTDOWN));
+    }
+
+    @Test
+    void anAgentStoppedByThePostBuildActionIsKeptAfterARestart(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("linux", null, null, null, null);
+        // a template that deletes idle agents
+        AzureVMAgent agent = new AzureVMAgent("linux-1", "linux", null, OperatingSystemTypes.LINUX, "/home/jenkins",
+                1, Node.Mode.NORMAL, "linux", new JNLPLauncher(), new AzureVMCloudRetensionStrategy(30),
+                "linux-1.example.com", "azure", null, null, null, null, null, false, false, null, 0, null, null, null,
+                null, "JNLP", CleanUpAction.DEFAULT, null, "agents-rg", false, false, false, false, false, false,
+                null, null, null, false, template);
+        j.jenkins.addNode(agent);
+        // stopped by the shutdown post-build action
+        agent.blockCleanUpAction();
+        agent.setEligibleForReuse(true);
+
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.SHUTDOWN));
+    }
+
+    @Test
+    void anAgentAzureDidNotStopIsNotTakenForAStoppedOne(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = spy(agent(j));
+        AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        doReturn(delegate).when(agent).getServiceDelegate();
+        doReturn(mock(AzureVMComputer.class)).when(agent).getComputer();
+        doThrow(AzureCloudException.create("deallocation failed")).when(delegate).shutdownVirtualMachine(agent);
+
+        assertThrows(AzureCloudException.class, () -> agent.shutdown(Messages._Idle_Timeout_Shutdown()));
+
+        assertThat(agent.isEligibleForReuse(), is(false));
     }
 
     @Test

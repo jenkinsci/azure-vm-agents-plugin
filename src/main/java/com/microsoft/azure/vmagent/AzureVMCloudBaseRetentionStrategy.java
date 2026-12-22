@@ -1,5 +1,6 @@
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
@@ -169,7 +170,13 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
                 public void run() {
                     if (needsShutdownAfterRestart(agent)) {
                         agent.setEligibleForReuse(false);
-                        agent.shutdownAndBlockCleanUp(agent.getCleanUpReason());
+                        try {
+                            agent.shutdownAndBlockCleanUp(agent.getCleanUpReason());
+                        } catch (AzureCloudException e) {
+                            // left for the clean up, which shuts it down
+                            LOGGER.log(Level.WARNING, "Could not shut down " + agent.getNodeName()
+                                    + " after a restart", e);
+                        }
                     }
                 }
             });
