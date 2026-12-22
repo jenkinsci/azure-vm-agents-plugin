@@ -1,0 +1,59 @@
+package com.microsoft.azure.vmagent;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.is;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A clean up that outlasts its timeout keeps running, so the next runs must not start a second one.
+ */
+class OverlappingCleanUpTest {
+
+    @Test
+    void cleanUpIsSkippedWhileThePreviousOneIsStillRunning() throws Exception {
+        AzureVMAgentCleanUpTask task = new AzureVMAgentCleanUpTask();
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch finished = new CountDownLatch(1);
+        AtomicInteger runs = new AtomicInteger();
+
+        task.execute(() -> {
+            runs.incrementAndGet();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            finished.countDown();
+        }, 50, TimeUnit.MILLISECONDS);
+        // the first clean up timed out but is still running
+        task.execute(runs::incrementAndGet, 50, TimeUnit.MILLISECONDS);
+        assertThat(runs.get(), is(1));
+
+        release.countDown();
+        assertThat(finished.await(10, TimeUnit.SECONDS), is(true));
+        // the flag is reset just after the clean up returns
+        for (int i = 0; i < 100 && runs.get() == 1; i++) {
+            task.execute(runs::incrementAndGet, 1, TimeUnit.SECONDS);
+            Thread.sleep(10);
+        }
+        assertThat(runs.get(), is(2));
+    }
+
+    @Test
+    void failedCleanUpDoesNotStopTheNextOne() throws Exception {
+        AzureVMAgentCleanUpTask task = new AzureVMAgentCleanUpTask();
+        AtomicInteger runs = new AtomicInteger();
+
+        task.execute(() -> {
+            runs.incrementAndGet();
+            throw new IllegalStateException("Azure is down");
+        }, 1, TimeUnit.SECONDS);
+        task.execute(runs::incrementAndGet, 1, TimeUnit.SECONDS);
+
+        assertThat(runs.get(), is(2));
+    }
+}
