@@ -1,2 +1,11 @@
-<p>Use a spot instance.</p>
-<a href="https://docs.microsoft.com/en-us/azure/virtual-machines/spot-vms">Learn more about Spot VMs</a>.
+<div>
+  <p>Use a spot instance, which costs less but can be evicted by Azure when it needs the capacity back. An evicted
+    virtual machine is deleted.</p>
+  <p>When a spot agent goes offline because Azure evicted it, the agent is removed straight away, rather than at the
+    next run of the cleanup task. Pipeline builds can then retry on another agent with
+    <code>retry(count: 2, conditions: [agent()]) { node('label') { ... } }</code>.</p>
+  <p>To use regular virtual machines when spot ones cannot be created, add a second template with the same label after
+    this one, without a spot instance. While this template waits to retry after a failed deployment, agents come from
+    the next one.</p>
+  <a href="https://learn.microsoft.com/en-us/azure/virtual-machines/spot-vms">Learn more about Spot VMs</a>.
+</div>
