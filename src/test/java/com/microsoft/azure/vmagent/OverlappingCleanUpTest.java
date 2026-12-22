@@ -6,11 +6,13 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.retry.NoRetryStrategy;
 import com.microsoft.azure.vmagent.retry.RetryStrategy;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -116,6 +118,47 @@ class OverlappingCleanUpTest {
         assertThat(again, notNullValue());
         again.get(10, TimeUnit.SECONDS);
         assertThat(runs.get(), is(2));
+    }
+
+    @Test
+    void anAgentStaysClaimedThroughTheRetriesOfItsCleanUp() throws Exception {
+        ExecutionEngine engine = new ExecutionEngine();
+        CountDownLatch retrying = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger attempts = new AtomicInteger();
+        // one retry, at once
+        RetryStrategy once = new NoRetryStrategy() {
+            @Override
+            public void handleRetry(Exception e) throws AzureCloudException {
+                if (attempts.get() > 1) {
+                    throw AzureCloudException.create("no more retries", e);
+                }
+            }
+        };
+
+        Future<Void> first = AzureVMAgentCleanUpTask.submitOnce(engine, "agent-4", () -> {
+            if (attempts.incrementAndGet() > 1) {
+                retrying.countDown();
+                release.await();
+            }
+            throw new IllegalStateException("Azure is busy");
+        }, once);
+        try {
+            // failed once and retrying: the agent isn't queued again
+            assertThat(retrying.await(10, TimeUnit.SECONDS), is(true));
+            assertThat(AzureVMAgentCleanUpTask.submitOnce(engine, "agent-4", () -> null, new NoRetryStrategy()),
+                    nullValue());
+        } finally {
+            release.countDown();
+        }
+        assertThrows(ExecutionException.class, () -> first.get(10, TimeUnit.SECONDS));
+        assertThat(attempts.get(), is(2));
+
+        // the retries are over, so the next clean up queues it again
+        Future<Void> again = AzureVMAgentCleanUpTask.submitOnce(engine, "agent-4", () -> null,
+                new NoRetryStrategy());
+        assertThat(again, notNullValue());
+        again.get(10, TimeUnit.SECONDS);
     }
 
     @Test
