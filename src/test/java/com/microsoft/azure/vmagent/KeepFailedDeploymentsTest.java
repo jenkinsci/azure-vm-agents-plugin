@@ -43,7 +43,7 @@ class KeepFailedDeploymentsTest {
         AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", new ExistingResourceGroup("agents"));
         cloud.setVmTemplates(List.of(template("debug", true), template("normal", false)));
 
-        List<String> kept = AzureVMAgentCleanUpTask.keptVirtualMachines(cloud, List.of(
+        List<String> kept = AzureVMAgentCleanUpTask.keptVirtualMachines(List.of(cloud), List.of(
                 resource("Microsoft.Compute/virtualMachines", "debug1a2b3c", "azure", "debug"),
                 resource("Microsoft.Compute/virtualMachines", "normal1a2b3c", "azure", "normal"),
                 resource("Microsoft.Compute/virtualMachines", "debug4d5e6f", "other-cloud", "debug"),
@@ -53,11 +53,25 @@ class KeepFailedDeploymentsTest {
     }
 
     @Test
+    void anotherCloudInTheSameResourceGroupKeepsThemToo(JenkinsRule j) {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", new ExistingResourceGroup("agents"));
+        cloud.setVmTemplates(List.of(template("normal", false)));
+        AzureVMCloud other = new AzureVMCloud("other-cloud", "credentials", new ExistingResourceGroup("agents"));
+        other.setVmTemplates(List.of(template("debug", true)));
+
+        List<String> kept = AzureVMAgentCleanUpTask.keptVirtualMachines(List.of(cloud, other), List.of(
+                resource("Microsoft.Compute/virtualMachines", "debug4d5e6f", "other-cloud", "debug"),
+                resource("Microsoft.Compute/virtualMachines", "normal1a2b3c", "azure", "normal")));
+
+        assertThat(kept, contains("debug4d5e6f"));
+    }
+
+    @Test
     void nothingIsKeptByDefault(JenkinsRule j) {
         AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", new ExistingResourceGroup("agents"));
         cloud.setVmTemplates(List.of(template("normal", false)));
 
-        assertThat(AzureVMAgentCleanUpTask.keptVirtualMachines(cloud, List.of(
+        assertThat(AzureVMAgentCleanUpTask.keptVirtualMachines(List.of(cloud), List.of(
                 resource("Microsoft.Compute/virtualMachines", "normal1a2b3c", "azure", "normal"))), empty());
     }
 }

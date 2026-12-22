@@ -1184,9 +1184,8 @@ public class AzureVMCloud extends Cloud {
                                 FailureStage stage) {
                             // Attempt to terminate whatever was created if any
                             if (vmName != null && template.isKeepFailedDeployments()) {
-                                LOGGER.log(Level.WARNING, "Keeping VM {0} of a failed deployment of template {1}"
-                                        + " for debugging, delete it once done",
-                                        new Object[] {vmName, template.getTemplateName()});
+                                LOGGER.log(Level.WARNING, "Keeping failed VM {0}, delete it once done",
+                                        vmName);
                             } else if (vmName != null) {
                                 try {
                                     getServiceDelegate().terminateVirtualMachine(vmName, template);
@@ -1198,8 +1197,11 @@ public class AzureVMCloud extends Cloud {
                                     // Do not throw to avoid it being recorded
                                 }
                             }
-                            template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1,
-                                    template);
+                            // a kept VM still exists, and counts towards the limits until it is deleted
+                            if (vmName == null || !template.isKeepFailedDeployments()) {
+                                template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1,
+                                        template);
+                            }
                             // Update the template status given this new issue.
                             template.handleTemplateProvisioningFailure(e.getMessage(), stage);
                         }
