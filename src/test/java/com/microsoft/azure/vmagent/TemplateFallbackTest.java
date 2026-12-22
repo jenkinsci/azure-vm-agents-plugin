@@ -7,8 +7,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -19,12 +22,14 @@ import hudson.model.Label;
 import hudson.model.Node;
 import hudson.slaves.Cloud;
 import hudson.slaves.NodeProvisioner;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.mockito.MockedStatic;
 
 @WithJenkins
 class TemplateFallbackTest {
@@ -161,6 +166,51 @@ class TemplateFallbackTest {
                 is(false));
         assertThat(AzureVMCloud.hasReusableAgent(template, List.of(stoppedComputer("w-1", "windows", true))),
                 is(false));
+    }
+
+    @Test
+    void templateAtItsMaximumStartsItsStoppedAgentInsteadOfDeploying(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template("only", "linux");
+        template.setMaxVirtualMachinesLimit(1);
+        AzureVMCloud cloud = cloud(j, template);
+        cloud.setCurrentVirtualMachineCount(Map.of("only", 1));
+        AzureVMComputer stopped = stoppedComputer("only-stopped", "linux", true);
+        doReturn(List.of(stopped)).when(cloud).computers();
+
+        assertThat(cloud.canProvision(state("linux")), is(true));
+        Collection<NodeProvisioner.PlannedNode> planned;
+        try (MockedStatic<AzureVMManagementServiceDelegate> azure =
+                     mockStatic(AzureVMManagementServiceDelegate.class, CALLS_REAL_METHODS)) {
+            azure.when(() -> AzureVMManagementServiceDelegate.virtualMachineExists(stopped.getNode())).thenReturn(true);
+            planned = cloud.provision(state("linux"), 1);
+        }
+
+        assertThat(planned.stream().map(node -> node.displayName).toList(), contains("only-stopped"));
+        verify(cloud, never()).doProvision(anyInt(), anyList(), any());
+    }
+
+    @Test
+    void verifyingAFallbackKeepsTheVirtualMachinesPlannedFromTheTemplatesBeforeIt(JenkinsRule j) {
+        AzureVMAgentTemplate first = template("first", "linux");
+        first.setMaxVirtualMachinesLimit(1);
+        AzureVMAgentTemplate second = new AzureVMAgentTemplate("second", null, null, null, null);
+        second.setLabels("linux");
+        AzureVMCloud cloud = cloud(j, first, second);
+        cloud.setMaxVirtualMachinesLimit(3);
+
+        try (MockedStatic<AzureVMCloudVerificationTask> verification = mockStatic(AzureVMCloudVerificationTask.class)) {
+            // verifying refreshes the counts from Azure, where deployments that were just started aren't listed yet
+            verification.when(() -> AzureVMCloudVerificationTask.verify("azure", "second")).then(invocation -> {
+                cloud.setCurrentVirtualMachineCount(Map.of());
+                second.retrieveTemplateProvisionStrategy().verifiedPass();
+                return null;
+            });
+
+            cloud.provision(state("linux"), 4);
+        }
+
+        verify(cloud).doProvision(eq(1), anyList(), eq(first));
+        verify(cloud).doProvision(eq(2), anyList(), eq(second));
     }
 
     @Test

@@ -578,11 +578,18 @@ public class AzureVMCloud extends Cloud {
         }
         if (getApproximateVirtualMachineCountForTemplate(template)
                 >= template.getEffectiveTemplateMaxVirtualMachinesLimit()
-                && !hasReusableAgent(template, Arrays.asList(Jenkins.get().getComputers()))) {
+                && !hasReusableAgent(template, computers())) {
             LOGGER.log(Level.FINE, "Template {0} is at its maximum", template.getTemplateName());
             return false;
         }
         return true;
+    }
+
+    /**
+     * @return the computers of Jenkins, among which are the stopped agents that can be started again
+     */
+    Collection<Computer> computers() {
+        return Arrays.asList(Jenkins.get().getComputers());
     }
 
     /**
@@ -745,10 +752,19 @@ public class AzureVMCloud extends Cloud {
             return Collections.emptyList();
         }
 
+        final List<AzureVMAgentTemplate> templates = getAzureAgentTemplates(cloudState.getLabel());
+        // Verifying a template refreshes the number of virtual machines from Azure, which doesn't include the
+        // deployments planned below until they complete, so every candidate is verified before any is planned
+        for (AzureVMAgentTemplate template : templates) {
+            if (isProvisionable(template) && !template.retrieveTemplateProvisionStrategy().isVerifiedPass()) {
+                AzureVMCloudVerificationTask.verify(this.name, template.getTemplateName());
+            }
+        }
+
         // the first templates for the label that can provision now, see #canProvision
         final List<PlannedNode> plannedNodes = new ArrayList<>();
         int remaining = workLoad;
-        for (AzureVMAgentTemplate template : getAzureAgentTemplates(cloudState.getLabel())) {
+        for (AzureVMAgentTemplate template : templates) {
             if (remaining <= 0) {
                 break;
             }
@@ -776,9 +792,6 @@ public class AzureVMCloud extends Cloud {
         // round up the number of required machine
         int numberOfAgents = (workLoad + template.getNoOfParallelJobs() - 1) / template.getNoOfParallelJobs();
 
-        if (!template.retrieveTemplateProvisionStrategy().isVerifiedPass()) {
-            AzureVMCloudVerificationTask.verify(this.name, template.getTemplateName());
-        }
         if (template.retrieveTemplateProvisionStrategy().isVerifiedFailed()) {
             LOGGER.log(Level.INFO, "Template {0} has just verified failed", template.getTemplateName());
             if (StringUtils.isNotBlank(template.getTemplateStatusDetails())) {
