@@ -1,0 +1,375 @@
+package com.microsoft.azure.vmagent.scaleset;
+
+import com.azure.core.management.exception.ManagementException;
+import com.azure.resourcemanager.AzureResourceManager;
+import com.azure.resourcemanager.compute.fluent.models.VirtualMachineScaleSetVMInner;
+import com.azure.resourcemanager.compute.models.InstanceViewStatus;
+import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
+import com.azure.resourcemanager.compute.models.OrchestrationMode;
+import com.azure.resourcemanager.compute.models.PowerState;
+import com.azure.resourcemanager.compute.models.RunCommandInput;
+import com.azure.resourcemanager.compute.models.RunCommandResult;
+import com.azure.resourcemanager.compute.models.Sku;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSet;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSetUpdate;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSetVM;
+import com.azure.resourcemanager.network.models.VirtualMachineScaleSetNetworkInterface;
+import com.microsoft.azure.vmagent.Messages;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
+import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
+
+/**
+ * The Azure calls for agents on the instances of an existing Uniform scale set.
+ *
+ * <p>Nothing here creates, changes or deletes the scale set itself, other than its capacity.
+ */
+@Restricted(NoExternalUse.class)
+public class ScaleSetService {
+
+    private static final Logger LOGGER = Logger.getLogger(ScaleSetService.class.getName());
+
+    /** One scale out at a time for each scale set, so that two never claim the same new instances. */
+    private static final Map<String, Object> SCALE_OUT_LOCKS = new ConcurrentHashMap<>();
+
+    private static final String DELETING = "Deleting";
+
+    private final AzureResourceManager azureClient;
+
+    public ScaleSetService(AzureResourceManager azureClient) {
+        this.azureClient = azureClient;
+    }
+
+    /**
+     * Adds instances to the scale set by increasing its capacity, and finds the instances that were added.
+     *
+     * <p>Scale outs of the same scale set run one at a time, and the instances are found by comparing the instance
+     * IDs before and after, so two never claim the same instance. More instances than asked for can be found, for
+     * example when an instance was deleted while scaling out, which Azure then replaces.
+     *
+     * @param resourceGroup  the resource group of the scale set
+     * @param name           the name of the scale set
+     * @param count          how many instances to add
+     * @param timeout        how long to wait for the scale out
+     * @param onNewInstances given the instances that were added as soon as they are known, also when the scale out
+     *                       failed, so that they can be recorded before anything else happens
+     * @return the instances that were added, by instance ID
+     * @throws AzureCloudException if the scale out failed
+     */
+    public List<ScaleSetInstance> scaleOut(String resourceGroup, String name, int count, Duration timeout,
+                                           Consumer<List<ScaleSetInstance>> onNewInstances)
+            throws AzureCloudException {
+        Object lock = SCALE_OUT_LOCKS.computeIfAbsent(UniformScaleSet.key(resourceGroup, name), key -> new Object());
+        synchronized (lock) {
+            VirtualMachineScaleSet scaleSet;
+            Set<String> before;
+            try {
+                scaleSet = getScaleSet(resourceGroup, name);
+                before = instanceIds(scaleSet.virtualMachines().list());
+            } catch (RuntimeException e) {
+                throw AzureCloudException.create("Could not read scale set " + name, e);
+            }
+            RuntimeException failure = null;
+            try {
+                // only the capacity is patched, as az vmss scale does, leaving the rest of the model alone
+                Sku current = scaleSet.innerModel().sku();
+                long capacity = (current.capacity() == null ? 0 : current.capacity()) + count;
+                Sku sku = new Sku().withName(current.name()).withTier(current.tier()).withCapacity(capacity);
+                LOGGER.log(Level.INFO, "Scaling out scale set {0} in {1} to {2} instances",
+                        new Object[]{name, resourceGroup, capacity});
+                azureClient.virtualMachineScaleSets().manager().serviceClient().getVirtualMachineScaleSets()
+                        .updateAsync(resourceGroup, name, new VirtualMachineScaleSetUpdate().withSku(sku))
+                        .block(timeout);
+            } catch (RuntimeException e) {
+                failure = e;
+            }
+            List<ScaleSetInstance> added;
+            try {
+                added = newInstances(resourceGroup, name, before, scaleSet.virtualMachines().list());
+            } catch (RuntimeException e) {
+                if (failure != null) {
+                    e.addSuppressed(failure);
+                }
+                throw AzureCloudException.create("Could not list the instances of scale set " + name, e);
+            }
+            onNewInstances.accept(added);
+            if (failure != null) {
+                throw AzureCloudException.create(String.format("Scaling out scale set %s by %d failed, %d instances "
+                        + "were added", name, count, added.size()), failure);
+            }
+            LOGGER.log(Level.INFO, "Scale set {0} has new instances {1}", new Object[]{name, added});
+            return added;
+        }
+    }
+
+    /**
+     * @return the instances that are not among those before, and not being deleted, such as instances Azure adds
+     *     while overprovisioning; in the order of their IDs
+     */
+    static List<ScaleSetInstance> newInstances(String resourceGroup, String name, Set<String> before,
+                                               Iterable<VirtualMachineScaleSetVM> after) {
+        List<ScaleSetInstance> added = new ArrayList<>();
+        for (VirtualMachineScaleSetVM vm : after) {
+            if (!before.contains(vm.instanceId()) && !isDeleting(vm)) {
+                added.add(new ScaleSetInstance(resourceGroup, name, vm.instanceId()));
+            }
+        }
+        added.sort(Comparator.comparing((ScaleSetInstance instance) -> instance.getInstanceId().length())
+                .thenComparing(ScaleSetInstance::getInstanceId));
+        return added;
+    }
+
+    private static boolean isDeleting(VirtualMachineScaleSetVM vm) {
+        VirtualMachineScaleSetVMInner inner = vm.innerModel();
+        return inner != null && DELETING.equalsIgnoreCase(inner.provisioningState());
+    }
+
+    private static Set<String> instanceIds(Iterable<VirtualMachineScaleSetVM> vms) {
+        Set<String> ids = new HashSet<>();
+        for (VirtualMachineScaleSetVM vm : vms) {
+            ids.add(vm.instanceId());
+        }
+        return ids;
+    }
+
+    /**
+     * @return the IDs of the instances of the scale set
+     */
+    public Set<String> instanceIds(String resourceGroup, String name) {
+        return instanceIds(getScaleSet(resourceGroup, name).virtualMachines().list());
+    }
+
+    private VirtualMachineScaleSet getScaleSet(String resourceGroup, String name) {
+        VirtualMachineScaleSet scaleSet = azureClient.virtualMachineScaleSets().getByResourceGroup(resourceGroup, name);
+        if (scaleSet == null) {
+            throw new IllegalStateException("Scale set " + name + " was not found in resource group " + resourceGroup);
+        }
+        return scaleSet;
+    }
+
+    @CheckForNull
+    private VirtualMachineScaleSetVM getInstance(ScaleSetInstance instance) {
+        try {
+            return getScaleSet(instance.getResourceGroup(), instance.getScaleSetName())
+                    .virtualMachines().getInstance(instance.getInstanceId());
+        } catch (ManagementException e) {
+            if (isNotFound(e)) {
+                return null;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Deletes the instance from its scale set, which also lowers the capacity of the scale set by one.
+     * An instance that no longer exists is not an error.
+     */
+    public void deleteInstance(ScaleSetInstance instance) throws AzureCloudException {
+        LOGGER.log(Level.INFO, "Deleting scale set instance {0}", instance);
+        try {
+            azureClient.virtualMachineScaleSets().deleteInstances(instance.getResourceGroup(),
+                    instance.getScaleSetName(), List.of(instance.getInstanceId()), false);
+        } catch (ManagementException e) {
+            if (isNotFound(e)) {
+                LOGGER.log(Level.INFO, "Scale set instance {0} was already deleted", instance);
+                return;
+            }
+            throw AzureCloudException.create("Could not delete scale set instance " + instance, e);
+        } catch (RuntimeException e) {
+            throw AzureCloudException.create("Could not delete scale set instance " + instance, e);
+        }
+    }
+
+    /**
+     * @return whether the instance exists; an error from Azure is thrown rather than taken for no
+     */
+    public boolean exists(ScaleSetInstance instance) {
+        return getInstance(instance) != null;
+    }
+
+    /**
+     * @return whether the instance exists, is provisioned and is running, so that an agent can be connected to it
+     */
+    public boolean isRunning(ScaleSetInstance instance) {
+        VirtualMachineScaleSetVM vm = getInstance(instance);
+        if (vm == null) {
+            return false;
+        }
+        VirtualMachineScaleSetVMInner inner = vm.innerModel();
+        if (inner != null && inner.provisioningState() != null
+                && !"Succeeded".equalsIgnoreCase(inner.provisioningState())) {
+            return false;
+        }
+        return PowerState.RUNNING.equals(vm.powerState());
+    }
+
+    /**
+     * The details of an instance that an agent needs.
+     *
+     * @param privateIp the private IP address of the instance's primary network interface
+     * @param osType    the operating system of the instance
+     */
+    public record InstanceDetails(String privateIp, OperatingSystemTypes osType) {
+    }
+
+    /**
+     * @return the private IP address and operating system of the instance
+     * @throws AzureCloudException if the instance does not exist or has no private IP address
+     */
+    public InstanceDetails details(ScaleSetInstance instance) throws AzureCloudException {
+        VirtualMachineScaleSetVM vm;
+        try {
+            vm = getInstance(instance);
+        } catch (RuntimeException e) {
+            throw AzureCloudException.create("Could not read scale set instance " + instance, e);
+        }
+        if (vm == null) {
+            throw AzureCloudException.create("Scale set instance " + instance + " does not exist");
+        }
+        String privateIp = null;
+        for (VirtualMachineScaleSetNetworkInterface nic : vm.listNetworkInterfaces()) {
+            boolean primary = nic.innerModel() != null && Boolean.TRUE.equals(nic.innerModel().primary());
+            if (privateIp == null || primary) {
+                privateIp = nic.primaryPrivateIP();
+            }
+        }
+        if (privateIp == null) {
+            throw AzureCloudException.create("Scale set instance " + instance + " has no private IP address");
+        }
+        return new InstanceDetails(privateIp, osType(vm));
+    }
+
+    private static OperatingSystemTypes osType(VirtualMachineScaleSetVM vm) {
+        OperatingSystemTypes osType = null;
+        try {
+            osType = vm.osType();
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.FINE, "The OS disk of " + vm.instanceId() + " has no OS type", e);
+        }
+        if (osType == null && vm.osProfile() != null) {
+            osType = vm.osProfile().windowsConfiguration() != null
+                    ? OperatingSystemTypes.WINDOWS : OperatingSystemTypes.LINUX;
+        }
+        return osType == null ? OperatingSystemTypes.LINUX : osType;
+    }
+
+    /**
+     * Runs a script on the instance with Run Command, and waits for it to finish.
+     *
+     * @return the output of the script
+     */
+    public String runScript(ScaleSetInstance instance, OperatingSystemTypes osType, List<String> script)
+            throws AzureCloudException {
+        RunCommandInput input = new RunCommandInput()
+                .withCommandId(osType == OperatingSystemTypes.WINDOWS ? "RunPowerShellScript" : "RunShellScript")
+                .withScript(script);
+        try {
+            RunCommandResult result = azureClient.virtualMachineScaleSets().runCommandInVMInstance(
+                    instance.getResourceGroup(), instance.getScaleSetName(), instance.getInstanceId(), input);
+            StringBuilder output = new StringBuilder();
+            if (result != null && result.value() != null) {
+                for (InstanceViewStatus status : result.value()) {
+                    output.append(status.code()).append(": ").append(status.message()).append('\n');
+                }
+            }
+            return output.toString();
+        } catch (RuntimeException e) {
+            throw AzureCloudException.create("Could not run the init script on scale set instance " + instance, e);
+        }
+    }
+
+    /**
+     * The script that Run Command runs to start an inbound agent: it writes the template's init script to a file
+     * and runs it with the Jenkins URL, the agent's name and its secret as arguments, as the custom script extension
+     * does for the agents of other templates.
+     *
+     * <p>The init script is passed encoded, so that its content needs no quoting.
+     */
+    public static List<String> inboundStartScript(OperatingSystemTypes osType, String initScript, String jenkinsUrl,
+                                                  String agentName, String secret) {
+        String encoded = Base64.getEncoder().encodeToString(
+                (initScript == null ? "" : initScript).getBytes(StandardCharsets.UTF_8));
+        if (osType == OperatingSystemTypes.WINDOWS) {
+            return List.of(
+                    "$ErrorActionPreference = 'Stop'",
+                    "$script = Join-Path $env:TEMP 'jenkins-agent-init.ps1'",
+                    "[System.IO.File]::WriteAllBytes($script, [System.Convert]::FromBase64String('" + encoded + "'))",
+                    "& powershell.exe -ExecutionPolicy Unrestricted -File $script " + powerShellQuote(jenkinsUrl)
+                            + " " + powerShellQuote(agentName) + " " + powerShellQuote(secret));
+        }
+        return List.of(
+                "set -e",
+                "script=$(mktemp /tmp/jenkins-agent-init.XXXXXX)",
+                "echo '" + encoded + "' | base64 -d > \"$script\"",
+                "bash \"$script\" " + shellQuote(jenkinsUrl) + " " + shellQuote(agentName) + " " + shellQuote(secret));
+    }
+
+    private static String shellQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
+    }
+
+    private static String powerShellQuote(String value) {
+        return "'" + value.replace("'", "''") + "'";
+    }
+
+    /**
+     * Checks that the scale set exists, can be read with the plugin's credentials and is in Uniform orchestration
+     * mode without overprovisioning.
+     *
+     * @return the problems, empty if there are none
+     */
+    public List<String> verify(String resourceGroup, String name) {
+        List<String> errors = new ArrayList<>();
+        if (name == null) {
+            errors.add(Messages.UniformScaleSet_Name_Required());
+            return errors;
+        }
+        VirtualMachineScaleSet scaleSet;
+        try {
+            scaleSet = azureClient.virtualMachineScaleSets().getByResourceGroup(resourceGroup, name);
+        } catch (ManagementException e) {
+            int status = e.getResponse() == null ? 0 : e.getResponse().getStatusCode();
+            if (status == HttpURLConnection.HTTP_FORBIDDEN) {
+                errors.add(Messages.UniformScaleSet_Forbidden(name, resourceGroup));
+            } else if (isNotFound(e)) {
+                errors.add(Messages.UniformScaleSet_Not_Found(name, resourceGroup));
+            } else {
+                errors.add(Messages.UniformScaleSet_Not_Read(name, resourceGroup, e.getMessage()));
+            }
+            return errors;
+        } catch (RuntimeException e) {
+            errors.add(Messages.UniformScaleSet_Not_Read(name, resourceGroup, e.getMessage()));
+            return errors;
+        }
+        if (scaleSet == null) {
+            errors.add(Messages.UniformScaleSet_Not_Found(name, resourceGroup));
+            return errors;
+        }
+        if (scaleSet.orchestrationMode() != OrchestrationMode.UNIFORM) {
+            errors.add(Messages.UniformScaleSet_Not_Uniform(name, scaleSet.orchestrationMode()));
+        }
+        if (scaleSet.overProvisionEnabled()) {
+            errors.add(Messages.UniformScaleSet_Overprovisioning(name));
+        }
+        return errors;
+    }
+
+    private static boolean isNotFound(ManagementException e) {
+        return e.getResponse() != null && e.getResponse().getStatusCode() == HttpURLConnection.HTTP_NOT_FOUND;
+    }
+}

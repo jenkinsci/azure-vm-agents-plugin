@@ -1,0 +1,321 @@
+package com.microsoft.azure.vmagent.scaleset;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.azure.core.http.HttpResponse;
+import com.azure.core.http.rest.PagedFlux;
+import com.azure.core.http.rest.PagedIterable;
+import com.azure.core.http.rest.PagedResponseBase;
+import com.azure.core.management.exception.ManagementException;
+import com.azure.resourcemanager.AzureResourceManager;
+import com.azure.resourcemanager.compute.ComputeManager;
+import com.azure.resourcemanager.compute.fluent.ComputeManagementClient;
+import com.azure.resourcemanager.compute.fluent.VirtualMachineScaleSetsClient;
+import com.azure.resourcemanager.compute.fluent.models.VirtualMachineScaleSetInner;
+import com.azure.resourcemanager.compute.fluent.models.VirtualMachineScaleSetVMInner;
+import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
+import com.azure.resourcemanager.compute.models.OrchestrationMode;
+import com.azure.resourcemanager.compute.models.Sku;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSet;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSetUpdate;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSetVM;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSets;
+import com.microsoft.azure.vmagent.Messages;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import reactor.core.publisher.Mono;
+
+/**
+ * The Azure calls for scale set agents, against a mocked Azure.
+ */
+class ScaleSetServiceTest {
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+
+    private AzureResourceManager azure;
+    private VirtualMachineScaleSet scaleSet;
+    private VirtualMachineScaleSetsClient scaleSets;
+
+    @BeforeEach
+    void setUp() {
+        azure = mock(AzureResourceManager.class, RETURNS_DEEP_STUBS);
+        scaleSet = mock(VirtualMachineScaleSet.class, RETURNS_DEEP_STUBS);
+        when(azure.virtualMachineScaleSets().getByResourceGroup("vmss-rg", "agents")).thenReturn(scaleSet);
+        scaleSets = mock(VirtualMachineScaleSetsClient.class);
+        ComputeManager manager = mock(ComputeManager.class);
+        ComputeManagementClient client = mock(ComputeManagementClient.class);
+        when(azure.virtualMachineScaleSets().manager()).thenReturn(manager);
+        when(manager.serviceClient()).thenReturn(client);
+        when(client.getVirtualMachineScaleSets()).thenReturn(scaleSets);
+        when(scaleSet.innerModel().sku()).thenReturn(
+                new Sku().withName("Standard_D2s_v5").withTier("Standard").withCapacity(2L));
+    }
+
+    static VirtualMachineScaleSetVM vm(String instanceId) {
+        return vm(instanceId, "Succeeded");
+    }
+
+    static VirtualMachineScaleSetVM vm(String instanceId, String provisioningState) {
+        VirtualMachineScaleSetVM vm = mock(VirtualMachineScaleSetVM.class);
+        when(vm.instanceId()).thenReturn(instanceId);
+        VirtualMachineScaleSetVMInner inner = mock(VirtualMachineScaleSetVMInner.class);
+        when(inner.provisioningState()).thenReturn(provisioningState);
+        when(vm.innerModel()).thenReturn(inner);
+        return vm;
+    }
+
+    static <T> PagedIterable<T> instances(List<T> items) {
+        return new PagedIterable<>(new PagedFlux<>(() -> Mono.just(
+                new PagedResponseBase<Void, T>(null, 200, null, items, null, null))));
+    }
+
+    @SafeVarargs
+    static <T> PagedIterable<T> instances(T... items) {
+        return instances(Arrays.asList(items));
+    }
+
+    private static ScaleSetInstance instance(String id) {
+        return new ScaleSetInstance("vmss-rg", "agents", id);
+    }
+
+    private static ManagementException error(int status) {
+        HttpResponse response = mock(HttpResponse.class);
+        when(response.getStatusCode()).thenReturn(status);
+        return new ManagementException("status " + status, response);
+    }
+
+    @Test
+    void scaleOutIncreasesTheCapacityAndFindsTheNewInstances() throws Exception {
+        PagedIterable<VirtualMachineScaleSetVM> before = instances(vm("0"), vm("1"));
+        PagedIterable<VirtualMachineScaleSetVM> after = instances(vm("0"), vm("1"), vm("10"), vm("2"));
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        when(scaleSets.updateAsync(eq("vmss-rg"), eq("agents"), any()))
+                .thenReturn(Mono.just(new VirtualMachineScaleSetInner()));
+        List<ScaleSetInstance> recorded = new ArrayList<>();
+
+        List<ScaleSetInstance> added = new ScaleSetService(azure)
+                .scaleOut("vmss-rg", "agents", 2, TIMEOUT, recorded::addAll);
+
+        // in the order of their IDs, which are numbers
+        assertThat(added, contains(instance("2"), instance("10")));
+        assertThat(recorded, is(added));
+        ArgumentCaptor<VirtualMachineScaleSetUpdate> update = ArgumentCaptor.forClass(VirtualMachineScaleSetUpdate.class);
+        verify(scaleSets).updateAsync(eq("vmss-rg"), eq("agents"), update.capture());
+        // only the capacity is changed
+        assertThat(update.getValue().sku().capacity(), is(4L));
+        assertThat(update.getValue().sku().name(), is("Standard_D2s_v5"));
+        assertThat(update.getValue().virtualMachineProfile() == null, is(true));
+    }
+
+    @Test
+    void instancesBeingDeletedAreNotNew() {
+        List<ScaleSetInstance> added = ScaleSetService.newInstances("vmss-rg", "agents", Set.of("0"),
+                List.of(vm("0"), vm("3"), vm("4", "Deleting"), vm("5", "Creating")));
+
+        assertThat(added, contains(instance("3"), instance("5")));
+    }
+
+    @Test
+    void instancesAddedByAFailedScaleOutAreStillRecorded() {
+        PagedIterable<VirtualMachineScaleSetVM> before = instances(vm("0"));
+        PagedIterable<VirtualMachineScaleSetVM> after = instances(vm("0"), vm("1"));
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.error(new IllegalStateException("extension failed")));
+        List<ScaleSetInstance> recorded = new ArrayList<>();
+
+        AzureCloudException e = assertThrows(AzureCloudException.class, () -> new ScaleSetService(azure)
+                .scaleOut("vmss-rg", "agents", 2, TIMEOUT, recorded::addAll));
+
+        assertThat(recorded, contains(instance("1")));
+        assertThat(e.getMessage(), containsString("1 instances were added"));
+    }
+
+    @Test
+    void scaleOutsOfTheSameScaleSetDoNotClaimTheSameInstances() throws Exception {
+        // Azure, where each scale out adds an instance with the next ID once it completes
+        List<VirtualMachineScaleSetVM> vms = new ArrayList<>(List.of(vm("0")));
+        List<VirtualMachineScaleSetVM> pending = new ArrayList<>(List.of(vm("1"), vm("2"), vm("3"), vm("4")));
+        when(scaleSet.virtualMachines().list()).thenAnswer(invocation -> {
+            synchronized (vms) {
+                return instances(new ArrayList<>(vms));
+            }
+        });
+        when(scaleSets.updateAsync(anyString(), anyString(), any())).thenAnswer(invocation -> Mono.fromCallable(() -> {
+            Thread.sleep(50);
+            synchronized (vms) {
+                vms.add(pending.remove(0));
+            }
+            return new VirtualMachineScaleSetInner();
+        }));
+        ScaleSetService service = new ScaleSetService(azure);
+        List<List<ScaleSetInstance>> results = new ArrayList<>();
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            Thread thread = new Thread(() -> {
+                try {
+                    List<ScaleSetInstance> added = service.scaleOut("vmss-rg", "agents", 1, TIMEOUT, x -> { });
+                    synchronized (results) {
+                        results.add(added);
+                    }
+                } catch (AzureCloudException e) {
+                    throw new AssertionError(e);
+                }
+            });
+            threads.add(thread);
+            thread.start();
+        }
+        for (Thread thread : threads) {
+            thread.join();
+        }
+
+        List<ScaleSetInstance> all = results.stream().flatMap(List::stream).toList();
+        assertThat(all.size(), is(4));
+        assertThat(Set.copyOf(all).size(), is(4));
+    }
+
+    @Test
+    void deletingAnInstanceDeletesOnlyThatInstance() throws Exception {
+        new ScaleSetService(azure).deleteInstance(instance("7"));
+
+        verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("7"), false);
+        verify(azure.virtualMachineScaleSets(), never()).deleteByResourceGroup(anyString(), anyString());
+        verify(azure.virtualMachineScaleSets(), never())
+                .deleteByResourceGroup(anyString(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void anInstanceThatIsAlreadyDeletedIsNotAnError() throws Exception {
+        ManagementException notFound = error(404);
+        VirtualMachineScaleSets collection = azure.virtualMachineScaleSets();
+        doThrow(notFound).when(collection)
+                .deleteInstances(anyString(), anyString(), any(), anyBoolean());
+
+        new ScaleSetService(azure).deleteInstance(instance("7"));
+    }
+
+    @Test
+    void otherErrorsDeletingAnInstanceAreThrown() {
+        ManagementException serverError = error(500);
+        VirtualMachineScaleSets collection = azure.virtualMachineScaleSets();
+        doThrow(serverError).when(collection)
+                .deleteInstances(anyString(), anyString(), any(), anyBoolean());
+
+        assertThrows(AzureCloudException.class, () -> new ScaleSetService(azure).deleteInstance(instance("7")));
+    }
+
+    @Test
+    void anInstanceThatIsNotFoundDoesNotExist() {
+        ManagementException notFound = error(404);
+        ManagementException serverError = error(500);
+        VirtualMachineScaleSetVM eight = vm("8");
+        when(scaleSet.virtualMachines().getInstance("7")).thenThrow(notFound);
+        when(scaleSet.virtualMachines().getInstance("8")).thenReturn(eight);
+        when(scaleSet.virtualMachines().getInstance("9")).thenThrow(serverError);
+
+        ScaleSetService service = new ScaleSetService(azure);
+        assertThat(service.exists(instance("7")), is(false));
+        assertThat(service.exists(instance("8")), is(true));
+        // an error is not taken for an instance that doesn't exist
+        assertThrows(ManagementException.class, () -> service.exists(instance("9")));
+    }
+
+    @Test
+    void verificationAcceptsAUniformScaleSetWithoutOverprovisioning() {
+        when(scaleSet.orchestrationMode()).thenReturn(OrchestrationMode.UNIFORM);
+        when(scaleSet.overProvisionEnabled()).thenReturn(false);
+
+        assertThat(new ScaleSetService(azure).verify("vmss-rg", "agents"), empty());
+    }
+
+    @Test
+    void verificationRejectsAFlexibleScaleSet() {
+        when(scaleSet.orchestrationMode()).thenReturn(OrchestrationMode.FLEXIBLE);
+
+        assertThat(new ScaleSetService(azure).verify("vmss-rg", "agents"),
+                contains(Messages.UniformScaleSet_Not_Uniform("agents", OrchestrationMode.FLEXIBLE)));
+    }
+
+    @Test
+    void verificationRejectsOverprovisioning() {
+        when(scaleSet.orchestrationMode()).thenReturn(OrchestrationMode.UNIFORM);
+        when(scaleSet.overProvisionEnabled()).thenReturn(true);
+
+        assertThat(new ScaleSetService(azure).verify("vmss-rg", "agents"),
+                contains(Messages.UniformScaleSet_Overprovisioning("agents")));
+    }
+
+    @Test
+    void verificationReportsAMissingScaleSet() {
+        ManagementException notFound = error(404);
+        when(azure.virtualMachineScaleSets().getByResourceGroup("vmss-rg", "missing")).thenThrow(notFound);
+
+        assertThat(new ScaleSetService(azure).verify("vmss-rg", "missing"),
+                contains(Messages.UniformScaleSet_Not_Found("missing", "vmss-rg")));
+    }
+
+    @Test
+    void verificationReportsCredentialsThatCannotReadTheScaleSet() {
+        ManagementException forbidden = error(403);
+        when(azure.virtualMachineScaleSets().getByResourceGroup("vmss-rg", "secret")).thenThrow(forbidden);
+
+        assertThat(new ScaleSetService(azure).verify("vmss-rg", "secret"),
+                contains(Messages.UniformScaleSet_Forbidden("secret", "vmss-rg")));
+    }
+
+    private static String decodedScript(List<String> lines) {
+        Matcher matcher = Pattern.compile("'([A-Za-z0-9+/=]{8,})'").matcher(String.join("\n", lines));
+        assertThat(matcher.find(), is(true));
+        return new String(Base64.getDecoder().decode(matcher.group(1)), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void inboundStartScriptRunsTheInitScriptWithTheAgentArgumentsOnLinux() {
+        String init = "#!/bin/bash\necho \"it's $1\" > /tmp/out\n";
+
+        List<String> script = ScaleSetService.inboundStartScript(OperatingSystemTypes.LINUX, init,
+                "https://jenkins.example.com/", "agents_3", "abc123");
+
+        assertThat(decodedScript(script), is(init));
+        assertThat(script.get(script.size() - 1),
+                is("bash \"$script\" 'https://jenkins.example.com/' 'agents_3' 'abc123'"));
+    }
+
+    @Test
+    void inboundStartScriptRunsTheInitScriptWithTheAgentArgumentsOnWindows() {
+        String init = "$jenkinsserverurl = $args[0]\nWrite-Output 'started'\n";
+
+        List<String> script = ScaleSetService.inboundStartScript(OperatingSystemTypes.WINDOWS, init,
+                "https://jenkins.example.com/", "it's", "abc123");
+
+        assertThat(decodedScript(script), is(init));
+        assertThat(script.get(script.size() - 1), is("& powershell.exe -ExecutionPolicy Unrestricted -File $script "
+                + "'https://jenkins.example.com/' 'it''s' 'abc123'"));
+    }
+}

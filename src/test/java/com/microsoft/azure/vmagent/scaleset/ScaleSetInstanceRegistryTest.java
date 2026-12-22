@@ -1,0 +1,61 @@
+package com.microsoft.azure.vmagent.scaleset;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.is;
+
+import java.io.File;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+/**
+ * The record of the scale set instances the plugin added.
+ */
+@WithJenkins
+class ScaleSetInstanceRegistryTest {
+
+    private static final ScaleSetInstance FIRST = new ScaleSetInstance("vmss-rg", "agents", "1");
+    private static final ScaleSetInstance SECOND = new ScaleSetInstance("vmss-rg", "agents", "2");
+
+    @Test
+    void countsTheInstancesOfEachTemplateOfACloud(JenkinsRule j) {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        registry.register("azure", "linux", List.of(FIRST, SECOND));
+        registry.register("azure", "windows", List.of(new ScaleSetInstance("vmss-rg", "windows", "1")));
+        registry.register("other", "linux", List.of(new ScaleSetInstance("other-rg", "agents", "1")));
+
+        assertThat(registry.countsByTemplate("azure"), is(Map.of("linux", 2, "windows", 1)));
+
+        registry.unregister(FIRST);
+        assertThat(registry.countsByTemplate("azure"), is(Map.of("linux", 1, "windows", 1)));
+    }
+
+    @Test
+    void survivesARestart(JenkinsRule j, @TempDir File dir) {
+        File file = new File(dir, "instances.xml");
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(file);
+        registry.register("azure", "linux", List.of(FIRST, SECOND));
+        registry.keep(SECOND);
+        registry.unregister(FIRST);
+
+        List<ScaleSetInstanceRegistry.Entry> entries = new ScaleSetInstanceRegistry(file).getEntries();
+        assertThat(entries.stream().map(ScaleSetInstanceRegistry.Entry::getInstance).toList(), contains(SECOND));
+        assertThat(entries.get(0).isKept(), is(true));
+        assertThat(entries.get(0).getCloudName(), is("azure"));
+        assertThat(entries.get(0).getTemplateName(), is("linux"));
+    }
+
+    @Test
+    void instancesAreTheSameWhateverTheCaseOfTheScaleSetName(JenkinsRule j) {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        registry.register("azure", "linux", List.of(FIRST));
+        registry.unregister(new ScaleSetInstance("VMSS-RG", "Agents", "1"));
+
+        assertThat(registry.getEntries(), empty());
+    }
+}
