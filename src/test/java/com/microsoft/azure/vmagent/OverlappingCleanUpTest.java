@@ -50,7 +50,7 @@ class OverlappingCleanUpTest {
         assertThat(finished.await(10, TimeUnit.SECONDS), is(true));
         // the flag is reset just after the clean up returns
         for (int i = 0; i < 100 && runs.get() == 1; i++) {
-            task.execute(runs::incrementAndGet, 1, TimeUnit.SECONDS);
+            task.execute(runs::incrementAndGet, 10, TimeUnit.SECONDS);
             Thread.sleep(10);
         }
         assertThat(runs.get(), is(2));
@@ -64,8 +64,13 @@ class OverlappingCleanUpTest {
         task.execute(() -> {
             runs.incrementAndGet();
             throw new IllegalStateException("Azure is down");
-        }, 1, TimeUnit.SECONDS);
-        task.execute(runs::incrementAndGet, 1, TimeUnit.SECONDS);
+        }, 10, TimeUnit.SECONDS);
+        assertThat(runs.get(), is(1));
+        // the flag is reset just after the failed clean up returns, so a run just before that is skipped
+        for (int i = 0; i < 100 && runs.get() == 1; i++) {
+            task.execute(runs::incrementAndGet, 10, TimeUnit.SECONDS);
+            Thread.sleep(10);
+        }
 
         assertThat(runs.get(), is(2));
     }
