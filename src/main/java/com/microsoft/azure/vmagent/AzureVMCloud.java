@@ -1382,7 +1382,8 @@ public class AzureVMCloud extends Cloud {
      * @return whether the new agent is being launched, or its failure to launch handled
      */
     static boolean isProvisioning(AzureVMAgent agent) {
-        return PROVISIONING_AGENTS.contains(agent.getNodeName());
+        String name = agent.getNodeName();
+        return name != null && PROVISIONING_AGENTS.contains(name);
     }
 
     private Object getLockForAgent(AzureVMAgent agent) {
