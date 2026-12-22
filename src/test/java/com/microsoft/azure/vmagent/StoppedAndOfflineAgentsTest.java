@@ -124,6 +124,20 @@ class StoppedAndOfflineAgentsTest {
         template.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys/providers/"
                 + "Microsoft.Compute/diskEncryptionSets/agents");
         AzureVMCloud cloud = cloud(template, stopped("pool-1", template()));
+    }
+
+    @Test
+    void aStoppedAgentThatIsLessConfidentialThanItsTemplateIsNotStarted(JenkinsRule j) {
+        AzureVMAgentTemplate deployedWith = template();
+        ConfidentialVM guestStateOnly = new ConfidentialVM();
+        guestStateOnly.setSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY);
+        deployedWith.setConfidentialVM(guestStateOnly);
+        AzureVMAgentTemplate template = template();
+        ConfidentialVM encryptedDisk = new ConfidentialVM();
+        encryptedDisk.setSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE);
+        template.setConfidentialVM(encryptedDisk);
+        AzureVMAgentTemplate plain = template();
+        AzureVMCloud cloud = cloud(template, stopped("pool-1", deployedWith), stopped("pool-2", plain));
         List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();
 
         try (MockedStatic<AzureVMManagementServiceDelegate> azure =

@@ -181,6 +181,8 @@ confidentialVM:
 ```
 Templates that use `trustedLaunch: true` keep working unchanged.
 
+Turning this on for a template only changes the VMs deployed from then on, and stopped agents that aren't confidential are not started again for it. Agents that are already running keep taking builds with the template's labels until they are deleted, so delete them, or take them offline, before running builds that need a confidential VM.
+
 ## Use an Existing Uniform Scale Set
 Instead of creating a VM for each agent, a template can take its agents from an existing [virtual machine scale set](https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/overview) in Uniform orchestration mode. Scale set extensions, such as the Azure Monitor agent, then apply to the agents.
 

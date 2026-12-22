@@ -3,6 +3,7 @@ package com.microsoft.azure.vmagent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -720,6 +721,24 @@ class DeploymentTemplateTest {
             }
         }
         assertThat(luns, is(List.of(1, 0, 2)));
+    }
+
+    @Test
+    void theSettingsAConfidentialVMCantHaveAreFoundWhenTheTemplateIsVerified() {
+        AzureVMAgentTemplate template = confidentialTemplate(t -> {
+            t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
+            t.setEphemeralOSDisk(new EphemeralOSDisk());
+            t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
+            image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")).accept(t);
+        });
+
+        List<String> problems = DeploymentTemplate.confidentialVMProblems(template);
+
+        assertThat(problems.size(), is(2));
+        assertThat(problems.get(0), containsString("ephemeral OS disk"));
+        assertThat(problems.get(1), containsString("ConfidentialVmEncryptedWithCustomerKey"));
+        assertThat(DeploymentTemplate.confidentialVMProblems(confidentialTemplate(
+                t -> t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY)))), is(empty()));
     }
 
     @Test

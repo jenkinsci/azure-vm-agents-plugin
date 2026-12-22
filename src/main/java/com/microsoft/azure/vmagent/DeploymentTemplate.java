@@ -233,7 +233,7 @@ final class DeploymentTemplate {
     }
 
     private Deployment build() throws AzureCloudException {
-        verifyConfidentialVM();
+        verifyConfidentialVM(template, inputs);
         ObjectNode count = parameters.putObject("count");
         count.put("type", "int");
         count.put("defaultValue", inputs.count);
@@ -264,37 +264,56 @@ final class DeploymentTemplate {
     }
 
     /**
-     * Refuses the settings a confidential VM can't have. Whether the VM size and the image support confidential VMs
-     * is left to Azure.
+     * The settings of the template that a confidential VM can't have, for verifying the template. Whether the VM
+     * size and the image support confidential VMs is left to Azure.
+     *
+     * @return the problems, empty if there are none or the VM isn't confidential
      */
-    private void verifyConfidentialVM() throws AzureCloudException {
+    static List<String> confidentialVMProblems(AzureVMAgentTemplate template) {
+        List<String> problems = new ArrayList<>();
         ConfidentialVM confidential = template.getConfidentialVM();
         if (confidential == null) {
-            return;
+            return problems;
         }
         String encryptionType = confidential.getSecurityEncryptionType();
         if (!confidential.encryptsOSDisk() && !ConfidentialVM.VM_GUEST_STATE_ONLY.equals(encryptionType)) {
-            throw AzureCloudException.create(Messages.Confidential_VM_Unknown_Encryption_Type(encryptionType));
+            problems.add(Messages.Confidential_VM_Unknown_Encryption_Type(encryptionType));
         }
         if (template.isAcceleratedNetworking()) {
-            throw AzureCloudException.create(Messages.Confidential_VM_No_Accelerated_Networking());
+            problems.add(Messages.Confidential_VM_No_Accelerated_Networking());
         }
         if (confidential.encryptsOSDisk() && template.hasEphemeralOSDisk()) {
-            throw AzureCloudException.create(Messages.Confidential_VM_Ephemeral_OS_Disk());
+            problems.add(Messages.Confidential_VM_Ephemeral_OS_Disk());
         }
         if (template.getDiskEncryptionSetId() == null) {
-            return;
+            return problems;
         }
         // Azure only takes a customer-managed key for a confidential VM that encrypts its OS disk confidentially
         if (!confidential.encryptsOSDisk()) {
-            throw AzureCloudException.create(
-                    Messages.Confidential_VM_Disk_Encryption_Set_Needs_OS_Disk_Encryption());
+            problems.add(Messages.Confidential_VM_Disk_Encryption_Set_Needs_OS_Disk_Encryption());
+        } else if (template.getDataDisks() != null && !template.getDataDisks().isEmpty()
+                || !template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
+                && template.getImageReference() != null
+                && template.getImageReference().getType() == ImageReferenceType.CUSTOM) {
+            // and then from a disk encryption set of type ConfidentialVmEncryptedWithCustomerKey, which is for the
+            // OS disk and the VM guest state only
+            problems.add(Messages.Confidential_VM_Disk_Encryption_Set_OS_Disk_Only());
         }
-        // and then from a disk encryption set of type ConfidentialVmEncryptedWithCustomerKey, which is for the OS
-        // disk and the VM guest state only
-        boolean templateDataDisks = template.getDataDisks() != null && !template.getDataDisks().isEmpty();
-        if (templateDataDisks || !inputs.imageDataDiskLuns.isEmpty()
-                || imageSource == ImageSource.VHD_TO_MANAGED_IMAGE) {
+        return problems;
+    }
+
+    /**
+     * Refuses the settings a confidential VM can't have, before anything is deployed or uploaded for it.
+     *
+     * @param inputs the deployment's inputs, with the data disks of its image resolved
+     */
+    static void verifyConfidentialVM(AzureVMAgentTemplate template, Inputs inputs) throws AzureCloudException {
+        List<String> problems = confidentialVMProblems(template);
+        if (!problems.isEmpty()) {
+            throw AzureCloudException.create(problems.get(0));
+        }
+        if (template.getConfidentialVM() != null && template.getConfidentialVM().encryptsOSDisk()
+                && template.getDiskEncryptionSetId() != null && !inputs.imageDataDiskLuns.isEmpty()) {
             throw AzureCloudException.create(Messages.Confidential_VM_Disk_Encryption_Set_OS_Disk_Only());
         }
     }

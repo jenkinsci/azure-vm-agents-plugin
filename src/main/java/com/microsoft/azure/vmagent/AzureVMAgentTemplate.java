@@ -423,7 +423,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private DescribableList<NodeProperty<?>, NodePropertyDescriptor> nodeProperties =
             new DescribableList<>(Saveable.NOOP);
 
-
     /**
      * @param templateName the name of the template, also used in the names of its virtual machines
      * @param location the Azure region of the virtual machines
@@ -1670,7 +1669,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         if (scaleSet != null) {
             return ScaleSetAgents.verify(this, getServiceDelegate(), getResourceGroupName());
         }
-        return getServiceDelegate().getVerifier().verifyTemplate(
+        List<String> errors = getServiceDelegate().getVerifier().verifyTemplate(
                 templateName,
                 labels,
                 location,
@@ -1694,6 +1693,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 true,
                 usePrivateIP,
                 nsgName);
+        errors.addAll(DeploymentTemplate.confidentialVMProblems(this));
+        return errors;
     }
 
     /**
@@ -2197,6 +2198,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     false,
                     template.getUsePrivateIP(),
                     template.getNsgName());
+            errors.addAll(DeploymentTemplate.confidentialVMProblems(template));
 
             if (!errors.isEmpty()) {
                 StringBuilder errorString = new StringBuilder(Messages.Azure_GC_Template_Error_List()).append("\n");
