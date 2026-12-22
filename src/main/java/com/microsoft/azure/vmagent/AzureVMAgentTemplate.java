@@ -1441,9 +1441,13 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.templateStatusDetails = templateStatusDetails;
     }
 
-    /** @return whether the last verification or provisioning attempt failed, see {@link #getTemplateStatusDetails}. */
+    /**
+     * @return whether the last verification or provisioning attempt failed, or Azure has no capacity for the
+     *     template for now, see {@link #getTemplateStatusDetails}.
+     */
     public boolean isProvisioningFailing() {
-        return templateProvisionStrategy != null && templateProvisionStrategy.isVerifiedFailed();
+        return templateProvisionStrategy != null
+                && (templateProvisionStrategy.isVerifiedFailed() || templateProvisionStrategy.isNoCapacity());
     }
 
     /** Clears the last failure so that agents are provisioned again without waiting for the retry interval. */

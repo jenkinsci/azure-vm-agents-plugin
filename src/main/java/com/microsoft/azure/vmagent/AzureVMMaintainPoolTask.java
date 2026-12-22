@@ -115,6 +115,12 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
     }
 
     public void provisionNodes(AzureVMCloud cloud, AzureVMAgentTemplate template, int newAgents) {
+        // as for agents provisioned for builds, see AzureVMCloud#isProvisionable
+        if (template.retrieveTemplateProvisionStrategy().isNoCapacity()) {
+            LOGGER.log(Level.INFO, "Template {0} has no capacity in Azure for now, not provisioning its agents",
+                    template.getTemplateName());
+            return;
+        }
         if (!template.retrieveTemplateProvisionStrategy().isVerifiedPass()) {
             AzureVMCloudVerificationTask.verify(cloud.getCloudName(), template.getTemplateName());
         }

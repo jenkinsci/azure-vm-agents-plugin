@@ -35,6 +35,7 @@ import com.microsoft.azure.vmagent.resources.AzureResourceGroup;
 import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.util.AzureUtil;
+import com.microsoft.azure.vmagent.util.CapacityErrors;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
@@ -759,9 +760,12 @@ public class AzureVMCloud extends Cloud {
                                 final String statusCode = op.statusCode();
                                 final Object statusMessage = op.statusMessage();
                                 String finalStatusMessage = getStatusMessage(statusCode, statusMessage);
-                                throw AzureCloudException.create(
-                                        String.format("Deployment %s: %s:%s - %s",
-                                                state, type, resource, finalStatusMessage));
+                                String failure = String.format("Deployment %s: %s:%s - %s",
+                                        state, type, resource, finalStatusMessage);
+                                String capacityErrorCode = CapacityErrors.findInStatusMessage(statusMessage);
+                                throw capacityErrorCode != null
+                                        ? AzureCloudException.createNoCapacity(capacityErrorCode, failure)
+                                        : AzureCloudException.create(failure);
                             } else if (state.equalsIgnoreCase("succeeded")) {
                                 LOGGER.log(Level.FINE, "VM available: {0}", resource);
 
@@ -1270,8 +1274,9 @@ public class AzureVMCloud extends Cloud {
             template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1, template);
         }
         // Update the template status given this new issue.
+        // lack of capacity only holds the template back for a while, so the next one with the label is tried
         if (recordFailure) {
-            template.handleTemplateProvisioningFailure(e.getMessage(), stage);
+            CapacityErrors.recordFailure(template, e, stage);
         }
     }
 

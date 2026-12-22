@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -25,6 +26,8 @@ import static org.mockito.Mockito.when;
 import com.azure.core.http.rest.PagedFlux;
 import com.azure.core.http.rest.PagedIterable;
 import com.azure.core.http.rest.PagedResponseBase;
+import com.azure.core.management.exception.ManagementError;
+import com.azure.core.management.exception.ManagementException;
 import com.azure.resourcemanager.AzureResourceManager;
 import com.azure.resourcemanager.compute.ComputeManager;
 import com.azure.resourcemanager.compute.fluent.ComputeManagementClient;
@@ -50,6 +53,10 @@ import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
 import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
 import hudson.slaves.JNLPLauncher;
 import hudson.slaves.NodeProvisioner.PlannedNode;
+    }
+
+    @Test
+import hudson.slaves.NodeProvisioner;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -211,6 +218,26 @@ class ScaleSetProvisionerTest {
 
         // the agent asked for was counted, and the other instance is counted too
         verify(cloud).adjustApproximateVirtualMachineCount(1, template);
+    }
+
+    @Test
+    void aScaleOutWithoutCapacityHoldsTheTemplateBackForAWhile() throws Exception {
+        PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
+        PagedIterable<VirtualMachineScaleSetVM> after = instances("0");
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        ManagementError error = new ManagementError("AllocationFailed", "Allocation failed. We do not have "
+                + "sufficient capacity for the requested VM size in this region.");
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.error(new ManagementException(error.getMessage(), null, error)));
+        List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();
+
+        new ScaleSetProvisioner(cloud, template, registry).provision(1, planned, false);
+
+        assertThrows(ExecutionException.class, () -> planned.get(0).future.get());
+        assertThat(template.retrieveTemplateProvisionStrategy().isNoCapacity(), is(true));
+        assertThat(template.retrieveTemplateProvisionStrategy().isVerifiedFailed(), is(false));
+        assertThat(template.getTemplateStatusDetails(),
+                startsWith("No capacity for scale set agents (AllocationFailed), trying other templates until "));
     }
 
     @Test

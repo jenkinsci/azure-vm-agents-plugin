@@ -39,9 +39,14 @@ The template page is split into sections, which are also linked from the side pa
 * **General**: description, labels, usage, number of executors and a limit on the number of agents.
   Labels are used by jobs to select which agents run them, so give the template a meaningful label, e.g. "windows" or "linux".
   When several templates have a label, agents come from the first one in the list that can create them. A template is
-  skipped while it is disabled, at its limit, or waiting to retry after a failed deployment, for example when the VM
-  size is not available in its region. So a later template with the same label, in another region or with another
-  VM size, is a fallback, and work that the first cannot take goes to the next.
+  skipped while it is disabled, at its limit, or waiting to retry after a failed deployment. So a later template with
+  the same label, in another region or with another VM size, is a fallback, and work that the first cannot take goes
+  to the next.
+  When Azure has no capacity for a template (`AllocationFailed`, `ZonalAllocationFailed`, `SkuNotAvailable`,
+  `OverconstrainedAllocationRequest` or `OverconstrainedZonalAllocationRequest`, which spot VMs get too), the agent
+  that failed is asked for again straight away from the next template, and the template is skipped for 10 minutes,
+  which its status shows, then tried again. Other failures are retried as before, after a delay that grows with each
+  failure.
   The usage option is either:
   * "Use this node as much as possible": Jenkins may run any job on the agent as long as it is available.
   * "Only build jobs with label expressions matching this node": Jenkins only builds a project on this node when that project is restricted to it with a label expression.

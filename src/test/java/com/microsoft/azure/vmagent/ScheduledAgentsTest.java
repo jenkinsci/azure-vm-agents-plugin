@@ -134,6 +134,19 @@ class ScheduledAgentsTest {
     }
 
     @Test
+    void nothingIsProvisionedWhileAzureHasNoCapacity(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("scheduled", null, null, null, null);
+        AzureVMCloud cloud = spy(new AzureVMCloud("azure", null, null));
+        cloud.setVmTemplates(List.of(template));
+        template.retrieveTemplateProvisionStrategy().success();
+        template.retrieveTemplateProvisionStrategy().noCapacity();
+
+        new AzureVMMaintainPoolTask().provisionNodes(cloud, template, 2);
+
+        verify(cloud, never()).doProvision(anyInt(), anyList(), any(), anyBoolean());
+    }
+
+    @Test
     void nothingIsProvisionedWhileQuietingDown(JenkinsRule j) throws Exception {
         template(withSchedules(new AzureVMCloudRetensionStrategy(30), open(3)), j);
         j.jenkins.doQuietDown();

@@ -93,7 +93,7 @@ class TemplateFallbackTest {
     @Test
     void failedTemplateFallsBackToTheNext(JenkinsRule j) {
         AzureVMAgentTemplate first = template("first", "linux");
-        // for example a deployment that failed for lack of capacity
+        // for example a deployment that failed, see CapacityFallbackTest for one that failed for lack of capacity
         first.handleTemplateProvisioningFailure("SkuNotAvailable", null);
         AzureVMAgentTemplate second = template("second", "linux");
         AzureVMCloud cloud = cloud(j, first, second);
