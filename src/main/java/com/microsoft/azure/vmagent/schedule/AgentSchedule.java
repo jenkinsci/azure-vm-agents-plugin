@@ -6,6 +6,7 @@ import hudson.Extension;
 import hudson.Util;
 import hudson.model.AbstractDescribableImpl;
 import hudson.model.Descriptor;
+import hudson.util.ComboBoxModel;
 import hudson.util.FormValidation;
 import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
@@ -237,6 +238,20 @@ public class AgentSchedule extends AbstractDescribableImpl<AgentSchedule> implem
             } catch (IllegalArgumentException e) {
                 return FormValidation.error(e.getMessage());
             }
+        }
+
+        /**
+         * The time zones Java knows, offered as the user types; other forms {@link ZoneId#of} accepts, such as
+         * {@code +01:00}, can still be typed.
+         */
+        @POST
+        public ComboBoxModel doFillTimeZoneItems() {
+            ComboBoxModel model = new ComboBoxModel();
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return model;
+            }
+            ZoneId.getAvailableZoneIds().stream().sorted().forEach(model::add);
+            return model;
         }
 
         @POST

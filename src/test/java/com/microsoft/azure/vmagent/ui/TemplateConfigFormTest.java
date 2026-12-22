@@ -25,6 +25,7 @@ import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlForm;
+import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlSelect;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ import org.jvnet.hudson.test.recipes.LocalData;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
@@ -312,6 +314,24 @@ class TemplateConfigFormTest {
 
             assertThat(template(j, "advanced-linux").getRetentionStrategy(), is(strategy));
         }
+    }
+
+    @Test
+    @LocalData
+    void timeZoneOfAScheduleIsPickedFromTheList(JenkinsRule j) throws Exception {
+        AgentSchedule workingHours = new AgentSchedule(2, "08:00", "18:00");
+        workingHours.setTimeZone("Europe/London");
+        AzureVMCloudRetensionStrategy strategy = new AzureVMCloudRetensionStrategy(30);
+        strategy.setSchedules(List.of(workingHours));
+        template(j, "advanced-linux").setRetentionStrategy(strategy);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
+            HtmlInput timeZone = page.querySelector("input.combobox2[name='_.timeZone']");
+            assertThat(timeZone.getValue(), is("Europe/London"));
+        }
+        AgentSchedule.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(AgentSchedule.DescriptorImpl.class);
+        assertThat(descriptor.doFillTimeZoneItems(), hasItems("Europe/London", "UTC", "America/New_York"));
     }
 
     private static void submit(JenkinsRule j, String templateName) throws Exception {
