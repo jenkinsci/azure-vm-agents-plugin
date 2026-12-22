@@ -173,7 +173,9 @@ public final class AzureVMCloudVerificationTask extends AsyncPeriodicWork {
                 Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(cloud.getResourceGroupReferenceType()),
                 Integer.toString(cloud.getDeploymentTimeout()));
         if (!Constants.OP_SUCCESS.equals(result)) {
-            LOGGER.log(getStaticNormalLoggingLevel(), "AzureVMCloudVerificationTask: verifyConfiguration: {0}", result);
+            // nothing is provisioned until this is fixed, so it is worth a warning
+            LOGGER.log(Level.WARNING, "Azure cloud {0} failed verification and will not provision agents: {1}",
+                    new Object[] {cloud.getCloudName(), result});
             cloud.setConfigurationStatus(Constants.VERIFIED_FAILED);
             return false;
         }

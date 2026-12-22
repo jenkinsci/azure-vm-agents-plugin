@@ -238,9 +238,13 @@ public class AzureVMCloud extends Cloud {
                 : maxVirtualMachinesLimit;
     }
 
+    /**
+     * Timeouts under the minimum, which verification would reject so that the cloud never provisions, are raised
+     * to it.
+     */
     @DataBoundSetter
     public void setDeploymentTimeout(int deploymentTimeout) {
-        this.deploymentTimeout = deploymentTimeout > 0 ? deploymentTimeout : Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC;
+        this.deploymentTimeout = Math.max(deploymentTimeout, Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC);
     }
 
     @SuppressWarnings("unused") // read resolve is called by xstream
@@ -254,6 +258,7 @@ public class AzureVMCloud extends Cloud {
         resourceGroupName = getResourceGroupName(
                 resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
         configurationStatus = Constants.UNVERIFIED;
+        setDeploymentTimeout(deploymentTimeout);
 
         if (cloudTags == null) {
             cloudTags = new ArrayList<>();
@@ -1528,6 +1533,15 @@ public class AzureVMCloud extends Cloud {
             } catch (Exception e) {
                 return FormValidation.error(e, "Failed to verify configuration");
             }
+        }
+
+        @POST
+        public FormValidation doCheckDeploymentTimeout(@QueryParameter String value) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER) || Util.fixEmptyAndTrim(value) == null
+                    || AzureUtil.isValidTimeOut(value.trim())) {
+                return FormValidation.ok();
+            }
+            return FormValidation.error(Messages.Azure_GC_Template_Deployment_Timeout_Err());
         }
 
         @POST
