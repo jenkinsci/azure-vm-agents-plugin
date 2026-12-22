@@ -35,6 +35,8 @@ import org.jvnet.hudson.test.recipes.LocalData;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
@@ -318,7 +320,7 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
-    void timeZoneOfAScheduleIsPickedFromTheList(JenkinsRule j) throws Exception {
+    void timeZoneOfAScheduleIsSuggestedAsTheUserTypes(JenkinsRule j) throws Exception {
         AgentSchedule workingHours = new AgentSchedule(2, "08:00", "18:00");
         workingHours.setTimeZone("Europe/London");
         AzureVMCloudRetensionStrategy strategy = new AzureVMCloudRetensionStrategy(30);
@@ -327,11 +329,17 @@ class TemplateConfigFormTest {
 
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
-            HtmlInput timeZone = page.querySelector("input.combobox2[name='_.timeZone']");
+            HtmlInput timeZone = page.querySelector("input.auto-complete[name='_.timeZone']");
             assertThat(timeZone.getValue(), is("Europe/London"));
         }
         AgentSchedule.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(AgentSchedule.DescriptorImpl.class);
-        assertThat(descriptor.doFillTimeZoneItems(), hasItems("Europe/London", "UTC", "America/New_York"));
+        assertThat(descriptor.doAutoCompleteTimeZone("london").getValues(), contains("Europe/London"));
+        assertThat(descriptor.doAutoCompleteTimeZone("new york").getValues(), contains("America/New_York"));
+        List<String> europe = descriptor.doAutoCompleteTimeZone("EUROPE/").getValues();
+        assertThat(europe, hasItems("Europe/London", "Europe/Paris"));
+        assertThat(europe.get(0), is("Europe/Amsterdam"));
+        assertThat(descriptor.doAutoCompleteTimeZone("utc").getValues().get(0), is("UTC"));
+        assertThat(descriptor.doAutoCompleteTimeZone("").getValues(), empty());
     }
 
     private static void submit(JenkinsRule j, String templateName) throws Exception {

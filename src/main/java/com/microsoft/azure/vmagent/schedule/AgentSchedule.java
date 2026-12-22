@@ -5,8 +5,8 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.Util;
 import hudson.model.AbstractDescribableImpl;
+import hudson.model.AutoCompletionCandidates;
 import hudson.model.Descriptor;
-import hudson.util.ComboBoxModel;
 import hudson.util.FormValidation;
 import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
@@ -24,6 +24,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.time.format.TextStyle;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Objects;
@@ -241,17 +242,30 @@ public class AgentSchedule extends AbstractDescribableImpl<AgentSchedule> implem
         }
 
         /**
-         * The time zones Java knows, offered as the user types; other forms {@link ZoneId#of} accepts, such as
-         * {@code +01:00}, can still be typed.
+         * The time zones Java knows whose name contains what the user typed, ignoring case and treating spaces as
+         * underscores, so {@code london} finds {@code Europe/London} and {@code new york} finds
+         * {@code America/New_York}. Those that start with it come first. Other forms {@link ZoneId#of} accepts, such
+         * as {@code +01:00}, can still be typed.
          */
         @POST
-        public ComboBoxModel doFillTimeZoneItems() {
-            ComboBoxModel model = new ComboBoxModel();
-            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-                return model;
+        public AutoCompletionCandidates doAutoCompleteTimeZone(@QueryParameter String value) {
+            AutoCompletionCandidates candidates = new AutoCompletionCandidates();
+            String typed = Util.fixEmptyAndTrim(value);
+            if (typed == null || !Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return candidates;
             }
-            ZoneId.getAvailableZoneIds().stream().sorted().forEach(model::add);
-            return model;
+            String search = typed.toLowerCase(Locale.ROOT).replace(' ', '_');
+            ZoneId.getAvailableZoneIds().stream()
+                    .filter(zone -> zone.toLowerCase(Locale.ROOT).contains(search))
+                    .sorted(Comparator.comparing((String zone) -> !startsWith(zone, search))
+                            .thenComparing(zone -> !startsWith(zone.substring(zone.lastIndexOf('/') + 1), search))
+                            .thenComparing(Comparator.naturalOrder()))
+                    .forEach(candidates::add);
+            return candidates;
+        }
+
+        private static boolean startsWith(String zone, String search) {
+            return zone.toLowerCase(Locale.ROOT).startsWith(search);
         }
 
         @POST
