@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 
 import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
@@ -103,6 +104,24 @@ class AgentStateAfterRestartTest {
         }
 
         assertThat(agent.toComputer().isAcceptingTasks(), is(true));
+        assertThat(agent.isEligibleForReuse(), is(false));
+    }
+
+    @Test
+    void anAgentBeingStartedAgainIsNotBlockedFromTheCleanUp(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        agent.setCleanUpAction(CleanUpAction.SHUTDOWN, Messages._Idle_Timeout_Shutdown());
+        AzureVMCloud.STARTING_AGENTS.add(agent.getNodeName());
+        try {
+            // starting it again finishes, before the clean up task, which found it waiting to be stopped, gets to it
+            agent.clearCleanUpAction();
+            agent.shutdownAndBlockCleanUp(Messages._Idle_Timeout_Shutdown());
+        } finally {
+            AzureVMCloud.STARTING_AGENTS.remove(agent.getNodeName());
+        }
+
+        // left to the clean up, which deals with it when it goes offline or is evicted
+        assertThat(agent.getCleanUpAction(), is(not(CleanUpAction.BLOCK)));
         assertThat(agent.isEligibleForReuse(), is(false));
     }
 

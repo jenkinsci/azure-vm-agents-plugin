@@ -666,6 +666,22 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         return (AzureVMCloud) Jenkins.get().getCloud(cloudName);
     }
 
+    /**
+     * Shuts the agent down and then keeps it from the clean up, as the clean up does for an agent waiting to be
+     * stopped. Both happen under the agent's lock, which an agent being started again takes too, so such an agent is
+     * neither shut down nor blocked from the clean up once it has started.
+     *
+     * @param reason why the agent is shut down
+     */
+    public synchronized void shutdownAndBlockCleanUp(Localizable reason) {
+        if (AzureVMCloud.isStarting(this)) {
+            LOGGER.log(Level.INFO, "Agent {0} is being started again, not shutting it down", getDisplayName());
+            return;
+        }
+        shutdown(reason);
+        blockCleanUpAction();
+    }
+
     public synchronized void shutdown(Localizable reason) {
         // a stopped agent being started again blocks its clean up while it holds this lock, see AzureVMCloud
         if (AzureVMCloud.isStarting(this)) {

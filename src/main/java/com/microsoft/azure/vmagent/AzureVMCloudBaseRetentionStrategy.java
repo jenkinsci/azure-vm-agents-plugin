@@ -169,8 +169,7 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
                 public void run() {
                     if (needsShutdownAfterRestart(agent)) {
                         agent.setEligibleForReuse(false);
-                        agent.shutdown(agent.getCleanUpReason());
-                        agent.blockCleanUpAction();
+                        agent.shutdownAndBlockCleanUp(agent.getCleanUpReason());
                     }
                 }
             });

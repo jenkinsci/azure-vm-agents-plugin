@@ -531,10 +531,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                         agentNode.deprovision(agentNode.getCleanUpReason());
                     } else if (agentNode.getCleanUpAction() == CleanUpAction.SHUTDOWN) {
                         LOGGER.log(getNormalLoggingLevel(), "Shutting down {0}", agentNode.getDisplayName());
-                        agentNode.shutdown(agentNode.getCleanUpReason());
-                        // We shut down the agent properly.  Mark the agent
-                        // as "KEEP" so that it doesn't get deleted.
-                        agentNode.blockCleanUpAction();
+                        // kept from the clean up once shut down, so that it isn't deleted
+                        agentNode.shutdownAndBlockCleanUp(agentNode.getCleanUpReason());
                     } else {
                         throw new IllegalStateException("Unknown cleanup action");
                     }
