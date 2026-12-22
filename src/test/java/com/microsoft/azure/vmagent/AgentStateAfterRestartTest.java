@@ -1,0 +1,73 @@
+package com.microsoft.azure.vmagent;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.is;
+
+import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
+import com.microsoft.azure.vmagent.util.CleanUpAction;
+import hudson.model.Node;
+import hudson.slaves.JNLPLauncher;
+import jenkins.model.Jenkins;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+/**
+ * An agent shut down when idle must still be known as stopped, and reusable, after Jenkins restarts.
+ */
+@WithJenkins
+class AgentStateAfterRestartTest {
+
+    private static AzureVMAgent agent(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("linux", null, null, null, null);
+        AzureVMAgent agent = new AzureVMAgent("linux-1", "linux", null, OperatingSystemTypes.LINUX, "/home/jenkins",
+                1, Node.Mode.NORMAL, "linux", new JNLPLauncher(), new AzureVMCloudRetensionStrategy(30),
+                "linux-1.example.com", "azure", null, null, null, null, null, true, false, null, 0, null, null, null,
+                null, "JNLP", CleanUpAction.DEFAULT, null, "agents-rg", false, false, false, false, false, false,
+                null, null, null, false, template);
+        j.jenkins.addNode(agent);
+        return agent;
+    }
+
+    private static AzureVMAgent restart(JenkinsRule j) {
+        return (AzureVMAgent) Jenkins.XSTREAM2.fromXML(j.jenkins.getRootDir().toPath()
+                .resolve(Path.of("nodes", "linux-1", "config.xml")).toFile());
+    }
+
+    @Test
+    void stoppedAgentIsStillReusableAfterARestart(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        // what shutdown() does once the VM is stopped
+        agent.setCleanUpAction(CleanUpAction.SHUTDOWN, Messages._Idle_Timeout_Shutdown());
+        agent.setEligibleForReuse(true);
+
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(reloaded.isEligibleForReuse(), is(true));
+        assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.SHUTDOWN));
+    }
+
+    @Test
+    void startedAgentIsNoLongerReusableAfterARestart(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        agent.setCleanUpAction(CleanUpAction.SHUTDOWN, Messages._Idle_Timeout_Shutdown());
+        agent.setEligibleForReuse(true);
+
+        // what starting a stopped agent again does
+        agent.clearCleanUpAction();
+        agent.setEligibleForReuse(false);
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(reloaded.isEligibleForReuse(), is(false));
+        assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.SHUTDOWN));
+        assertThat(reloaded.getCleanUpReason() == null, is(true));
+    }
+
+    @Test
+    void agentSetForDeletionIsStillDeletedAfterARestart(JenkinsRule j) throws Exception {
+        agent(j).setCleanUpAction(CleanUpAction.DELETE, Messages._Build_Action_Delete_Agent());
+
+        assertThat(restart(j).getCleanUpAction(), is(CleanUpAction.DELETE));
+    }
+}

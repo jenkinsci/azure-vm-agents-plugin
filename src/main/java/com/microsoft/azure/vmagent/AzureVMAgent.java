@@ -420,6 +420,7 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         if (retired) {
             return;
         }
+        CleanUpAction before = cleanUpAction;
         setCleanUpAction(CleanUpAction.DEFAULT);
         setCleanUpReason(null);
 
@@ -427,10 +428,14 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         if (computer != null) {
             computer.setTemporaryOfflineCause(null);
         }
+        if (cleanUpAction != before) {
+            saveQuietly();
+        }
     }
 
     /**
-     * Block any cleanup from happening.
+     * Block any cleanup from happening, while the agent is started or deleted. This is not saved, so that an
+     * agent is not left blocked by a restart.
      */
     public void blockCleanUpAction() {
         setCleanUpAction(CleanUpAction.BLOCK);
@@ -454,8 +459,12 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
                 computer.setTemporaryOfflineCause(OfflineCause.create(reason));
             }
         }
+        CleanUpAction before = cleanUpAction;
         setCleanUpAction(action);
         setCleanUpReason(reason);
+        if (cleanUpAction != before) {
+            saveQuietly();
+        }
     }
 
     public String getJvmOptions() {
@@ -511,8 +520,15 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         return eligibleForReuse;
     }
 
+    /**
+     * Saves the agent when this changes, so that a stopped agent is still reused after a restart.
+     */
     public void setEligibleForReuse(boolean eligibleForReuse) {
+        boolean before = this.eligibleForReuse;
         this.eligibleForReuse = eligibleForReuse && !retired;
+        if (this.eligibleForReuse != before) {
+            saveQuietly();
+        }
     }
 
     public String getPublicDNSName() {
