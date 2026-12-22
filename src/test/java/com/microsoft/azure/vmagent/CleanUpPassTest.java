@@ -101,9 +101,9 @@ class CleanUpPassTest {
     @Test
     void anAgentIsQueuedOnceByPassesThatOverlapItsShutdown(JenkinsRule j) throws Exception {
         AzureVMAgentTemplate template = new AzureVMAgentTemplate("linux", null, null, null, null);
-        AzureVMAgent agent = new AzureVMAgent("linux-2", "linux", null, OperatingSystemTypes.LINUX, "/home/jenkins",
+        AzureVMAgent agent = new AzureVMAgent("linux-3", "linux", null, OperatingSystemTypes.LINUX, "/home/jenkins",
                 1, Node.Mode.NORMAL, "linux", new JNLPLauncher(), new AzureVMCloudRetensionStrategy(30),
-                "linux-2.example.com", "azure", null, null, null, null, null, true, false, null, 0, null, null, null,
+                "linux-3.example.com", "azure", null, null, null, null, null, true, false, null, 0, null, null, null,
                 null, "JNLP", CleanUpAction.DEFAULT, null, "agents-rg", false, false, false, false, false, false,
                 null, null, null, false, template);
         j.jenkins.addNode(agent);
@@ -124,16 +124,37 @@ class CleanUpPassTest {
             // the shutdown waits for the agent's lock, which this thread holds through both passes
             synchronized (agent) {
                 new AzureVMAgentCleanUpTask().cleanVMs(engine);
-                assertThat(AzureVMAgentCleanUpTask.isBeingCleanedUp("linux-2"), is(true));
+                assertThat(AzureVMAgentCleanUpTask.isBeingCleanedUp("linux-3"), is(true));
                 new AzureVMAgentCleanUpTask().cleanVMs(engine);
             }
         }
         assertThat(queued.get(), is(1));
 
-        for (int i = 0; i < 100 && AzureVMAgentCleanUpTask.isBeingCleanedUp("linux-2"); i++) {
+        for (int i = 0; i < 100 && AzureVMAgentCleanUpTask.isBeingCleanedUp("linux-3"); i++) {
             Thread.sleep(100);
         }
-        assertThat(AzureVMAgentCleanUpTask.isBeingCleanedUp("linux-2"), is(false));
+        assertThat(AzureVMAgentCleanUpTask.isBeingCleanedUp("linux-3"), is(false));
         assertThat(agent.isCleanUpBlocked(), is(true));
+    }
+
+    @Test
+    void anAgentWhoseLaunchFailedIsLeftToProvisioning(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("linux", null, null, null, null);
+        AzureVMAgent agent = new AzureVMAgent("linux-2", "linux", null, OperatingSystemTypes.LINUX, "/home/jenkins",
+                1, Node.Mode.NORMAL, "linux", new JNLPLauncher(), new AzureVMCloudRetensionStrategy(30),
+                "linux-2.example.com", "azure", null, null, null, null, null, true, false, null, 0, null, null, null,
+                null, "JNLP", CleanUpAction.DEFAULT, null, "agents-rg", false, false, false, false, false, false,
+                null, null, null, false, template);
+        j.jenkins.addNode(agent);
+        AzureVMCloud.PROVISIONING_AGENTS.add("linux-2");
+        try {
+            // what the SSH launcher does when it fails, before provisioning handles the failure
+            agent.setCleanUpAction(CleanUpAction.DELETE, Messages._Agent_Failed_To_Connect());
+            new AzureVMAgentCleanUpTask().cleanVMs(new ExecutionEngine());
+
+            assertThat(j.jenkins.getNode("linux-2"), notNullValue());
+        } finally {
+            AzureVMCloud.PROVISIONING_AGENTS.remove("linux-2");
+        }
     }
 }

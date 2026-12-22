@@ -113,6 +113,11 @@ public class AzureVMCloud extends Cloud {
 
     /** Names of the stopped agents being started again, which can take minutes. */
     static final Set<String> STARTING_AGENTS = ConcurrentHashMap.newKeySet();
+    /**
+     * Names of the new agents being launched, until a failure is handled: their clean up action alone can't keep
+     * the clean up task away, as a launcher that fails marks the agent for deletion.
+     */
+    static final Set<String> PROVISIONING_AGENTS = ConcurrentHashMap.newKeySet();
     private static final int DEFAULT_SSH_CONNECT_RETRY_COUNT = 3;
     private static final int SHH_CONNECT_RETRY_INTERNAL_SECONDS = 20;
 
@@ -1123,6 +1128,7 @@ public class AzureVMCloud extends Cloud {
 
                                 // the SSH launcher reports some of its failures to the template itself
                                 boolean launchFailureReported = false;
+                                PROVISIONING_AGENTS.add(agent.getNodeName());
                                 try {
                                     LOGGER.log(Level.FINE, "Adding agent {0} to Jenkins nodes",
                                             agent.getNodeName());
@@ -1175,6 +1181,8 @@ public class AzureVMCloud extends Cloud {
                                         }
                                     }
                                     throw AzureCloudException.create(e);
+                                } finally {
+                                    PROVISIONING_AGENTS.remove(agent.getNodeName());
                                 }
                                 if (isProvisionOutside) {
                                     CloudStatistics.ProvisioningListener.get().onComplete(provisioningId, agent);
@@ -1338,6 +1346,14 @@ public class AzureVMCloud extends Cloud {
      */
     static boolean isStarting(AzureVMAgent agent) {
         return STARTING_AGENTS.contains(agent.getNodeName());
+    }
+
+    /**
+     * @param agent an agent
+     * @return whether the new agent is being launched, or its failure to launch handled
+     */
+    static boolean isProvisioning(AzureVMAgent agent) {
+        return PROVISIONING_AGENTS.contains(agent.getNodeName());
     }
 
     private Object getLockForAgent(AzureVMAgent agent) {

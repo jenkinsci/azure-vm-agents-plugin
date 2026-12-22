@@ -537,6 +537,10 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
      */
     static Callable<Void> cleanUpTask(AzureVMAgent agentNode, Level level) {
         return () -> {
+            // checked again, as a retry can run much later
+            if (AzureVMCloud.isProvisioning(agentNode)) {
+                return null;
+            }
             Computer computer = agentNode.toComputer();
             if (computer != null && !computer.isIdle()) {
                 // such as an agent started again for a build since it was queued
@@ -656,6 +660,12 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                 // its VM looks gone
                 if (isBeingCleanedUp(agentNode.getNodeName())) {
                     LOGGER.log(getNormalLoggingLevel(), "{0} is still being cleaned up", agentNode.getDisplayName());
+                    continue;
+                }
+
+                // nor while it is launched for the first time, whose failure is handled by provisioning
+                if (AzureVMCloud.isProvisioning(agentNode)) {
+                    LOGGER.log(getNormalLoggingLevel(), "{0} is still being provisioned", agentNode.getDisplayName());
                     continue;
                 }
 
