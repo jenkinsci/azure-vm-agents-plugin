@@ -3,6 +3,7 @@ package com.microsoft.azure.vmagent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -423,6 +424,36 @@ class DeploymentTemplateTest {
         AzureCloudException e = assertThrows(AzureCloudException.class,
                 () -> DeploymentTemplate.build(template, inputs));
         assertThat(e.getMessage(), containsString("username with a password or an SSH key"));
+    }
+
+    @Test
+    void rejectsDisksThatSetTheirPerformanceInAZoneChosenByAzure() {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        template.setAvailabilityType(new AvailabilityZone(AvailabilityZone.AZURE_SELECTED));
+        DataDisk ultra = new DataDisk(64, null, "UltraSSD_LRS");
+        ultra.setIops(5000);
+        template.setDataDisks(List.of(ultra));
+        cloud.setVmTemplates(List.of(template));
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.build(template, inputs));
+        assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void onlyTheDataDisksOfTheVirtualMachineAreItsOwn() {
+        assertThat(AzureVMCloud.isDataDiskOf("agent1", "Microsoft.Compute/disks", "agent1_DataDisk2"), is(true));
+        assertThat(AzureVMCloud.isDataDiskOf("agent1", "Microsoft.Compute/disks", "agent10_DataDisk2"), is(false));
+        assertThat(AzureVMCloud.isDataDiskOf("agent1", "Microsoft.Compute/virtualMachines", "agent1_DataDisk2"),
+                is(false));
     }
 
     /**

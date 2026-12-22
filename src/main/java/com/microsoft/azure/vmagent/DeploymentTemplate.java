@@ -233,7 +233,9 @@ final class DeploymentTemplate {
         }
         ObjectNode networkInterface = networkInterface();
         resources.add(networkInterface);
-        dataDiskResources().forEach(resources::add);
+        for (ObjectNode disk : dataDiskResources()) {
+            resources.add(disk);
+        }
         resources.add(virtualMachine());
         if (StringUtils.isBlank((String) properties.get("virtualNetworkName"))) {
             resources.add(virtualNetwork());
@@ -690,8 +692,14 @@ final class DeploymentTemplate {
      * The data disks that set their performance, created on their own and attached to the VM: Azure only sets the
      * IOPS and throughput of a disk a VM creates for scale sets. They are deleted with the VM.
      */
-    private List<ObjectNode> dataDiskResources() {
+    private List<ObjectNode> dataDiskResources() throws AzureCloudException {
         List<ObjectNode> disks = new ArrayList<>();
+        if (!performanceDataDisks().isEmpty() && template.getAvailabilityType() instanceof AvailabilityZone selected
+                && AvailabilityZone.AZURE_SELECTED.equals(selected.getZone())) {
+            // the disks are created before Azure picks the VM's zone, so they can't be put in it
+            throw AzureCloudException.create("Data disks that set their IOPS or throughput need the template to use"
+                    + " a specific availability zone, not one chosen by Azure");
+        }
         for (int i : performanceDataDisks()) {
             DataDisk dataDisk = template.getDataDisks().get(i);
             ObjectNode disk = resource("Microsoft.Compute/disks", DISK_API_VERSION, "[" + dataDiskName(i) + "]",

@@ -75,6 +75,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
@@ -639,6 +640,14 @@ public class AzureVMCloud extends Cloud {
      * @return New agent
      * @throws AzureCloudException If the agent cannot be created
      */
+    /**
+     * @return whether a resource of a deployment is a data disk of the VM, created on its own to set its performance
+     */
+    static boolean isDataDiskOf(String vmName, String type, String resource) {
+        return "Microsoft.Compute/disks".equalsIgnoreCase(type) && resource != null
+                && resource.toLowerCase(Locale.ROOT).startsWith(vmName.toLowerCase(Locale.ROOT) + "_datadisk");
+    }
+
     public AzureVMAgent createProvisionedAgent(
             ProvisioningActivity.Id provisioningId,
             AzureVMAgentTemplate template,
@@ -681,6 +690,11 @@ public class AzureVMCloud extends Cloud {
                     final String resource = op.targetResource().resourceName();
                     final String type = op.targetResource().resourceType();
                     final String state = op.provisioningState();
+                    if (isDataDiskOf(vmName, type, resource) && state.equalsIgnoreCase("failed")) {
+                        // a data disk created on its own failed, so the VM that would attach it won't be created
+                        throw AzureCloudException.create(String.format("Deployment %s: %s:%s - %s", state, type,
+                                resource, getStatusMessage(op.statusCode(), op.statusMessage())));
+                    }
                     if (op.targetResource().resourceType().contains("virtualMachine")) {
                         if (resource.equalsIgnoreCase(vmName)) {
 
