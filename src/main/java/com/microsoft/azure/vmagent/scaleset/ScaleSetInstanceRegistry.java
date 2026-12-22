@@ -143,13 +143,18 @@ public final class ScaleSetInstanceRegistry {
      */
     public synchronized void resolve(PendingScaleOut scaleOut, Collection<ScaleSetInstance> added) {
         for (ScaleSetInstance scaleSetInstance : added) {
-            if (entries.stream().noneMatch(entry -> entry.instance.equals(scaleSetInstance))) {
+            Entry registered = entries.stream().filter(entry -> entry.instance.equals(scaleSetInstance))
+                    .findFirst().orElse(null);
+            if (registered == null) {
                 LOGGER.log(Level.INFO, "Found scale set instance {0}, added while Jenkins was not watching",
                         scaleSetInstance);
                 Entry entry = new Entry(scaleOut.cloudName, scaleOut.templateName, scaleSetInstance,
                         scaleOut.started);
                 entry.kept = scaleOut.keep;
                 entries.add(entry);
+            } else if (scaleOut.keep) {
+                // registered before Jenkins stopped, but not yet kept as an instance of a failed scale out
+                registered.kept = true;
             }
         }
         pendingScaleOuts().remove(scaleOut);
