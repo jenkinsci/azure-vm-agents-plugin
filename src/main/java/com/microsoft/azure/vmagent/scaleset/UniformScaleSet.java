@@ -86,13 +86,15 @@ public class UniformScaleSet extends AbstractDescribableImpl<UniformScaleSet> im
 
     @Override
     public boolean equals(Object o) {
+        // the settings, so that a pool's agents are replaced when they change
         return o instanceof UniformScaleSet other && Objects.equals(name, other.name)
-                && Objects.equals(resourceGroup, other.resourceGroup);
+                && Objects.equals(resourceGroup, other.resourceGroup)
+                && isExecuteInitScriptAsRoot() == other.isExecuteInitScriptAsRoot();
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(name, resourceGroup);
+        return Objects.hash(name, resourceGroup, isExecuteInitScriptAsRoot());
     }
 
     @Override

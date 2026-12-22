@@ -144,4 +144,16 @@ class TemplateUtilTest {
         saved.setInitScript(null);
         assertThat(TemplateUtil.checkSame(stored, saved), is(true));
     }
+
+    @Test
+    void aScaleSetWhoseInitScriptRunsAsAnotherUserIsNotTheSame(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate stored = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        stored.setScaleSet(new com.microsoft.azure.vmagent.scaleset.UniformScaleSet("agents"));
+        AzureVMAgentTemplate saved = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        saved.setScaleSet(new com.microsoft.azure.vmagent.scaleset.UniformScaleSet("agents"));
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
+
+        saved.getScaleSet().setExecuteInitScriptAsRoot(false);
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+    }
 }
