@@ -39,7 +39,7 @@ public final class ScaleSetInstanceRegistry {
     /**
      * @param file where the instances are kept, null to only keep them in memory
      */
-    ScaleSetInstanceRegistry(@CheckForNull File file) {
+    public ScaleSetInstanceRegistry(@CheckForNull File file) {
         this.file = file == null ? null : new XmlFile(Jenkins.XSTREAM2, file);
         if (this.file != null && this.file.exists()) {
             try {

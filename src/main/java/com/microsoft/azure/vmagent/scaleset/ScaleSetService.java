@@ -162,11 +162,15 @@ public class ScaleSetService {
         return scaleSet;
     }
 
+    /**
+     * @return the instance, null if it or its scale set does not exist
+     */
     @CheckForNull
     private VirtualMachineScaleSetVM getInstance(ScaleSetInstance instance) {
         try {
-            return getScaleSet(instance.getResourceGroup(), instance.getScaleSetName())
-                    .virtualMachines().getInstance(instance.getInstanceId());
+            VirtualMachineScaleSet scaleSet = azureClient.virtualMachineScaleSets()
+                    .getByResourceGroup(instance.getResourceGroup(), instance.getScaleSetName());
+            return scaleSet == null ? null : scaleSet.virtualMachines().getInstance(instance.getInstanceId());
         } catch (ManagementException e) {
             if (isNotFound(e)) {
                 return null;

@@ -1,0 +1,223 @@
+package com.microsoft.azure.vmagent;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.instanceOf;
+import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.azure.core.http.rest.PagedFlux;
+import com.azure.core.http.rest.PagedIterable;
+import com.azure.core.http.rest.PagedResponseBase;
+import com.azure.resourcemanager.AzureResourceManager;
+import com.azure.resourcemanager.compute.ComputeManager;
+import com.azure.resourcemanager.compute.fluent.ComputeManagementClient;
+import com.azure.resourcemanager.compute.fluent.VirtualMachineScaleSetsClient;
+import com.azure.resourcemanager.compute.fluent.models.VirtualMachineScaleSetInner;
+import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
+import com.azure.resourcemanager.compute.models.RunCommandInput;
+import com.azure.resourcemanager.compute.models.Sku;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSet;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSetVM;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
+import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.remote.AzureVMAgentSSHLauncher;
+import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
+import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
+import hudson.slaves.JNLPLauncher;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import jenkins.slaves.JnlpAgentReceiver;
+import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.mockito.ArgumentCaptor;
+import reactor.core.publisher.Mono;
+
+/**
+ * Provisioning the agents of a template from its scale set, against a mocked Azure.
+ */
+@WithJenkins
+class ScaleSetProvisionerTest {
+
+    private AzureResourceManager azure;
+    private VirtualMachineScaleSet scaleSet;
+    private VirtualMachineScaleSetsClient scaleSets;
+    private AzureVMCloud cloud;
+    private AzureVMAgentTemplate template;
+    private ScaleSetInstanceRegistry registry;
+    private JenkinsRule j;
+
+    @BeforeEach
+    void setUp(JenkinsRule j) {
+        this.j = j;
+        azure = mock(AzureResourceManager.class, RETURNS_DEEP_STUBS);
+        scaleSet = mock(VirtualMachineScaleSet.class, RETURNS_DEEP_STUBS);
+        when(azure.virtualMachineScaleSets().getByResourceGroup("vmss-rg", "agents")).thenReturn(scaleSet);
+        ComputeManager manager = mock(ComputeManager.class);
+        ComputeManagementClient client = mock(ComputeManagementClient.class);
+        scaleSets = mock(VirtualMachineScaleSetsClient.class);
+        when(azure.virtualMachineScaleSets().manager()).thenReturn(manager);
+        when(manager.serviceClient()).thenReturn(client);
+        when(client.getVirtualMachineScaleSets()).thenReturn(scaleSets);
+        when(scaleSet.innerModel().sku()).thenReturn(new Sku().withName("Standard_D2s_v5").withCapacity(1L));
+
+        cloud = spy(new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg")));
+        doReturn(AzureVMManagementServiceDelegate.getInstance(azure, "azure-cred")).when(cloud).getServiceDelegate();
+        template = new AzureVMAgentTemplate("vmss", null, null, "admin", null);
+        UniformScaleSet reference = new UniformScaleSet("agents");
+        reference.setResourceGroup("vmss-rg");
+        template.setScaleSet(reference);
+        template.setLauncher(new AzureInboundLauncher());
+        template.setInitScriptSource(new InlineInitScript("echo started"));
+        template.setShutdownOnIdle(true);
+        cloud.setVmTemplates(List.of(template));
+        registry = new ScaleSetInstanceRegistry(null);
+    }
+
+    private static VirtualMachineScaleSetVM vm(String instanceId) {
+        VirtualMachineScaleSetVM vm = mock(VirtualMachineScaleSetVM.class);
+        when(vm.instanceId()).thenReturn(instanceId);
+        return vm;
+    }
+
+    private static PagedIterable<VirtualMachineScaleSetVM> instances(String... ids) {
+        List<VirtualMachineScaleSetVM> vms = Arrays.stream(ids).map(ScaleSetProvisionerTest::vm).toList();
+        return new PagedIterable<>(new PagedFlux<>(() -> Mono.just(
+                new PagedResponseBase<Void, VirtualMachineScaleSetVM>(null, 200, null, vms, null, null))));
+    }
+
+    private static ScaleSetInstance instance(String id) {
+        return new ScaleSetInstance("vmss-rg", "agents", id);
+    }
+
+    private List<ScaleSetInstance> registered() {
+        return registry.getEntries().stream().map(ScaleSetInstanceRegistry.Entry::getInstance).toList();
+    }
+
+    @Test
+    void scaleOutRecordsTheNewInstancesAndDeletesAnyExtraOnes() throws Exception {
+        PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
+        PagedIterable<VirtualMachineScaleSetVM> after = instances("0", "1", "2", "3");
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.just(new VirtualMachineScaleSetInner()));
+
+        List<ScaleSetInstance> added = new ScaleSetProvisioner(cloud, template, registry).scaleOut(2);
+
+        assertThat(added, contains(instance("1"), instance("2")));
+        verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("3"), false);
+        assertThat(registered(), contains(instance("1"), instance("2")));
+        assertThat(registry.countsByTemplate("azure").get("vmss"), is(2));
+    }
+
+    @Test
+    void aFailedScaleOutDeletesTheInstancesItAdded() {
+        PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
+        PagedIterable<VirtualMachineScaleSetVM> after = instances("0", "1");
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.error(new IllegalStateException("extension failed")));
+
+        assertThrows(AzureCloudException.class,
+                () -> new ScaleSetProvisioner(cloud, template, registry).scaleOut(2));
+
+        verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("1"), false);
+        assertThat(registered(), empty());
+    }
+
+    @Test
+    void aFailedScaleOutKeepsTheInstancesItAddedForTemplatesThatKeepThem() {
+        template.setKeepFailedDeployments(true);
+        PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
+        PagedIterable<VirtualMachineScaleSetVM> after = instances("0", "1");
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.error(new IllegalStateException("extension failed")));
+
+        assertThrows(AzureCloudException.class,
+                () -> new ScaleSetProvisioner(cloud, template, registry).scaleOut(2));
+
+        verify(azure.virtualMachineScaleSets(), never())
+                .deleteInstances(anyString(), anyString(), any(), anyBoolean());
+        assertThat(registered(), contains(instance("1")));
+        assertThat(registry.getEntries().get(0).isKept(), is(true));
+    }
+
+    @Test
+    void theAgentOfAnInstanceIsNamedAfterItAndReachedOnItsPrivateIp() throws Exception {
+        AzureVMAgent agent = ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
+                instance("4"), new ScaleSetService.InstanceDetails("10.0.0.7", OperatingSystemTypes.LINUX));
+
+        assertThat(agent.getNodeName(), is("agents_4"));
+        assertThat(agent.getScaleSetInstance(), is(instance("4")));
+        assertThat(agent.getResourceGroupName(), is("vmss-rg"));
+        assertThat(agent.getPublicDNSName(), is("10.0.0.7"));
+        assertThat(agent.getPrivateIP(), is("10.0.0.7"));
+        assertThat(agent.getOsType(), is(OperatingSystemTypes.LINUX));
+        assertThat(agent.getAgentLaunchMethod(), is("JNLP"));
+        assertThat(agent.getLauncher(), instanceOf(JNLPLauncher.class));
+        // stopping an idle agent is not supported, it is deleted instead
+        assertThat(agent.isShutdownOnIdle(), is(false));
+        assertThat(agent.getTemplateName(), is("vmss"));
+    }
+
+    @Test
+    void sshAgentsOfAScaleSetAreLaunchedOverSsh() throws Exception {
+        template.setLauncher(new AzureSSHLauncher());
+
+        AzureVMAgent agent = ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
+                instance("4"), new ScaleSetService.InstanceDetails("10.0.0.7", OperatingSystemTypes.WINDOWS));
+
+        assertThat(agent.getAgentLaunchMethod(), is("SSH"));
+        assertThat(agent.getLauncher(), instanceOf(AzureVMAgentSSHLauncher.class));
+        assertThat(agent.getOsType(), is(OperatingSystemTypes.WINDOWS));
+        // run once connected
+        assertThat(agent.getInitScript(), is("echo started"));
+    }
+
+    @Test
+    void inboundAgentsAreStartedWithRunCommandWithTheirSecret() throws Exception {
+        AzureVMAgent agent = ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
+                instance("4"), new ScaleSetService.InstanceDetails("10.0.0.7", OperatingSystemTypes.LINUX));
+        doNothing().when(cloud).waitUntilJNLPNodeIsOnline(any());
+
+        new ScaleSetProvisioner(cloud, template, registry).connect(agent, instance("4"), OperatingSystemTypes.LINUX);
+
+        ArgumentCaptor<RunCommandInput> input = ArgumentCaptor.forClass(RunCommandInput.class);
+        verify(azure.virtualMachineScaleSets()).runCommandInVMInstance(eq("vmss-rg"), eq("agents"), eq("4"),
+                input.capture());
+        assertThat(input.getValue().commandId(), is("RunShellScript"));
+        String script = String.join("\n", input.getValue().script());
+        String secret = JnlpAgentReceiver.SLAVE_SECRET.mac("agents_4");
+        assertThat(script, containsString("'" + j.getURL() + "' 'agents_4' '" + secret + "'"));
+        assertThat(script, containsString(Base64.getEncoder().encodeToString(
+                "echo started".getBytes(StandardCharsets.UTF_8))));
+        verify(cloud).waitUntilJNLPNodeIsOnline(agent);
+        // the scale set model, the same for all instances, is not changed to start the agent
+        verify(scaleSets, never()).updateAsync(anyString(), anyString(), any());
+    }
+}

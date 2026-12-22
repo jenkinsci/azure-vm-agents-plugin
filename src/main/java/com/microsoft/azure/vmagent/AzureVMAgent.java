@@ -19,6 +19,7 @@ import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
 import com.microsoft.azure.util.AzureCredentials;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.remote.AzureVMAgentSSHLauncher;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
@@ -152,6 +153,10 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     private final AzureVMAgentTemplate template;
 
     private long creationTime;
+
+    /** The scale set instance the agent runs on, null for an agent on a virtual machine of its own. */
+    @CheckForNull
+    private ScaleSetInstance scaleSetInstance;
 
     @DataBoundConstructor
     public AzureVMAgent(
@@ -656,6 +661,19 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
 
     public long getCreationTime() {
         return creationTime;
+    }
+
+    /**
+     * @return the instance of a Uniform scale set the agent runs on, or null for an agent on a virtual machine of
+     *     its own
+     */
+    @CheckForNull
+    public ScaleSetInstance getScaleSetInstance() {
+        return scaleSetInstance;
+    }
+
+    public void setScaleSetInstance(@CheckForNull ScaleSetInstance scaleSetInstance) {
+        this.scaleSetInstance = scaleSetInstance;
     }
 
     @Override

@@ -18,6 +18,7 @@ package com.microsoft.azure.vmagent;
 import com.azure.resourcemanager.AzureResourceManager;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.retry.NoRetryStrategy;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import edu.umd.cs.findbugs.annotations.Nullable;
 import hudson.slaves.AbstractCloudComputer;
@@ -150,10 +151,13 @@ public class AzureVMComputer extends AbstractCloudComputer<AzureVMAgent> impleme
                 AzureResourceManager azureClient = cloud.getAzureClient();
                 String subscriptionId = azureClient.getCurrentSubscription().subscriptionId();
                 String resourceGroup = agent.getResourceGroupName();
+                ScaleSetInstance instance = agent.getScaleSetInstance();
+                String resource = instance == null ? "virtualMachines/" + nodeName
+                        : "virtualMachineScaleSets/" + instance.getScaleSetName() + "/virtualMachines/"
+                        + instance.getInstanceId();
                 // can't see a way to guarantee getting the tenant ID, this should be enough for now anyway
                 return String.format("https://portal.azure.com/#resource/subscriptions/%s/resourceGroups/%s/"
-                    + "providers/Microsoft.Compute/virtualMachines/%s", subscriptionId,
-                    resourceGroup, nodeName);
+                    + "providers/Microsoft.Compute/%s", subscriptionId, resourceGroup, resource);
             }
         }
         return null;
