@@ -39,7 +39,7 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
             final long idleMilliseconds = System.currentTimeMillis() - agentComputer.getIdleStartMilliseconds();
             if (!neverConnected && idleMilliseconds > IDLE_MILLIS) {
                 done(agentComputer);
-            } else if (neverConnected && idleMilliseconds > IDLE_MILLIS && agentComputer.isAcceptingTasks()
+            } else if (neverConnected && idleMilliseconds > IDLE_MILLIS && isUsable(agentComputer)
                     && isSurplusSpare(agentComputer)) {
                 // a spare created for a schedule that has closed
                 done(agentComputer);

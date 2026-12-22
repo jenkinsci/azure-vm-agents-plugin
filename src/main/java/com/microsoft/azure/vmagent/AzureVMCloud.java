@@ -66,6 +66,7 @@ import hudson.util.StreamTaskListener;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.function.Predicate;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Set;
@@ -789,21 +790,22 @@ public class AzureVMCloud extends Cloud {
                            final List<PlannedNode> plannedNodes, Predicate<AzureVMAgent> filter) {
         // reuse existing nodes if available
         LOGGER.log(Level.FINE, "Checking for node reuse options");
-        for (Computer agentComputer : Jenkins.get().getComputers()) {
+        for (Computer agentComputer : computers()) {
             if (numberOfAgents == 0) {
                 break;
             }
             if (agentComputer instanceof AzureVMComputer azureComputer && agentComputer.isOffline()) {
                 final AzureVMAgent agentNode = azureComputer.getNode();
-                if (agentNode != null && isNodeEligibleForReuse(agentNode, template) && filter.test(agentNode)
-                        && !isStarting(agentNode)) {
+                // an agent a user took offline is kept offline; claiming the agent before looking for its VM
+                // keeps two provisioning runs from both counting it
+                if (agentNode != null && !azureComputer.isSetOfflineByUser()
+                        && isNodeEligibleForReuse(agentNode, template) && filter.test(agentNode)
+                        && STARTING_AGENTS.add(agentNode.getNodeName())) {
                     LOGGER.log(Level.FINE, "Agent computer eligible for reuse {0}", agentComputer.getName());
 
+                    boolean submitted = false;
                     try {
                         if (AzureVMManagementServiceDelegate.virtualMachineExists(agentNode)) {
-                            numberOfAgents--;
-
-                            STARTING_AGENTS.add(agentNode.getNodeName());
                             plannedNodes.add(new PlannedNode(agentNode.getNodeName(),
                                     Computer.threadPoolForRemoting.submit(() -> {
                                         final Object agentLock = getLockForAgent(agentNode);
@@ -838,7 +840,7 @@ public class AzureVMCloud extends Cloud {
                                                     // not started again, so that a new agent replaces it
                                                     azureComputer.setAcceptingTasks(false);
                                                     agentNode.setEligibleForReuse(false);
-                                                    agentNode.setCleanUpAction(CleanUpAction.DEFAULT,
+                                                    agentNode.setCleanUpAction(CleanUpAction.DELETE,
                                                             Messages._Shutdown_Agent_Failed_To_Revive());
                                                     throw AzureCloudException.create(e);
                                                 }
@@ -850,19 +852,32 @@ public class AzureVMCloud extends Cloud {
                                             STARTING_AGENTS.remove(agentNode.getNodeName());
                                         }
                                     }), template.getNoOfParallelJobs()));
+                            submitted = true;
+                            numberOfAgents--;
                         }
                     } catch (Exception e) {
                         // Couldn't bring the node back online.  Mark it as needing deletion
                         LOGGER.log(Level.WARNING, String.format("Failed to reuse agent computer %s",
                                 agentComputer.getName()), e);
                         azureComputer.setAcceptingTasks(false);
-                        agentNode.setCleanUpAction(CleanUpAction.DEFAULT,
+                        agentNode.setCleanUpAction(CleanUpAction.DELETE,
                                 Messages._Shutdown_Agent_Failed_To_Revive());
+                    } finally {
+                        if (!submitted) {
+                            STARTING_AGENTS.remove(agentNode.getNodeName());
+                        }
                     }
                 }
             }
         }
         return numberOfAgents;
+    }
+
+    /**
+     * @return the computers of Jenkins, among which are the stopped agents that can be started again
+     */
+    Collection<Computer> computers() {
+        return Arrays.asList(Jenkins.get().getComputers());
     }
 
     /**

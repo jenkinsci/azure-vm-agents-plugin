@@ -38,7 +38,8 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
         // the buffer depends on the busy agents and the queue, which needs to look at every agent
         final int effectivePoolSize;
         if (retentionStrategy.isDynamicBufferEnabled()) {
-            DynamicBufferCalculator.BufferMetrics metrics = DynamicBufferCalculator.calculateBufferMetrics(template);
+            DynamicBufferCalculator.BufferMetrics metrics = DynamicBufferCalculator.calculateBufferMetrics(
+                    cloud.getCloudName(), template);
             effectivePoolSize = retentionStrategy.calculateEffectivePoolSize(
                     metrics.busyMachines(), metrics.queuedItems());
         } else {

@@ -71,13 +71,16 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
     /**
      * @param computer an agent
      * @return whether the agent can run builds, or will once it is connected or started again: not stopped when
-     *     idle, retiring or taken offline by a user
+     *     idle, retiring or taken offline by a user. An agent being started counts, although it does not accept
+     *     builds until it is connected.
      */
     static boolean isUsable(AzureVMComputer computer) {
         AzureVMAgent agent = computer.getNode();
-        return agent != null && computer.isAcceptingTasks()
-                && !(computer.getOfflineCause() instanceof OfflineCause.UserCause)
-                && !(computer.isOffline() && agent.isEligibleForReuse() && !AzureVMCloud.isStarting(agent));
+        if (agent == null || computer.getOfflineCause() instanceof OfflineCause.UserCause) {
+            return false;
+        }
+        return AzureVMCloud.isStarting(agent)
+                || computer.isAcceptingTasks() && !(computer.isOffline() && agent.isEligibleForReuse());
     }
 
     /**

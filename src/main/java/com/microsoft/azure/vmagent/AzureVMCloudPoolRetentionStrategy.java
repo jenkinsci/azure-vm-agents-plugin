@@ -14,6 +14,7 @@ import hudson.model.Descriptor;
 import hudson.model.DescriptorVisibilityFilter;
 import hudson.slaves.Cloud;
 import hudson.slaves.AbstractCloudComputer;
+import hudson.slaves.OfflineCause;
 import hudson.slaves.RetentionStrategy;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -149,7 +150,7 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         final int currentPoolSize;
         if (currentStrategy.isDynamicBufferEnabled()) {
             final DynamicBufferCalculator.BufferMetrics metrics =
-                    DynamicBufferCalculator.calculateBufferMetrics(currentTemplate);
+                    DynamicBufferCalculator.calculateBufferMetrics(agentNode.getCloudName(), currentTemplate);
             currentPoolSize =
                     currentStrategy.calculateEffectivePoolSize(metrics.busyMachines(), metrics.queuedItems());
         } else {
@@ -208,29 +209,34 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
      * @param effectiveMaxVMs The effective maximum VMs (from template.getEffectiveMaxVirtualMachinesLimit)
      * @param idleTerminationMillis how long agents above the pool size may be idle, 0 for no limit
      */
-    private static synchronized void checkPoolSizeAndDelete(
+    static synchronized void checkPoolSizeAndDelete(
             AzureVMComputer agentComputer, int poolSize, int effectiveMaxVMs, long idleTerminationMillis) {
         AzureVMAgent templateAgentNode = agentComputer.getNode();
         if (templateAgentNode == null) {
             return;
         }
 
+        // an agent a user took offline is kept for them, and does not count for the pool size
+        if (agentComputer.getOfflineCause() instanceof OfflineCause.UserCause) {
+            return;
+        }
         // the limits are those of the cloud of the agent
         int count = countAgents(templateAgentNode.getCloudName(), templateAgentNode.getTemplate(), computer -> true);
+        int usable = countAgents(templateAgentNode.getCloudName(), templateAgentNode.getTemplate(),
+                AzureVMCloudBaseRetentionStrategy::isUsable);
 
-        // Use the effective max if it's set and greater than poolSize,
+        // Use the effective max if it's set and greater than poolSize, which every agent counts towards,
         // otherwise fall back to poolSize for backwards compatibility
-        int effectiveLimit = (effectiveMaxVMs < Integer.MAX_VALUE && effectiveMaxVMs > poolSize)
-                ? effectiveMaxVMs
-                : poolSize;
+        boolean maximum = effectiveMaxVMs < Integer.MAX_VALUE && effectiveMaxVMs > poolSize;
+        int effectiveLimit = maximum ? effectiveMaxVMs : poolSize;
 
-        if (count > effectiveLimit) {
+        if (maximum ? count > effectiveLimit : usable > effectiveLimit) {
             LOGGER.log(Level.INFO,
                     "Delete VM {0} for exceeding limit: count={1}, poolSize={2}, "
                             + "effectiveMaxVMs={3}, effectiveLimit={4}",
                     new Object[]{agentComputer, count, poolSize, effectiveMaxVMs, effectiveLimit});
             tryDeleteWhenIdle(agentComputer);
-        } else if (count > poolSize && idleTerminationMillis > 0) {
+        } else if (usable > poolSize && idleTerminationMillis > 0) {
             tryDeleteWhenIdle(agentComputer, idleTerminationMillis);
         }
     }
