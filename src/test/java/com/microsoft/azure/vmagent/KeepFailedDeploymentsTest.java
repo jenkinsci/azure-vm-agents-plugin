@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.azure.resourcemanager.resources.models.GenericResource;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -95,6 +96,7 @@ class KeepFailedDeploymentsTest {
     void aFailedVmIsKeptAndStillCountedWhenTheTemplateKeepsThem(JenkinsRule j) throws Exception {
         AzureVMAgentTemplate template = template("kept", true);
         AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        when(delegate.virtualMachineExists("kept0", "agents")).thenReturn(true);
         AzureVMCloud cloud = cloudWithOneVm(template, delegate);
 
         cloud.handleProvisioningFailure(template, "kept0", new Exception("timed out"), FailureStage.PROVISIONING);
@@ -128,5 +130,44 @@ class KeepFailedDeploymentsTest {
 
         verify(delegate, never()).terminateVirtualMachine(anyString(), any(AzureVMAgentTemplate.class));
         assertThat(cloud.getApproximateVirtualMachineCountForTemplate(template), is(0));
+    }
+
+    @Test
+    void aKeptDeploymentThatFailedBeforeCreatingItsVmIsNoLongerCounted(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template("kept", true);
+        AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        when(delegate.virtualMachineExists("kept0", "agents")).thenReturn(false);
+        AzureVMCloud cloud = cloudWithOneVm(template, delegate);
+
+        // such as a data disk that failed to deploy
+        cloud.handleProvisioningFailure(template, "kept0", new Exception("disk failed"), FailureStage.PROVISIONING);
+
+        verify(delegate, never()).terminateVirtualMachine(anyString(), any(AzureVMAgentTemplate.class));
+        assertThat(cloud.getApproximateVirtualMachineCountForTemplate(template), is(0));
+    }
+
+    @Test
+    void aKeptVmThatCannotBeCheckedStaysCounted(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template("kept", true);
+        AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        when(delegate.virtualMachineExists(anyString(), any())).thenThrow(AzureCloudException.create("throttled"));
+        AzureVMCloud cloud = cloudWithOneVm(template, delegate);
+
+        cloud.handleProvisioningFailure(template, "kept0", new Exception("timed out"), FailureStage.PROVISIONING);
+
+        assertThat(cloud.getApproximateVirtualMachineCountForTemplate(template), is(1));
+    }
+
+    @Test
+    void aFailureTheSshLauncherReportedIsNotRecordedTwice(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template("deleted", false);
+        AzureVMManagementServiceDelegate delegate = mock(AzureVMManagementServiceDelegate.class);
+        AzureVMCloud cloud = cloudWithOneVm(template, delegate);
+
+        cloud.handleProvisioningFailure(template, "deleted0", new Exception("could not connect"),
+                FailureStage.POSTPROVISIONING, false);
+
+        verify(delegate).terminateVirtualMachine("deleted0", template);
+        assertThat(template.isProvisioningFailing(), is(false));
     }
 }

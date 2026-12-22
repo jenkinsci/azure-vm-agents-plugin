@@ -1121,6 +1121,8 @@ public class AzureVMCloud extends Cloud {
                                     throw e;
                                 }
 
+                                // the SSH launcher reports its failures to the template itself
+                                boolean sshLaunchFailed = false;
                                 try {
                                     LOGGER.log(Level.FINE, "Adding agent {0} to Jenkins nodes",
                                             agent.getNodeName());
@@ -1132,6 +1134,12 @@ public class AzureVMCloud extends Cloud {
                                         if (agent.getAgentLaunchMethod().equalsIgnoreCase("SSH")
                                                 && computer != null) {
                                             computer.connect(false).get();
+                                            // the launcher returns normally when it fails to connect or initialize
+                                            if (computer.isOffline()) {
+                                                sshLaunchFailed = true;
+                                                throw AzureCloudException.create("Agent " + agent.getNodeName()
+                                                        + " could not be launched over SSH");
+                                            }
                                         } else if (agent.getAgentLaunchMethod()
                                                 .equalsIgnoreCase("JNLP")) {
                                             // Wait until node is online
@@ -1148,7 +1156,8 @@ public class AzureVMCloud extends Cloud {
                                             String.format("Failure to in post-provisioning for '%s'", vmName),
                                             e);
 
-                                    handleProvisioningFailure(template, vmName, e, FailureStage.POSTPROVISIONING);
+                                    handleProvisioningFailure(template, vmName, e, FailureStage.POSTPROVISIONING,
+                                            !sshLaunchFailed);
 
                                     // Remove the node from jenkins
                                     try {
@@ -1188,6 +1197,19 @@ public class AzureVMCloud extends Cloud {
      */
     void handleProvisioningFailure(AzureVMAgentTemplate template, @CheckForNull String vmName, Exception e,
                                    FailureStage stage) {
+        handleProvisioningFailure(template, vmName, e, stage, true);
+    }
+
+    /**
+     * @param recordFailure whether to mark the template as failing, which is already done when the failure was
+     *                      reported to it
+     */
+    void handleProvisioningFailure(AzureVMAgentTemplate template, @CheckForNull String vmName, Exception e,
+                                   FailureStage stage, boolean recordFailure) {
+        // a deployment can fail before it creates the VM, and then there is nothing to keep
+        if (vmName != null && template.isKeepFailedDeployments() && !mayExist(vmName, template)) {
+            vmName = null;
+        }
         // Attempt to terminate whatever was created if any
         if (vmName != null && template.isKeepFailedDeployments()) {
             LOGGER.log(Level.WARNING, "Keeping failed VM {0}, delete it once done", vmName);
@@ -1205,7 +1227,22 @@ public class AzureVMCloud extends Cloud {
             template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1, template);
         }
         // Update the template status given this new issue.
-        template.handleTemplateProvisioningFailure(e.getMessage(), stage);
+        if (recordFailure) {
+            template.handleTemplateProvisioningFailure(e.getMessage(), stage);
+        }
+    }
+
+    /**
+     * @return whether the VM exists, or may: one Azure could not be asked about is taken to exist, so that it
+     *     stays counted
+     */
+    private boolean mayExist(String vmName, AzureVMAgentTemplate template) {
+        try {
+            return getServiceDelegate().virtualMachineExists(vmName, template.getResourceGroupName());
+        } catch (AzureCloudException | RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not check whether failed VM " + vmName + " exists", e);
+            return true;
+        }
     }
 
     private void retrySshConnect(final AzureVMComputer azureComputer) throws ExecutionException, InterruptedException {
