@@ -31,6 +31,7 @@ import com.azure.resourcemanager.compute.fluent.models.VirtualMachineScaleSetInn
 import com.azure.resourcemanager.compute.fluent.models.VirtualMachineScaleSetVMInner;
 import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
 import com.azure.resourcemanager.compute.models.OrchestrationMode;
+import com.azure.resourcemanager.compute.models.PowerState;
 import com.azure.resourcemanager.compute.models.Sku;
 import com.azure.resourcemanager.compute.models.VirtualMachineScaleSet;
 import com.azure.resourcemanager.compute.models.VirtualMachineScaleSetUpdate;
@@ -245,6 +246,33 @@ class ScaleSetServiceTest {
         assertThat(service.exists(instance("8")), is(true));
         // an error is not taken for an instance that doesn't exist
         assertThrows(ManagementException.class, () -> service.exists(instance("9")));
+    }
+
+    @Test
+    void anInstanceThatIsStillBeingCreatedOrStartedIsChanging() {
+        VirtualMachineScaleSetVM updating = vm("1", "Updating");
+        VirtualMachineScaleSetVM starting = vm("2");
+        when(starting.powerState()).thenReturn(PowerState.STARTING);
+        VirtualMachineScaleSetVM running = vm("3");
+        when(running.powerState()).thenReturn(PowerState.RUNNING);
+        VirtualMachineScaleSetVM stopped = vm("4");
+        when(stopped.powerState()).thenReturn(PowerState.STOPPED);
+        VirtualMachineScaleSetVM failed = vm("5", "Failed");
+        ManagementException notFound = error(404);
+        when(scaleSet.virtualMachines().getInstance("1")).thenReturn(updating);
+        when(scaleSet.virtualMachines().getInstance("2")).thenReturn(starting);
+        when(scaleSet.virtualMachines().getInstance("3")).thenReturn(running);
+        when(scaleSet.virtualMachines().getInstance("4")).thenReturn(stopped);
+        when(scaleSet.virtualMachines().getInstance("5")).thenReturn(failed);
+        when(scaleSet.virtualMachines().getInstance("6")).thenThrow(notFound);
+
+        ScaleSetService service = new ScaleSetService(azure);
+        assertThat(service.state(instance("1")), is(ScaleSetService.InstanceState.CHANGING));
+        assertThat(service.state(instance("2")), is(ScaleSetService.InstanceState.CHANGING));
+        assertThat(service.state(instance("3")), is(ScaleSetService.InstanceState.RUNNING));
+        assertThat(service.state(instance("4")), is(ScaleSetService.InstanceState.NOT_RUNNING));
+        assertThat(service.state(instance("5")), is(ScaleSetService.InstanceState.NOT_RUNNING));
+        assertThat(service.state(instance("6")), is(ScaleSetService.InstanceState.NOT_RUNNING));
     }
 
     @Test

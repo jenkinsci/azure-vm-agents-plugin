@@ -837,17 +837,29 @@ public final class AzureVMManagementServiceDelegate {
      *
      */
     public boolean isVMAliveOrHealthy(AzureVMAgent agent) throws AzureCloudException {
+        // Change to 20 minutes. It takes around 10 minutes in A0.
+        final int maxRetryCount = 120;
         ScaleSetInstance instance = agent.getScaleSetInstance();
         if (instance != null) {
+            // a new instance can still be updated by its extensions, or starting
             try {
-                return getScaleSets().isRunning(instance);
+                for (int retry = 0;; retry++) {
+                    ScaleSetService.InstanceState state = getScaleSets().state(instance);
+                    if (state != ScaleSetService.InstanceState.CHANGING || retry == maxRetryCount) {
+                        return state == ScaleSetService.InstanceState.RUNNING;
+                    }
+                    LOGGER.log(Level.FINE, "Scale set instance {0} is still changing, waiting", instance);
+                    final int waitSeconds = 10;
+                    Thread.sleep(TimeUnit.SECONDS.toMillis(waitSeconds));
+                }
             } catch (RuntimeException e) {
+                throw AzureCloudException.create(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 throw AzureCloudException.create(e);
             }
         }
         VMStatus status = getVirtualMachineStatus(agent.getNodeName(), agent.getResourceGroupName());
-        // Change to 20 minutes. It takes around 10 minutes in A0.
-        final int maxRetryCount = 120;
         int currentRetryCount = 0;
         //When launching Windows via SSH, this function will be executed before extension done.
         //Thus status will be "Updating".

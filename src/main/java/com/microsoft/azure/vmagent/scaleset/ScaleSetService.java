@@ -327,19 +327,40 @@ public class ScaleSetService {
     }
 
     /**
-     * @return whether the instance exists, is provisioned and is running, so that an agent can be connected to it
+     * The state of an instance, as far as connecting an agent to it goes.
      */
-    public boolean isRunning(ScaleSetInstance instance) {
+    public enum InstanceState {
+        /** Provisioned and running. */
+        RUNNING,
+        /** Still being created, updated or started. */
+        CHANGING,
+        /** Gone, failed, or stopped. */
+        NOT_RUNNING
+    }
+
+    /**
+     * @return the state of the instance
+     */
+    public InstanceState state(ScaleSetInstance instance) {
         VirtualMachineScaleSetVM vm = getInstance(instance);
         if (vm == null) {
-            return false;
+            return InstanceState.NOT_RUNNING;
         }
         VirtualMachineScaleSetVMInner inner = vm.innerModel();
-        if (inner != null && inner.provisioningState() != null
-                && !"Succeeded".equalsIgnoreCase(inner.provisioningState())) {
-            return false;
+        String provisioning = inner == null ? null : inner.provisioningState();
+        if ("Creating".equalsIgnoreCase(provisioning) || "Updating".equalsIgnoreCase(provisioning)) {
+            return InstanceState.CHANGING;
         }
-        return PowerState.RUNNING.equals(vm.powerState());
+        if (provisioning != null && !"Succeeded".equalsIgnoreCase(provisioning)) {
+            return InstanceState.NOT_RUNNING;
+        }
+        PowerState power = vm.powerState();
+        if (PowerState.RUNNING.equals(power)) {
+            return InstanceState.RUNNING;
+        }
+        // no power state yet, before the instance view has one
+        return power == null || PowerState.STARTING.equals(power)
+                ? InstanceState.CHANGING : InstanceState.NOT_RUNNING;
     }
 
     /**
