@@ -1,5 +1,10 @@
 package com.microsoft.azure.vmagent.util;
 
+import static java.net.HttpURLConnection.HTTP_MOVED_PERM;
+import static java.net.HttpURLConnection.HTTP_MOVED_TEMP;
+import static java.net.HttpURLConnection.HTTP_OK;
+import static java.net.HttpURLConnection.HTTP_SEE_OTHER;
+
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
@@ -19,6 +24,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -40,8 +47,12 @@ import org.jenkinsci.plugins.plaincredentials.StringCredentials;
  */
 public final class InitScriptFetcher {
 
+    private static final int HTTP_PERMANENT_REDIRECT = 308;
+    private static final int HTTP_TEMPORARY_REDIRECT = 307;
+    private static final int HTTP_PORT = 80;
+    private static final int HTTPS_PORT = 443;
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
-    private static final int HTTP_OK = 200;
+    private static final int MAX_REDIRECTS = 5;
     /** Far more than any initialization script, so that a wrong URL can't fill the controller's memory. */
     static final int MAX_SIZE = 1024 * 1024;
 
@@ -56,18 +67,40 @@ public final class InitScriptFetcher {
      * @throws IOException if it can't be fetched
      */
     public static String fetch(String url, String credentialsId) throws IOException {
-        HttpRequest request = request(url, credentials(credentialsId));
+        StandardCredentials credentials = credentials(credentialsId);
+        URI uri = uri(url, credentials);
+        url = display(uri);
+        // redirects are followed here, so that the credentials are only sent to the host they are for
+        HttpClient client = ProxyConfiguration.newHttpClientBuilder()
+                .connectTimeout(TIMEOUT)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
         try {
             HttpResponse<InputStream> response;
-            try {
-                response = ProxyConfiguration.newHttpClientBuilder()
-                        .connectTimeout(TIMEOUT)
-                        .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
-                        .build()
-                        .send(request, HttpResponse.BodyHandlers.ofInputStream());
-            } catch (IOException e) {
-                // such as a connection failure, whose message can be empty and doesn't name the URL
-                throw new IOException("Could not fetch the initialization script from " + url + ": " + e, e);
+            for (int redirects = 0;; redirects++) {
+                try {
+                    response = client.send(request(uri, credentials), HttpResponse.BodyHandlers.ofInputStream());
+                } catch (IOException e) {
+                    // such as a connection failure, whose message can be empty and doesn't name the URL
+                    throw new IOException("Could not fetch the initialization script from " + url + ": " + e, e);
+                }
+                URI next = redirect(uri, response);
+                if (next == null) {
+                    break;
+                }
+                response.body().close();
+                if (redirects == MAX_REDIRECTS) {
+                    throw new IOException("Fetching the initialization script from " + url
+                            + " was redirected too many times");
+                }
+                if (!"https".equalsIgnoreCase(next.getScheme()) && "https".equalsIgnoreCase(uri.getScheme())) {
+                    throw new IOException("Fetching the initialization script from " + url
+                            + " was redirected from HTTPS to " + display(next));
+                }
+                if (!sameOrigin(uri, next)) {
+                    credentials = null;
+                }
+                uri = next;
             }
             try (InputStream body = response.body()) {
                 if (response.statusCode() != HTTP_OK) {
@@ -90,6 +123,44 @@ public final class InitScriptFetcher {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted fetching the initialization script from " + url, e);
         }
+    }
+
+    /** @return where the response redirects to, or null if it isn't a redirect */
+    static URI redirect(URI from, HttpResponse<?> response) throws IOException {
+        int status = response.statusCode();
+        boolean redirect = status == HTTP_MOVED_PERM || status == HTTP_MOVED_TEMP || status == HTTP_SEE_OTHER
+                || status == HTTP_TEMPORARY_REDIRECT || status == HTTP_PERMANENT_REDIRECT;
+        String location = redirect ? response.headers().firstValue("Location").orElse(null) : null;
+        if (location == null) {
+            return null;
+        }
+        try {
+            return from.resolve(new URI(location));
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            throw new IOException("Fetching the initialization script from " + display(from)
+                    + " was redirected to an invalid URL", e);
+        }
+    }
+
+    static boolean sameOrigin(URI a, URI b) {
+        return a.getScheme().equalsIgnoreCase(b.getScheme()) && a.getHost().equalsIgnoreCase(b.getHost())
+                && port(a) == port(b);
+    }
+
+    private static int port(URI uri) {
+        if (uri.getPort() != -1) {
+            return uri.getPort();
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) ? HTTPS_PORT : HTTP_PORT;
+    }
+
+    /**
+     * @return the URL without its query, fragment and user information, such as a SAS token, to put in messages
+     */
+    static String display(URI uri) {
+        String host = uri.getHost() == null ? "" : uri.getHost();
+        return uri.getScheme() + "://" + host + (uri.getPort() == -1 ? "" : ":" + uri.getPort())
+                + (uri.getRawPath() == null ? "" : uri.getRawPath());
     }
 
     /**
@@ -181,6 +252,13 @@ public final class InitScriptFetcher {
             return FormValidation.ok();
         }
         String url = value.trim().toLowerCase(Locale.ROOT);
+        try {
+            if (new URI(value.trim()).getHost() == null) {
+                return FormValidation.error(Messages.Init_Script_Url_Invalid());
+            }
+        } catch (URISyntaxException e) {
+            return FormValidation.error(Messages.Init_Script_Url_Invalid());
+        }
         if (url.startsWith("https://")) {
             return FormValidation.ok();
         }
@@ -191,19 +269,38 @@ public final class InitScriptFetcher {
     }
 
     /**
-     * Builds the request, refusing to send a credential other than over HTTPS.
+     * @return the URL, refusing one that can't be fetched, or that would send a credential other than over HTTPS
      */
-    static HttpRequest request(String url, StandardCredentials credentials) throws IOException {
+    static URI uri(String url, StandardCredentials credentials) throws IOException {
         URI uri;
         try {
-            uri = URI.create(url.trim());
-        } catch (IllegalArgumentException e) {
-            throw new IOException("The initialization script URL is not valid: " + url, e);
+            uri = new URI(url.trim());
+        } catch (URISyntaxException e) {
+            // the whole URL can hold a secret, such as a SAS token
+            throw new IOException("The initialization script URL is not valid", e);
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if (!scheme.equals("https") && !(scheme.equals("http") && credentials == null)) {
             throw new IOException("The initialization script URL must use HTTPS"
-                    + (scheme.equals("http") ? " to send a credential" : "") + ": " + url);
+                    + (scheme.equals("http") ? " to send a credential" : "") + ": " + display(uri));
+        }
+        if (uri.getHost() == null) {
+            throw new IOException("The initialization script URL has no host: " + display(uri));
+        }
+        return uri;
+    }
+
+    /**
+     * Builds the request, refusing to send a credential other than over HTTPS.
+     */
+    static HttpRequest request(String url, StandardCredentials credentials) throws IOException {
+        return request(uri(url, credentials), credentials);
+    }
+
+    private static HttpRequest request(URI uri, StandardCredentials credentials) throws IOException {
+        if (credentials != null && !"https".equalsIgnoreCase(uri.getScheme())) {
+            throw new IOException("The initialization script URL must use HTTPS to send a credential: "
+                    + display(uri));
         }
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri).timeout(TIMEOUT).GET();
         try {

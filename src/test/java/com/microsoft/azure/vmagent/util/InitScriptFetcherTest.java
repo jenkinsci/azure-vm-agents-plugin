@@ -12,9 +12,11 @@ import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.sun.net.httpserver.HttpServer;
+import hudson.util.FormValidation;
 import hudson.util.Secret;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
@@ -166,5 +168,54 @@ class InitScriptFetcherTest {
                 () -> InitScriptFetcher.fetch("http://127.0.0.1:1/init.sh", null));
 
         assertThat(e.getMessage(), containsString("http://127.0.0.1:1/init.sh"));
+    }
+
+    @Test
+    void redirectsAreFollowed(JenkinsRule j) throws Exception {
+        HttpServer server = server("echo moved".getBytes(StandardCharsets.UTF_8));
+        server.createContext("/old.sh", exchange -> {
+            exchange.getResponseHeaders().add("Location", "/init.sh");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        try {
+            assertThat(InitScriptFetcher.fetch("http://127.0.0.1:" + server.getAddress().getPort() + "/old.sh",
+                    null), is("echo moved"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void credentialsAreOnlyKeptForRedirectsToTheSameHost() throws Exception {
+        URI from = new URI("https://raw.example.com/org/init.sh");
+
+        assertThat(InitScriptFetcher.sameOrigin(from, new URI("https://RAW.example.com:443/other.sh")), is(true));
+        assertThat(InitScriptFetcher.sameOrigin(from, new URI("https://objects.example.net/init.sh")), is(false));
+        assertThat(InitScriptFetcher.sameOrigin(from, new URI("https://raw.example.com:8443/init.sh")), is(false));
+        assertThat(InitScriptFetcher.sameOrigin(from, new URI("http://raw.example.com/init.sh")), is(false));
+    }
+
+    @Test
+    void messagesDoNotShowATokenInTheUrl(JenkinsRule j) throws Exception {
+        HttpServer server = server(new byte[0]);
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/missing.sh?sv=2024&sig=s3cret";
+            IOException e = assertThrows(IOException.class, () -> InitScriptFetcher.fetch(url, null));
+
+            assertThat(e.getMessage(), containsString("/missing.sh returned HTTP 404"));
+            assertThat(e.getMessage(), not(containsString("s3cret")));
+        } finally {
+            server.stop(0);
+        }
+        assertThat(InitScriptFetcher.display(new URI("https://me:pw@store.example.com/c/init.sh?sig=s3cret#x")),
+                is("https://store.example.com/c/init.sh"));
+    }
+
+    @Test
+    void urlsThatCannotBeFetchedAreRefusedInTheForm() {
+        assertThat(InitScriptFetcher.check("https:///init.sh", null).kind, is(FormValidation.Kind.ERROR));
+        assertThat(InitScriptFetcher.check("https://example.com/a b", null).kind, is(FormValidation.Kind.ERROR));
+        assertThat(InitScriptFetcher.check("https://example.com/init.sh", null).kind, is(FormValidation.Kind.OK));
     }
 }
