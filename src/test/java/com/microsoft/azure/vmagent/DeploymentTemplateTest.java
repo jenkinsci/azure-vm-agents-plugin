@@ -316,6 +316,13 @@ class DeploymentTemplateTest {
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
                             performanceDisk(64, new UltraDisk(), 5000, null)));
                 })),
+                // an ephemeral OS disk isn't a managed disk, so only the data disks are encrypted with the set
+                of("linux-ephemeral-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
+                    t.setEphemeralOSDisk(new EphemeralOSDisk());
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
+                })),
                 // a marketplace image's own data disks get the set too, and the template's go after them
                 of("marketplace-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
                     t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"

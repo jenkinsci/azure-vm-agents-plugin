@@ -66,8 +66,10 @@ public final class TemplateUtil {
     public static boolean canStartAgainFor(@CheckForNull AzureVMAgentTemplate deployedWith,
                                            AzureVMAgentTemplate template) {
         return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix())
-                // nor the disks it has, or their type and performance
-                && dataDisks(deployedWith).equals(dataDisks(template));
+                && dataDisks(deployedWith).equals(dataDisks(template))
+                && StringUtils.equalsIgnoreCase(
+                        Util.fixEmptyAndTrim(deployedWith == null ? null : deployedWith.getDiskEncryptionSetId()),
+                        Util.fixEmptyAndTrim(template.getDiskEncryptionSetId()));
     }
 
     private static List<DataDisk> dataDisks(@CheckForNull AzureVMAgentTemplate template) {
