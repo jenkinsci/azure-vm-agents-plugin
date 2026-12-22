@@ -67,6 +67,23 @@ class TemplateUtilTest {
         assertThat(TemplateUtil.checkSame(stored, saved), is(true));
     }
 
+    @Test
+    void aStoppedVMCantBeStartedAgainForATemplateWithOtherDataDisks(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate deployedWith = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        deployedWith.setDataDisks(List.of(ultraDisk(5000)));
+        AzureVMAgentTemplate template = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        template.setDataDisks(List.of(ultraDisk(5000)));
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+
+        // starting it again wouldn't change the performance of its disks
+        template.setDataDisks(List.of(ultraDisk(8000)));
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
+        template.setDataDisks(null);
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
+        deployedWith.setDataDisks(List.of());
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+    }
+
     private static DataDisk ultraDisk(int iops) {
         DataDisk disk = new DataDisk(64);
         UltraDisk type = new UltraDisk();

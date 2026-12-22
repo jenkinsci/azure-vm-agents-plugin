@@ -320,6 +320,8 @@ DATA_DISK_TYPES = {
     "standard_lrs": ("standardHDD", True),
     "standardssd_lrs": ("standardSSD", True),
     "premium_lrs": ("premiumSSD", True),
+    "standardssd_zrs": ("standardSSD", True),
+    "premium_zrs": ("premiumSSD", True),
     "premiumv2_lrs": ("premiumSSDv2", False),
     "ultrassd_lrs": ("ultraDisk", False),
 }
@@ -344,6 +346,8 @@ def migrate_data_disk(disk, new_map, name, log):
     settings = new_map()
     if cached:
         copy_if_set(disk, "diskCache", settings)
+        if sku.lower().endswith("_zrs"):
+            settings["zoneRedundant"] = True
     else:
         copy_if_set(disk, "iops", settings)
         copy_if_set(disk, "throughputMBps", settings)

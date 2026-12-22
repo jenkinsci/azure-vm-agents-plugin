@@ -1,6 +1,7 @@
 package com.microsoft.azure.vmagent.disktype;
 
 import com.azure.resourcemanager.compute.models.DiskSkuTypes;
+import com.azure.resourcemanager.compute.models.DiskStorageAccountTypes;
 import hudson.Extension;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -8,7 +9,7 @@ import org.kohsuke.stapler.DataBoundConstructor;
 /**
  * Standard SSD disks.
  */
-public class StandardSSD extends CachedDataDiskType {
+public class StandardSSD extends ZoneRedundantDataDiskType {
 
     private static final long serialVersionUID = 1L;
 
@@ -18,7 +19,8 @@ public class StandardSSD extends CachedDataDiskType {
 
     @Override
     public String getSku() {
-        return DiskSkuTypes.STANDARD_SSD_LRS.toString();
+        return isZoneRedundant() ? DiskStorageAccountTypes.STANDARD_SSD_ZRS.toString()
+                : DiskSkuTypes.STANDARD_SSD_LRS.toString();
     }
 
     @Extension(ordinal = DataDiskType.ORDER_STANDARDSSD)
@@ -26,7 +28,7 @@ public class StandardSSD extends CachedDataDiskType {
     public static class DescriptorImpl extends CachedDataDiskTypeDescriptor {
         @Override
         public String getDisplayName() {
-            return "Standard SSD (StandardSSD_LRS)";
+            return "Standard SSD";
         }
     }
 }

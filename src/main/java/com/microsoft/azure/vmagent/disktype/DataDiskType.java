@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent.disktype;
 
 import com.azure.resourcemanager.compute.models.CachingTypes;
 import com.azure.resourcemanager.compute.models.DiskSkuTypes;
+import com.azure.resourcemanager.compute.models.DiskStorageAccountTypes;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.model.AbstractDescribableImpl;
 import hudson.model.Descriptor;
@@ -53,6 +54,7 @@ public abstract class DataDiskType extends AbstractDescribableImpl<DataDiskType>
 
     /**
      * @return the type of a disk configured before disk types, by its SKU; a Standard HDD disk if it had none
+     *     or one that isn't known
      */
     public static DataDiskType of(@CheckForNull String sku, @CheckForNull String diskCache, @CheckForNull Integer iops,
                                   @CheckForNull Integer throughputMBps) {
@@ -68,10 +70,17 @@ public abstract class DataDiskType extends AbstractDescribableImpl<DataDiskType>
             performance.setThroughputMBps(throughputMBps);
             return performance;
         }
-        if (DiskSkuTypes.PREMIUM_LRS.toString().equalsIgnoreCase(sku)) {
-            cached = new PremiumSSD();
-        } else if (DiskSkuTypes.STANDARD_SSD_LRS.toString().equalsIgnoreCase(sku)) {
-            cached = new StandardSSD();
+        ZoneRedundantDataDiskType redundant = null;
+        if (DiskSkuTypes.PREMIUM_LRS.toString().equalsIgnoreCase(sku)
+                || DiskStorageAccountTypes.PREMIUM_ZRS.toString().equalsIgnoreCase(sku)) {
+            redundant = new PremiumSSD();
+        } else if (DiskSkuTypes.STANDARD_SSD_LRS.toString().equalsIgnoreCase(sku)
+                || DiskStorageAccountTypes.STANDARD_SSD_ZRS.toString().equalsIgnoreCase(sku)) {
+            redundant = new StandardSSD();
+        }
+        if (redundant != null) {
+            redundant.setZoneRedundant(StringUtils.endsWithIgnoreCase(sku, "_ZRS"));
+            cached = redundant;
         } else {
             cached = new StandardHDD();
         }
@@ -82,6 +91,7 @@ public abstract class DataDiskType extends AbstractDescribableImpl<DataDiskType>
     @Override
     public boolean equals(Object o) {
         return o instanceof DataDiskType other && getClass() == other.getClass()
+                && StringUtils.equals(getSku(), other.getSku())
                 && StringUtils.equals(getDiskCache(), other.getDiskCache())
                 && Objects.equals(getIops(), other.getIops())
                 && Objects.equals(getThroughputMBps(), other.getThroughputMBps());

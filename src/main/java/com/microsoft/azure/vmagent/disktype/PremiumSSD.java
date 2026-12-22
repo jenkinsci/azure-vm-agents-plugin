@@ -1,6 +1,7 @@
 package com.microsoft.azure.vmagent.disktype;
 
 import com.azure.resourcemanager.compute.models.DiskSkuTypes;
+import com.azure.resourcemanager.compute.models.DiskStorageAccountTypes;
 import hudson.Extension;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -8,7 +9,7 @@ import org.kohsuke.stapler.DataBoundConstructor;
 /**
  * Premium SSD disks.
  */
-public class PremiumSSD extends CachedDataDiskType {
+public class PremiumSSD extends ZoneRedundantDataDiskType {
 
     private static final long serialVersionUID = 1L;
 
@@ -18,7 +19,7 @@ public class PremiumSSD extends CachedDataDiskType {
 
     @Override
     public String getSku() {
-        return DiskSkuTypes.PREMIUM_LRS.toString();
+        return isZoneRedundant() ? DiskStorageAccountTypes.PREMIUM_ZRS.toString() : DiskSkuTypes.PREMIUM_LRS.toString();
     }
 
     @Extension(ordinal = DataDiskType.ORDER_PREMIUMSSD)
@@ -26,7 +27,7 @@ public class PremiumSSD extends CachedDataDiskType {
     public static class DescriptorImpl extends CachedDataDiskTypeDescriptor {
         @Override
         public String getDisplayName() {
-            return "Premium SSD (Premium_LRS)";
+            return "Premium SSD";
         }
     }
 }

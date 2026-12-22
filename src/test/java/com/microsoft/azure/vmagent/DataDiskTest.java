@@ -81,6 +81,21 @@ class DataDiskTest {
     }
 
     @Test
+    void aZoneRedundantDiskSavedBeforeDiskTypesKeepsItsSku() {
+        DataDisk disk = (DataDisk) Jenkins.XSTREAM2.fromXML("<com.microsoft.azure.vmagent.DataDisk>"
+                + "<diskSize>64</diskSize><diskCache>ReadOnly</diskCache>"
+                + "<storageAccountType>Premium_ZRS</storageAccountType></com.microsoft.azure.vmagent.DataDisk>");
+
+        assertThat(disk.getDiskType(), instanceOf(PremiumSSD.class));
+        assertThat(disk.getDiskType().getSku(), is("Premium_ZRS"));
+        assertThat(disk.getDiskType().getDiskCache(), is("ReadOnly"));
+        assertThat(new DataDisk(64, null, "StandardSSD_ZRS").getDiskType().getSku(), is("StandardSSD_ZRS"));
+        assertThat(new DataDisk(64, null, "StandardSSD_LRS").getDiskType().getSku(), is("StandardSSD_LRS"));
+        // the same type, but zone redundant, is another disk
+        assertThat(new DataDisk(64, null, "Premium_ZRS"), not(new DataDisk(64, null, "Premium_LRS")));
+    }
+
+    @Test
     void aDiskSavedBeforeDiskTypesIsReadWithTheTypeOfItsSku() {
         DataDisk disk = (DataDisk) Jenkins.XSTREAM2.fromXML("<com.microsoft.azure.vmagent.DataDisk>"
                 + "<diskSize>64</diskSize><diskCache>ReadOnly</diskCache>"

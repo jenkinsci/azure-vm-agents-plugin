@@ -1,0 +1,7 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:st="jelly:stapler">
+  <st:include page="config.jelly" class="com.microsoft.azure.vmagent.disktype.CachedDataDiskType"/>
+  <f:entry field="zoneRedundant">
+    <f:checkbox title="${%Zone_Redundant}"/>
+  </f:entry>
+</j:jelly>

@@ -62,11 +62,13 @@ public final class TemplateUtil {
      */
     public static boolean canStartAgainFor(@CheckForNull AzureVMAgentTemplate deployedWith,
                                            AzureVMAgentTemplate template) {
-        return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix());
+        return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix())
+                // nor the disks it has, or their type and performance
+                && dataDisks(deployedWith).equals(dataDisks(template));
     }
 
-    private static List<DataDisk> dataDisks(AzureVMAgentTemplate template) {
-        return template.getDataDisks() == null ? List.of() : template.getDataDisks();
+    private static List<DataDisk> dataDisks(@CheckForNull AzureVMAgentTemplate template) {
+        return template == null || template.getDataDisks() == null ? List.of() : template.getDataDisks();
     }
 
     /**
