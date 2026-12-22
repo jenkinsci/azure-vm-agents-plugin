@@ -95,12 +95,15 @@ public final class ScaleSetInstanceRegistry {
      *
      * @param scaleSetId the unique ID of the scale set
      * @param before     the IDs of its instances before the scale out
+     * @param keep       whether the instances it adds are kept if it fails, for the template's "keep failed
+     *                   deployments" setting; recorded now, as it may be found to have failed after a restart
      */
     public synchronized PendingScaleOut startScaleOut(String cloudName, String templateName, String resourceGroup,
                                                       String scaleSetName, @CheckForNull String scaleSetId,
-                                                      Set<String> before) {
+                                                      Set<String> before, boolean keep) {
         PendingScaleOut scaleOut = new PendingScaleOut(cloudName, templateName, resourceGroup, scaleSetName,
                 scaleSetId, before, System.currentTimeMillis());
+        scaleOut.keep = keep;
         pendingScaleOuts().add(scaleOut);
         save();
         return scaleOut;
@@ -119,12 +122,9 @@ public final class ScaleSetInstanceRegistry {
      * Gives up on a scale out that failed, or whose instances could not be found, leaving it for the clean up, which
      * finds the instances it added once Azure has finished with the scale set: a scale out that timed out can still
      * add some.
-     *
-     * @param keep whether the instances it added are kept, for the template's "keep failed deployments" setting
      */
-    public synchronized void abandon(PendingScaleOut scaleOut, boolean keep) {
+    public synchronized void abandon(PendingScaleOut scaleOut) {
         scaleOut.running = false;
-        scaleOut.keep = keep;
         if (pendingScaleOuts().contains(scaleOut)) {
             save();
         }

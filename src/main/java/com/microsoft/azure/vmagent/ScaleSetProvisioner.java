@@ -110,7 +110,8 @@ class ScaleSetProvisioner {
             added = service().scaleOut(resourceGroup, scaleSet.getName(), count,
                     Duration.ofSeconds(cloud.getDeploymentTimeout()),
                     (scaleSetId, before) -> pending.add(registry.startScaleOut(cloud.getCloudName(),
-                            template.getTemplateName(), resourceGroup, scaleSet.getName(), scaleSetId, before)),
+                            template.getTemplateName(), resourceGroup, scaleSet.getName(), scaleSetId, before,
+                            template.isKeepFailedDeployments())),
                     instances -> {
                         found.addAll(instances);
                         registry.register(cloud.getCloudName(), template.getTemplateName(), instances);
@@ -127,10 +128,10 @@ class ScaleSetProvisioner {
             remaining.set(kept);
             // Azure can still add instances after a scale out that timed out, and the instances may not have been
             // listed at all: the clean up finds them once Azure has finished, keeping them as these are kept
-            pending.forEach(scaleOut -> registry.abandon(scaleOut, template.isKeepFailedDeployments()));
+            pending.forEach(registry::abandon);
             throw e;
         } catch (RuntimeException e) {
-            pending.forEach(scaleOut -> registry.abandon(scaleOut, template.isKeepFailedDeployments()));
+            pending.forEach(registry::abandon);
             throw e;
         }
         // such as an instance Azure added back for one deleted while the scale set was scaled out

@@ -251,7 +251,7 @@ class ScaleSetCleanUpTest {
     @Test
     void theInstancesOfAScaleOutJenkinsStoppedDuringAreFoundAndDeleted() {
         ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
-        registry.abandon(registry.startScaleOut("azure", "vmss", "vmss-rg", "agents", null, Set.of("0")), false);
+        registry.abandon(registry.startScaleOut("azure", "vmss", "vmss-rg", "agents", null, Set.of("0"), false));
         // 0 was there before, 1 was added by the scale out, 2 by one that finished
         registry.register("azure", "vmss", List.of(instance("2")));
         instancesInAzure("0", "1", "2");

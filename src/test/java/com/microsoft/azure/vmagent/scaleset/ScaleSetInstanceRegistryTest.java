@@ -66,9 +66,9 @@ class ScaleSetInstanceRegistryTest {
         File file = new File(dir, "instances.xml");
         ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(file);
         ScaleSetInstanceRegistry.PendingScaleOut running = registry.startScaleOut("azure", "linux", "vmss-rg",
-                "agents", "set-1", Set.of("0"));
+                "agents", "set-1", Set.of("0"), false);
         ScaleSetInstanceRegistry.PendingScaleOut finished = registry.startScaleOut("azure", "linux", "vmss-rg",
-                "agents", "set-1", Set.of("0", "1"));
+                "agents", "set-1", Set.of("0", "1"), false);
         registry.register("azure", "linux", List.of(SECOND), finished);
         assertThat(registry.getAbandonedScaleOuts(), empty());
 
@@ -92,9 +92,9 @@ class ScaleSetInstanceRegistryTest {
     void aScaleOutWhoseInstancesCouldNotBeListedIsAbandoned(JenkinsRule j) {
         ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
         ScaleSetInstanceRegistry.PendingScaleOut scaleOut = registry.startScaleOut("azure", "linux", "vmss-rg",
-                "agents", null, Set.of());
+                "agents", null, Set.of(), false);
 
-        registry.abandon(scaleOut, false);
+        registry.abandon(scaleOut);
 
         assertThat(registry.getAbandonedScaleOuts(), contains(scaleOut));
     }
@@ -103,22 +103,35 @@ class ScaleSetInstanceRegistryTest {
     void theInstancesOfAFailedScaleOutOfATemplateThatKeepsThemAreKept(JenkinsRule j) {
         ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
         ScaleSetInstanceRegistry.PendingScaleOut scaleOut = registry.startScaleOut("azure", "linux", "vmss-rg",
-                "agents", null, Set.of());
+                "agents", null, Set.of(), true);
 
-        registry.abandon(scaleOut, true);
+        registry.abandon(scaleOut);
         registry.resolve(scaleOut, List.of(FIRST));
 
         assertThat(registry.getEntries().get(0).isKept(), is(true));
     }
 
     @Test
+    void theInstancesOfAScaleOutCutShortByARestartAreKeptForATemplateThatKeepsThem(JenkinsRule j,
+                                                                                  @TempDir File dir) {
+        File file = new File(dir, "instances.xml");
+        new ScaleSetInstanceRegistry(file).startScaleOut("azure", "linux", "vmss-rg", "agents", "set-1", Set.of(),
+                true);
+
+        ScaleSetInstanceRegistry restarted = new ScaleSetInstanceRegistry(file);
+        restarted.resolve(restarted.getAbandonedScaleOuts().get(0), List.of(FIRST));
+
+        assertThat(restarted.getEntries().get(0).isKept(), is(true));
+    }
+
+    @Test
     void aFinishedScaleOutIsForgotten(JenkinsRule j) {
         ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
         ScaleSetInstanceRegistry.PendingScaleOut scaleOut = registry.startScaleOut("azure", "linux", "vmss-rg",
-                "agents", null, Set.of());
+                "agents", null, Set.of(), false);
 
         registry.finish(scaleOut);
-        registry.abandon(scaleOut, false);
+        registry.abandon(scaleOut);
 
         assertThat(registry.getAbandonedScaleOuts(), empty());
     }
