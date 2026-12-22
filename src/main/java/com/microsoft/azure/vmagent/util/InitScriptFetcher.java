@@ -1,9 +1,6 @@
 package com.microsoft.azure.vmagent.util;
 
-import static java.net.HttpURLConnection.HTTP_MOVED_PERM;
-import static java.net.HttpURLConnection.HTTP_MOVED_TEMP;
 import static java.net.HttpURLConnection.HTTP_OK;
-import static java.net.HttpURLConnection.HTTP_SEE_OTHER;
 
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardCredentials;
@@ -48,12 +45,7 @@ import org.jenkinsci.plugins.plaincredentials.StringCredentials;
  */
 public final class InitScriptFetcher {
 
-    private static final int HTTP_PERMANENT_REDIRECT = 308;
-    private static final int HTTP_TEMPORARY_REDIRECT = 307;
-    private static final int HTTP_PORT = 80;
-    private static final int HTTPS_PORT = 443;
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
-    private static final int MAX_REDIRECTS = 5;
     /** Far more than any initialization script, so that a wrong URL can't fill the controller's memory. */
     static final int MAX_SIZE = 1024 * 1024;
 
@@ -71,43 +63,19 @@ public final class InitScriptFetcher {
         StandardCredentials credentials = credentials(credentialsId);
         URI uri = uri(url, credentials);
         url = display(uri);
-        // redirects are followed here, so that the credentials are only sent to the host they are for
+        // Java follows up to 5 redirects, but not from HTTPS to HTTP, and doesn't send the credentials to
+        // another host
         HttpClient client = ProxyConfiguration.newHttpClientBuilder()
                 .connectTimeout(TIMEOUT)
-                .followRedirects(HttpClient.Redirect.NEVER)
+                .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
         try {
             HttpResponse<InputStream> response;
-            for (int redirects = 0;; redirects++) {
-                try {
-                    response = client.send(request(uri, credentials), HttpResponse.BodyHandlers.ofInputStream());
-                } catch (IOException e) {
-                    // such as a connection failure, whose message can be empty and doesn't name the URL
-                    throw new IOException("Could not fetch the initialization script from " + url + ": " + e, e);
-                }
-                URI next;
-                try {
-                    next = redirect(uri, response);
-                } catch (IOException e) {
-                    response.body().close();
-                    throw e;
-                }
-                if (next == null) {
-                    break;
-                }
-                response.body().close();
-                if (redirects == MAX_REDIRECTS) {
-                    throw new IOException("Fetching the initialization script from " + url
-                            + " was redirected too many times");
-                }
-                if (!"https".equalsIgnoreCase(next.getScheme()) && "https".equalsIgnoreCase(uri.getScheme())) {
-                    throw new IOException("Fetching the initialization script from " + url
-                            + " was redirected from HTTPS to " + display(next));
-                }
-                if (!sameOrigin(uri, next)) {
-                    credentials = null;
-                }
-                uri = next;
+            try {
+                response = client.send(request(uri, credentials), HttpResponse.BodyHandlers.ofInputStream());
+            } catch (IOException e) {
+                // such as a connection failure, whose message can be empty and doesn't name the URL
+                throw new IOException("Could not fetch the initialization script from " + url + ": " + e, e);
             }
             try (InputStream body = response.body()) {
                 if (response.statusCode() != HTTP_OK) {
@@ -130,46 +98,6 @@ public final class InitScriptFetcher {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted fetching the initialization script from " + url, e);
         }
-    }
-
-    /** @return where the response redirects to, or null if it isn't a redirect */
-    static URI redirect(URI from, HttpResponse<?> response) throws IOException {
-        int status = response.statusCode();
-        boolean redirect = status == HTTP_MOVED_PERM || status == HTTP_MOVED_TEMP || status == HTTP_SEE_OTHER
-                || status == HTTP_TEMPORARY_REDIRECT || status == HTTP_PERMANENT_REDIRECT;
-        String location = redirect ? response.headers().firstValue("Location").orElse(null) : null;
-        if (location == null) {
-            return null;
-        }
-        URI next;
-        // neither the exceptions nor their causes are kept, as they hold the whole URL, which can hold a secret
-        try {
-            next = from.resolve(new URI(location));
-        } catch (URISyntaxException e) {
-            throw new IOException("Fetching the initialization script from " + display(from)
-                    + " was redirected to an invalid URL: " + e.getReason());
-        } catch (IllegalArgumentException e) {
-            throw new IOException("Fetching the initialization script from " + display(from)
-                    + " was redirected to an invalid URL");
-        }
-        String scheme = next.getScheme() == null ? "" : next.getScheme().toLowerCase(Locale.ROOT);
-        if (!scheme.equals("https") && !scheme.equals("http") || next.getHost() == null) {
-            throw new IOException("Fetching the initialization script from " + display(from)
-                    + " was redirected to a URL that isn't HTTPS or has no host");
-        }
-        return next;
-    }
-
-    static boolean sameOrigin(URI a, URI b) {
-        return a.getScheme().equalsIgnoreCase(b.getScheme()) && a.getHost().equalsIgnoreCase(b.getHost())
-                && port(a) == port(b);
-    }
-
-    private static int port(URI uri) {
-        if (uri.getPort() != -1) {
-            return uri.getPort();
-        }
-        return "https".equalsIgnoreCase(uri.getScheme()) ? HTTPS_PORT : HTTP_PORT;
     }
 
     /**

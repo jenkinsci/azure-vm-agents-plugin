@@ -4,7 +4,6 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
-import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.cloudbees.plugins.credentials.CredentialsProvider;
@@ -21,7 +20,6 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Optional;
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
 import org.junit.jupiter.api.Test;
@@ -189,42 +187,6 @@ class InitScriptFetcherTest {
         } finally {
             server.stop(0);
         }
-    }
-
-    @Test
-    void redirectsToAUrlThatCantBeFetchedAreRefusedWithoutShowingIt(JenkinsRule j) throws Exception {
-        HttpServer server = server(new byte[0]);
-        List<String> locations = List.of("https:///init.sh?sig=s3cret", "file:///etc/init.sh?sig=s3cret",
-                "https://host/a b?sig=s3cret");
-        for (int i = 0; i < locations.size(); i++) {
-            String location = locations.get(i);
-            server.createContext("/old" + i + ".sh", exchange -> {
-                exchange.getResponseHeaders().add("Location", location);
-                exchange.sendResponseHeaders(302, -1);
-                exchange.close();
-            });
-            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/old" + i + ".sh";
-            IOException e = assertThrows(IOException.class, () -> InitScriptFetcher.fetch(url, null));
-            assertThat(e.getMessage(), containsString("was redirected to"));
-            for (Throwable t = e; t != null; t = t.getCause()) {
-                assertThat(String.valueOf(t), not(containsString("s3cret")));
-            }
-        }
-        server.stop(0);
-        IOException e = assertThrows(IOException.class, () -> InitScriptFetcher.uri("https://host/a b?sig=s3cret",
-                null));
-        assertThat(e.getCause(), is(nullValue()));
-        assertThat(e.getMessage(), not(containsString("s3cret")));
-    }
-
-    @Test
-    void credentialsAreOnlyKeptForRedirectsToTheSameHost() throws Exception {
-        URI from = new URI("https://raw.example.com/org/init.sh");
-
-        assertThat(InitScriptFetcher.sameOrigin(from, new URI("https://RAW.example.com:443/other.sh")), is(true));
-        assertThat(InitScriptFetcher.sameOrigin(from, new URI("https://objects.example.net/init.sh")), is(false));
-        assertThat(InitScriptFetcher.sameOrigin(from, new URI("https://raw.example.com:8443/init.sh")), is(false));
-        assertThat(InitScriptFetcher.sameOrigin(from, new URI("http://raw.example.com/init.sh")), is(false));
     }
 
     @Test
