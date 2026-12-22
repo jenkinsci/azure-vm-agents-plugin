@@ -15,6 +15,7 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -430,6 +431,30 @@ class ScaleSetServiceTest {
         new ScaleSetService(azure).deleteInstance(new ScaleSetInstance(null, "set-1", "vmss-rg", "agents", "0"));
 
         verify(azure.virtualMachineScaleSets(), never()).deleteInstances(anyString(), anyString(), any(), anyBoolean());
+    }
+
+    @Test
+    void aScaleOutWaitsForAnEarlierOneThatAzureIsStillDoing() throws Exception {
+        when(scaleSet.innerModel().provisioningState()).thenReturn("Updating", "Updating", "Succeeded");
+        // the instance an earlier scale out added late is there before this one starts
+        PagedIterable<VirtualMachineScaleSetVM> first = instances(vm("0"));
+        PagedIterable<VirtualMachineScaleSetVM> second = instances(vm("0"), vm("1"));
+        when(scaleSet.virtualMachines().list()).thenReturn(first, second);
+        when(scaleSets.updateAsync(eq("vmss-rg"), eq("agents"), any()))
+                .thenReturn(Mono.just(new VirtualMachineScaleSetInner()));
+        ScaleSetService service = new ScaleSetService(azure);
+        service.setSettlePoll(Duration.ofMillis(10));
+
+        List<ScaleSetInstance> added = service.scaleOut("vmss-rg", "agents", 1, TIMEOUT, x -> { });
+
+        assertThat(added, contains(new ScaleSetInstance("vmss-rg", "agents", "1")));
+        verify(azure.virtualMachineScaleSets(), times(3)).getByResourceGroup("vmss-rg", "agents");
+
+        // and gives up at the timeout
+        when(scaleSet.innerModel().provisioningState()).thenReturn("Updating");
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> service.scaleOut("vmss-rg", "agents", 1, Duration.ofMillis(50), x -> { }));
+        assertThat(e.getMessage(), containsString("still being changed"));
     }
 
     @Test

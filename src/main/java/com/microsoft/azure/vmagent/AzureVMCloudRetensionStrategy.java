@@ -27,6 +27,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.Descriptor;
 import hudson.model.DescriptorVisibilityFilter;
+import hudson.slaves.OfflineCause;
 import hudson.slaves.RetentionStrategy;
 import java.util.concurrent.Callable;
 import org.jenkinsci.Symbol;
@@ -107,6 +108,14 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
 
         if (canRecycle) {
             canRecycle = keepsScheduledMinimum(agentNode, agent);
+        }
+
+        // a retired agent takes no more builds, so once idle it is taken offline for the clean up to delete, also
+        // when idle agents are kept, and when it connected again after a restart retired it
+        if (!canRecycle && agent.isRetired() && agentNode.isIdle() && agentNode.isOnline()) {
+            LOGGER.log(Level.INFO, "Agent {0} is retired, taking it offline to be deleted", agentNode.getName());
+            agentNode.setTemporaryOfflineCause(new OfflineCause.IdleOfflineCause());
+            return 1;
         }
 
         if (canRecycle) {

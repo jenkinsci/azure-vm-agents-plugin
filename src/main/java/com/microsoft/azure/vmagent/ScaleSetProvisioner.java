@@ -125,7 +125,11 @@ class ScaleSetProvisioner {
                     kept++;
                 }
             }
-            remaining.set(kept);
+            // the agents asked for were counted, and any more instances that are kept are counted here
+            remaining.set(Math.min(kept, count));
+            if (kept > count) {
+                cloud.adjustApproximateVirtualMachineCount(kept - count, template);
+            }
             // Azure can still add instances after a scale out that timed out, and the instances may not have been
             // listed at all: the clean up finds them once Azure has finished, keeping them as these are kept
             pending.forEach(registry::abandon);
@@ -209,9 +213,13 @@ class ScaleSetProvisioner {
                 if (added) {
                     try {
                         Jenkins.get().removeNode(agent);
-                    } catch (IOException removeException) {
+                    } catch (IOException | RuntimeException removeException) {
                         LOGGER.log(Level.SEVERE, "Failure removing Jenkins node for " + agent.getNodeName(),
                                 removeException);
+                        // left for the clean up, which deletes it and its instance, unless failed instances are kept
+                        if (!template.isKeepFailedDeployments()) {
+                            agent.retire(Messages._Agent_Failed_To_Connect());
+                        }
                     }
                 }
                 throw AzureCloudException.create(e);

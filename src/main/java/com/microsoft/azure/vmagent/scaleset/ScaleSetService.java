@@ -57,6 +57,11 @@ public class ScaleSetService {
 
     private final AzureResourceManager azureClient;
 
+    private static final Duration SETTLE_POLL = Duration.ofSeconds(10);
+
+    /** How often a scale out checks whether Azure has finished changing the scale set. */
+    private Duration settlePoll = SETTLE_POLL;
+
     public ScaleSetService(AzureResourceManager azureClient) {
         this.azureClient = azureClient;
     }
@@ -100,7 +105,7 @@ public class ScaleSetService {
             VirtualMachineScaleSet scaleSet;
             Set<String> before;
             try {
-                scaleSet = getScaleSet(resourceGroup, name);
+                scaleSet = whenSettled(resourceGroup, name, timeout);
                 before = vmIds(scaleSet.virtualMachines().list());
             } catch (RuntimeException e) {
                 throw AzureCloudException.create("Could not read scale set " + name, e);
@@ -285,6 +290,34 @@ public class ScaleSetService {
     private static boolean isScaleSetOf(VirtualMachineScaleSet scaleSet, ScaleSetInstance instance) {
         String scaleSetId = instance.getScaleSetId();
         return scaleSetId == null || scaleSetId.equals(uniqueId(scaleSet));
+    }
+
+    void setSettlePoll(Duration settlePoll) {
+        this.settlePoll = settlePoll;
+    }
+
+    /**
+     * @return the scale set once Azure isn't changing it: an earlier scale out that timed out can still be adding
+     *     instances, which would otherwise be taken for this one's
+     */
+    private VirtualMachineScaleSet whenSettled(String resourceGroup, String name, Duration timeout)
+            throws AzureCloudException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        VirtualMachineScaleSet scaleSet = getScaleSet(resourceGroup, name);
+        while (isChanging(scaleSet)) {
+            if (System.nanoTime() - deadline > 0) {
+                throw AzureCloudException.create("Scale set " + name + " is still being changed, such as by an earlier"
+                        + " scale out that timed out");
+            }
+            try {
+                Thread.sleep(settlePoll.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw AzureCloudException.create("Interrupted waiting for scale set " + name, e);
+            }
+            scaleSet = getScaleSet(resourceGroup, name);
+        }
+        return scaleSet;
     }
 
     private VirtualMachineScaleSet getScaleSet(String resourceGroup, String name) {

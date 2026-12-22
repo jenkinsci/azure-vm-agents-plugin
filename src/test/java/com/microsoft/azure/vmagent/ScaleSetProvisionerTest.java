@@ -196,6 +196,22 @@ class ScaleSetProvisionerTest {
     }
 
     @Test
+    void keptInstancesOfAFailedScaleOutBeyondThoseAskedForAreCounted() {
+        template.setKeepFailedDeployments(true);
+        PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
+        PagedIterable<VirtualMachineScaleSetVM> after = instances("0", "1", "2");
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.error(new IllegalStateException("extension failed")));
+
+        assertThrows(AzureCloudException.class,
+                () -> new ScaleSetProvisioner(cloud, template, registry).scaleOut(1));
+
+        // the agent asked for was counted, and the other instance is counted too
+        verify(cloud).adjustApproximateVirtualMachineCount(1, template);
+    }
+
+    @Test
     void theInstancesOfAFailedScaleOutThatStillExistStayCounted() {
         PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
         PagedIterable<VirtualMachineScaleSetVM> after = instances("0", "1", "2");
