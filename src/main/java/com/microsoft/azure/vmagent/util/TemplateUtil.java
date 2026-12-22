@@ -35,6 +35,7 @@ public final class TemplateUtil {
                 && same(a.getOsType(), b.getOsType())
                 && Objects.equals(a.getLauncher(), b.getLauncher())
                 && same(a.getInitScript(), b.getInitScript())
+                && same(a.getDiskEncryptionSetId(), b.getDiskEncryptionSetId())
                 && same(a.getTerminateScript(), b.getTerminateScript())
                 && a.getExecuteInitScriptAsRoot() == b.getExecuteInitScriptAsRoot()
                 && Objects.equals(a.getOperatingSystem(), b.getOperatingSystem())

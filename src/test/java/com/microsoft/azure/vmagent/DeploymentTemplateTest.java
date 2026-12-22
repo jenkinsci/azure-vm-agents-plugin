@@ -257,6 +257,9 @@ class DeploymentTemplateTest {
                         windows(w -> { }), password(), inbound())),
                 // other images
                 of("managed-image-linux", all(image(new ManagedImage(MANAGED_IMAGE_ID)), linux()), customImage()),
+                of("managed-image-disk-encryption-set", all(image(new ManagedImage(MANAGED_IMAGE_ID)), linux(),
+                        t -> t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                                + "Microsoft.Compute/diskEncryptionSets/agents")), customImage()),
                 of("gallery-linux", all(image(gallery(false)), linux()), galleryVersion()),
                 of("gallery-specialized-linux", all(image(gallery(true)), linux()), galleryVersion()),
                 of("vhd-linux", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/agent.vhd")),

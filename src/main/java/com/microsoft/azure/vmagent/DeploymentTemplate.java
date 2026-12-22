@@ -653,6 +653,9 @@ final class DeploymentTemplate {
             disk.put("lun", lun);
             disk.put("createOption", DiskCreateOptionTypes.FROM_IMAGE.toString());
             disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
+            if (template.getDiskEncryptionSetId() != null) {
+                putDiskEncryptionSet(disk.putObject("managedDisk"));
+            }
         }
         List<DataDisk> templateDisks = template.getDataDisks() == null ? List.of() : template.getDataDisks();
         // The template's disks go after the image's, so their LUNs don't collide
