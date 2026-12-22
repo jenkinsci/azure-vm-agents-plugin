@@ -256,8 +256,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                     azureClient.deployments()
                             .deleteByResourceGroup(info.getResourceGroupName(), info.getDeploymentName());
                     if (StringUtils.isNotBlank(info.scriptUri)) {
-                        delegate.removeStorageBlob(new URI(info.scriptUri), info.getResourceGroupName(),
-                                cloud.getAzureCredentialsId(), info.isUseEntraIdForStorageAccount());
+                        delegate.getStorage().removeBlob(new URI(info.scriptUri), info.getResourceGroupName(),
+                                info.isUseEntraIdForStorageAccount());
                     }
                 } else if (state.equalsIgnoreCase("succeeded")
                         && diffTimeInMinutes > successTimeoutInMinutes) {
@@ -267,8 +267,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                     azureClient.deployments()
                             .deleteByResourceGroup(info.getResourceGroupName(), info.getDeploymentName());
                     if (StringUtils.isNotBlank(info.scriptUri)) {
-                        delegate.removeStorageBlob(new URI(info.scriptUri), info.getResourceGroupName(),
-                                cloud.getAzureCredentialsId(), info.isUseEntraIdForStorageAccount());
+                        delegate.getStorage().removeBlob(new URI(info.scriptUri), info.getResourceGroupName(),
+                                info.isUseEntraIdForStorageAccount());
                     }
                 } else {
                     LOGGER.log(getNormalLoggingLevel(), "Deployment newer than timeout, keeping");
@@ -457,8 +457,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                         boolean useEntraIdForStorageAccount = cloud
                                 .getTemplate(jenkinsTemplateTag)
                                 .isUseEntraIdForStorageAccount();
-                        serviceDelegate.removeStorageBlob(osDiskURI, resourceGroup,
-                                cloud.getAzureCredentialsId(), useEntraIdForStorageAccount);
+                        serviceDelegate.getStorage().removeBlob(osDiskURI, resourceGroup,
+                                useEntraIdForStorageAccount);
                     }
                     if (managedOsDiskId != null) {
                         azureClient.disks().deleteById(managedOsDiskId);

@@ -764,7 +764,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         Map<String, Object> templateProperties = new HashMap<>();
         String builtInImage = template.getBuiltInImage();
         Map<String, String> defaultProperties =
-                AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.get(builtInImage);
+                BuiltInImages.PROPERTIES.get(builtInImage);
         boolean isBasic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
         String imageSkuName =
                 template.isInstallDocker() ? Constants.DEFAULT_DOCKER_IMAGE_SKU : Constants.DEFAULT_IMAGE_SKU;
@@ -838,30 +838,30 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         try {
             String builtInImage = template.getBuiltInImage();
             stringBuilder.append(
-                    AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                    BuiltInImages.TOOL_SCRIPTS
                             .get(builtInImage).get(Constants.INSTALL_JAVA));
             if (template.isInstallMaven()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
-                        AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                        BuiltInImages.TOOL_SCRIPTS
                                 .get(builtInImage).get(Constants.INSTALL_MAVEN));
             }
             if (template.isInstallQemu()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
-                        AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                        BuiltInImages.TOOL_SCRIPTS
                                 .get(builtInImage).get(Constants.INSTALL_QEMU));
             }
             if (template.isInstallGit()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
-                        AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                        BuiltInImages.TOOL_SCRIPTS
                                 .get(builtInImage).get(Constants.INSTALL_GIT));
             }
             if (builtInImage.startsWith("Ubuntu") && template.isInstallDocker()) {
                 stringBuilder.append(getSeparator(template.getOsType()));
                 stringBuilder.append(
-                        AzureVMManagementServiceDelegate.PRE_INSTALLED_TOOLS_SCRIPT
+                        BuiltInImages.TOOL_SCRIPTS
                                 .get(builtInImage).get(Constants.INSTALL_DOCKER)
                                 .replace("${ADMIN}",
                                         template.getVMCredentials().getUsername()));
@@ -1039,7 +1039,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private String getBuiltInImageOsType() {
         Map<String, String> defaults = builtInImage == null
-                ? null : AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.get(builtInImage);
+                ? null : BuiltInImages.PROPERTIES.get(builtInImage);
         return defaults == null ? null : defaults.get(Constants.DEFAULT_OS_TYPE);
     }
 
@@ -1582,7 +1582,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * @throws Exception On Error
      */
     public List<String> verifyTemplate() throws Exception {
-        return getServiceDelegate().verifyTemplate(
+        return getServiceDelegate().getVerifier().verifyTemplate(
                 templateName,
                 labels,
                 location,
@@ -1674,13 +1674,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return list;
         }
 
-        private static final Set<String> RECOMMENDED_IMAGES = Set.of(
-                // recommended by Ubuntu image publisher
-                "Standard_D2s_v3", "Standard_D4s_v3", "Standard_E2s_v3",
-                // most used by Azure users
-                "Standard_D2as_v4", "Standard_B2s", "Standard_B2ms", "Standard_DS2_v2", "Standard_B4ms",
-                "Standard_DS3_v2"
-        );
+        private static final Set<String> RECOMMENDED_IMAGES =
+                Set.copyOf(AzureVMManagementServiceDelegate.COMMON_VM_SIZES);
 
         @POST
         public ListBoxModel doFillNsgNameItems(
@@ -1777,7 +1772,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
          */
         @Restricted(DoNotUse.class) // Used by jelly
         public String getWindowsBuiltInImages() {
-            return String.join(",", AzureVMManagementServiceDelegate.DEFAULT_IMAGE_PROPERTIES.entrySet().stream()
+            return String.join(",", BuiltInImages.PROPERTIES.entrySet().stream()
                     .filter(e -> Constants.OS_TYPE_WINDOWS.equals(e.getValue().get(Constants.DEFAULT_OS_TYPE)))
                     .map(Map.Entry::getKey)
                     .sorted()
@@ -2013,7 +2008,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         @POST
         public FormValidation doCheckNoOfParallelJobs(@QueryParameter String value) {
             if (StringUtils.isNotBlank(value)) {
-                String result = AzureVMManagementServiceDelegate.verifyNoOfExecutors(value);
+                String result = TemplateVerifier.verifyNoOfExecutors(value);
 
                 if (result.equalsIgnoreCase(Constants.OP_SUCCESS)) {
                     return FormValidation.ok();
@@ -2073,7 +2068,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.error("Azure credentials are not configured or are invalid.");
             }
 
-            String result = delegate.verifyConfiguration(cloud.getResourceGroupName(),
+            String result = delegate.getVerifier().verifyConfiguration(cloud.getResourceGroupName(),
                     Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(cloud.getResourceGroupReferenceType()),
                     String.valueOf(cloud.getDeploymentTimeout()));
             if (!result.equals(Constants.OP_SUCCESS)) {
@@ -2084,7 +2079,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
 
-            final List<String> errors = delegate.verifyTemplate(
+            final List<String> errors = delegate.getVerifier().verifyTemplate(
                     template.getTemplateName(),
                     template.getLabels(),
                     template.getLocation(),

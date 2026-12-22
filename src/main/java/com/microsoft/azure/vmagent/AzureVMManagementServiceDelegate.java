@@ -17,7 +17,6 @@ package com.microsoft.azure.vmagent;
 
 import com.azure.core.http.rest.PagedIterable;
 import com.azure.core.management.exception.ManagementException;
-import com.azure.core.util.BinaryData;
 import com.azure.core.util.ExpandableStringEnum;
 import com.azure.resourcemanager.AzureResourceManager;
 import com.azure.resourcemanager.compute.models.GalleryImageVersion;
@@ -27,40 +26,19 @@ import com.azure.resourcemanager.compute.models.PurchasePlan;
 import com.azure.resourcemanager.compute.models.VirtualMachine;
 import com.azure.resourcemanager.compute.models.VirtualMachineCustomImage;
 import com.azure.resourcemanager.compute.models.VirtualMachineImage;
-import com.azure.resourcemanager.compute.models.VirtualMachineOffer;
-import com.azure.resourcemanager.compute.models.VirtualMachinePublisher;
 import com.azure.resourcemanager.compute.models.VirtualMachineSize;
-import com.azure.resourcemanager.compute.models.VirtualMachineSku;
-import com.azure.resourcemanager.network.models.Network;
-import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.network.models.PublicIpAddress;
 import com.azure.resourcemanager.resources.models.DeploymentMode;
-import com.azure.resourcemanager.resources.models.GenericResource;
-import com.azure.resourcemanager.storage.models.CheckNameAvailabilityResult;
-import com.azure.resourcemanager.storage.models.Reason;
-import com.azure.resourcemanager.storage.models.SkuName;
 import com.azure.resourcemanager.storage.models.StorageAccount;
 import com.azure.resourcemanager.storage.models.StorageAccountKey;
-import com.microsoft.jenkins.credentials.BlobServiceClientCache;
-import com.azure.resourcemanager.storage.models.StorageAccountSkuType;
-import com.azure.storage.blob.BlobClient;
-import com.azure.storage.blob.BlobContainerClient;
-import com.azure.storage.blob.BlobServiceClient;
-import com.azure.storage.blob.BlobServiceClientBuilder;
-import com.azure.storage.blob.BlobUrlParts;
-import com.azure.storage.blob.models.BlobStorageException;
-import com.azure.storage.common.StorageSharedKeyCredential;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import com.jcraft.jsch.OpenSSHConfig;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
-import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
-import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.util.*;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
@@ -69,10 +47,8 @@ import com.sshtools.common.ssh.SshException;
 import hudson.Util;
 import hudson.model.Descriptor.FormException;
 import hudson.util.Secret;
-import io.jenkins.plugins.azuresdk.HttpClientRetriever;
 import jenkins.model.Jenkins;
 import jenkins.slaves.JnlpAgentReceiver;
-import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
 import org.kohsuke.accmod.Restricted;
@@ -80,10 +56,6 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.concurrent.*;
@@ -103,58 +75,33 @@ public final class AzureVMManagementServiceDelegate {
 
     private static final Logger LOGGER = Logger.getLogger(AzureVMManagementServiceDelegate.class.getName());
 
-    private static final Map<String, List<String>> AVAILABLE_ROLE_SIZES = getAvailableRoleSizes();
+    /**
+     * Regions offered when the regions of the cloud can't be listed.
+     */
+    private static final Set<String> AVAILABLE_LOCATIONS_STD = Set.of("UK South", "UK West", "East US", "West US",
+            "South Central US", "Central US", "North Central US", "North Europe", "West Europe", "Southeast Asia",
+            "East Asia", "Japan West", "Japan East", "Brazil South", "Australia Southeast", "Australia East",
+            "Central India", "South India", "West India");
 
-    private static final Set<String> AVAILABLE_LOCATIONS_STD = getAvailableLocationsStandard();
+    private static final Set<String> AVAILABLE_LOCATIONS_CHINA = Set.of("China North", "China East");
 
-    private static final Set<String> AVAILABLE_LOCATIONS_CHINA = getAvailableLocationsChina();
-
-    private static final List<String> DEFAULT_VM_SIZES = Arrays.asList(
-            "Standard_A0", "Standard_A1", "Standard_A2", "Standard_A3",
-            "Standard_A4", "Standard_A5", "Standard_A6", "Standard_A7",
-            "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-            "Standard_DS1_v2", "Standard_DS2_v2", "Standard_DS3_v2", "Standard_DS4_v2", "Standard_DS5_v2",
-            "Standard_DS11_v2", "Standard_DS12_v2", "Standard_DS13_v2", "Standard_DS14_v2", "Standard_DS15_v2",
-            "Standard_DS1", "Standard_DS2", "Standard_DS3", "Standard_DS4",
-            "Standard_DS11", "Standard_DS12", "Standard_DS13", "Standard_DS14",
-            "Standard_F1s", "Standard_F2s", "Standard_F4s", "Standard_F8s", "Standard_F16s",
-            "Standard_D1", "Standard_D2", "Standard_D3", "Standard_D4",
-            "Standard_D11", "Standard_D12", "Standard_D13", "Standard_D14",
-            "Standard_A1_v2", "Standard_A2m_v2", "Standard_A2_v2", "Standard_A4m_v2",
-            "Standard_A4_v2", "Standard_A8m_v2", "Standard_A8_v2", "Standard_D1_v2",
-            "Standard_D2_v2", "Standard_D3_v2", "Standard_D4_v2", "Standard_D5_v2",
-            "Standard_D11_v2", "Standard_D12_v2", "Standard_D13_v2", "Standard_D14_v2",
-            "Standard_D15_v2", "Standard_F1", "Standard_F2", "Standard_F4", "Standard_F8", "Standard_F16");
-
-    public static final Map<String, Map<String, String>> DEFAULT_IMAGE_PROPERTIES = getDefaultImageProperties();
-
-    public static final Map<String, Map<String, String>> PRE_INSTALLED_TOOLS_SCRIPT = getPreInstalledToolsScript();
-
-    private static final String INSTALL_JNLP_WINDOWS_FILENAME = "windowsInstallJnlpScript.ps1";
-
-    private static final String INSTALL_GIT_WINDOWS_FILENAME = "windowsInstallGitScript.ps1";
-
-    private static final String INSTALL_JAVA_WINDOWS_FILENAME = "windowsInstallJavaScript.ps1";
-
-    private static final String INSTALL_MAVEN_WINDOWS_FILENAME = "windowsInstallMavenScript.ps1";
-
-    private static final String INSTALL_QEMU_WINDOWS_FILENAME = "windowsInstallQemuScript.ps1";
-
-    private static final String INSTALL_GIT_UBUNTU_FILENAME = "ubuntuInstallGitScript.sh";
-
-    private static final String INSTALL_JAVA_UBUNTU_FILENAME = "ubuntuInstallJavaScript.sh";
-
-    private static final String INSTALL_MAVEN_UBUNTU_FILENAME = "ubuntuInstallMavenScript.sh";
-
-    private static final String INSTALL_DOCKER_UBUNTU_FILENAME = "ubuntuInstallDockerScript.sh";
-
-    private static final String INSTALL_QEMU_UBUNTU_FILENAME = "ubuntuInstallQemuScript.sh";
+    /**
+     * Common VM sizes, offered when the sizes of a location can't be listed.
+     */
+    static final List<String> COMMON_VM_SIZES = List.of(
+            // recommended by the Ubuntu image publisher
+            "Standard_D2s_v3", "Standard_D4s_v3", "Standard_E2s_v3",
+            // most used by Azure users
+            "Standard_D2as_v4", "Standard_B2s", "Standard_B2ms", "Standard_DS2_v2", "Standard_B4ms",
+            "Standard_DS3_v2");
 
     private static final String PRE_INSTALL_SSH_FILENAME = "sshInit.ps1";
 
     private final AzureResourceManager azureClient;
 
     private final String azureCredentialsId;
+
+    private final AgentStorage storage;
 
 
     private static final Cache<String, Set<String>> vmSizesByLocation = Caffeine.newBuilder()
@@ -231,8 +178,9 @@ public final class AzureVMManagementServiceDelegate {
 
             //For blob endpoint url in arm template, it's different based on different environments
             //So create StorageAccount and get suffix
-            createStorageAccount(azureClient, storageAccountType, storageAccountName, locationName, resourceGroupName, template.getTemplateName(), tags);
-            StorageAccount storageAccount = getStorageAccount(azureClient, storageAccountName, resourceGroupName);
+            storage.createIfMissing(storageAccountName, storageAccountType, locationName, resourceGroupName,
+                    template.getTemplateName(), tags);
+            StorageAccount storageAccount = storage.get(resourceGroupName, storageAccountName);
 
             DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
             inputs.vmBaseName = vmBaseName;
@@ -241,7 +189,7 @@ public final class AzureVMManagementServiceDelegate {
             inputs.deploymentTag = deploymentRegistrar.getDeploymentTag().get();
             inputs.cloudName = cloudName;
             inputs.tags = tags;
-            inputs.blobEndpointSuffix = getBlobEndpointSuffixForTemplate(storageAccount);
+            inputs.blobEndpointSuffix = AgentStorage.blobEndpointSuffix(storageAccount);
             inputs.jenkinsUrl = fixEmpty(Jenkins.get().getRootUrl());
             for (int i = 0; i < numberOfAgents; i++) {
                 inputs.agentSecrets.add(JnlpAgentReceiver.SLAVE_SECRET.mac(String.format("%s%d", vmBaseName, i)));
@@ -260,7 +208,7 @@ public final class AzureVMManagementServiceDelegate {
                         + (Constants.OS_TYPE_WINDOWS.equals(template.getOsType()) ? "init.ps1" : "init.sh");
                 String initScript;
                 if (DeploymentTemplate.preInstallsSsh(template)) {
-                    initScript = loadScript(PRE_INSTALL_SSH_FILENAME);
+                    initScript = BuiltInImages.script(PRE_INSTALL_SSH_FILENAME);
                 } else {
                     initScript = (String) properties.get("initScript");
                 }
@@ -317,12 +265,8 @@ public final class AzureVMManagementServiceDelegate {
             // Pass the info off to the template so that it can be queued for update.
             template.handleTemplateProvisioningFailure(e.getMessage(), FailureStage.PROVISIONING);
             try {
-                removeStorageBlob(
-                        new URI(scriptUri),
-                        template.getResourceGroupName(),
-                        azureCredentialsId,
-                        template.isUseEntraIdForStorageAccount()
-                );
+                storage.removeBlob(new URI(scriptUri), template.getResourceGroupName(),
+                        template.isUseEntraIdForStorageAccount());
             } catch (Exception ex) {
                 LOGGER.log(Level.WARNING, "Delete initScript failed: {0}", scriptUri);
             }
@@ -517,28 +461,13 @@ public final class AzureVMManagementServiceDelegate {
                 createAzureResourceGroup(azureClient, location, resourceGroupName, azureVMCloud.getCloudName(), tags);
             }
 
-            createStorageAccount(
-                    azureClient, targetStorageAccountType, targetStorageAccount, location, resourceGroupName,
-                    template.getTemplateName(), tags
-            );
+            storage.createIfMissing(targetStorageAccount, targetStorageAccountType, location, resourceGroupName,
+                    template.getTemplateName(), tags);
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Got exception when checking the storage account for custom scripts", e);
         }
-
-        int scriptLength = 0;
-        try {
-            BlobContainerClient container = getCloudBlobContainer(
-                    azureClient, resourceGroupName, targetStorageAccount, Constants.CONFIG_CONTAINER_NAME,
-                    template.retrieveAzureCloudReference().getAzureCredentialsId(),
-                    template.isUseEntraIdForStorageAccount());
-            BlobClient blob = container.getBlobClient(targetScriptName);
-            scriptLength = localInitScript.getBytes(StandardCharsets.UTF_8).length;
-            blob.upload(BinaryData.fromString(localInitScript).toStream(), scriptLength, true);
-            return blob.getBlobUrl();
-        } catch (Exception e) {
-            throw AzureCloudException.create(
-                    String.format("Failed to create Page Blob with script's length: %d", scriptLength), e);
-        }
+        return storage.uploadScript(resourceGroupName, targetStorageAccount, template.isUseEntraIdForStorageAccount(),
+                targetScriptName, localInitScript);
     }
 
     public String uploadCustomScript(
@@ -749,399 +678,6 @@ public final class AzureVMManagementServiceDelegate {
     }
 
     /**
-     * Gets a map of available locations mapping display name -> name (usable in
-     * template).
-     *
-     */
-    private static Set<String> getAvailableLocationsStandard() {
-        final Set<String> locations = new HashSet<>();
-        locations.add("UK South");
-        locations.add("UK West");
-        locations.add("East US");
-        locations.add("West US");
-        locations.add("South Central US");
-        locations.add("Central US");
-        locations.add("North Central US");
-        locations.add("North Europe");
-        locations.add("West Europe");
-        locations.add("Southeast Asia");
-        locations.add("East Asia");
-        locations.add("Japan West");
-        locations.add("Japan East");
-        locations.add("Brazil South");
-        locations.add("Australia Southeast");
-        locations.add("Australia East");
-        locations.add("Central India");
-        locations.add("South India");
-        locations.add("West India");
-        return locations;
-    }
-
-    private static Set<String> getAvailableLocationsChina() {
-        final Set<String> locations = new HashSet<>();
-        locations.add("China North");
-        locations.add("China East");
-        return locations;
-    }
-
-    /**
-     * Creates a map containing location -> vm role size list. This is hard
-     * coded and should be removed eventually once a transition to the 1.0.0 SDK
-     * is made
-     * <p>
-     * TODO: load SKU size from Azure dynamically
-     *
-     * @return New map
-     */
-    private static Map<String, List<String>> getAvailableRoleSizes() {
-        final Map<String, List<String>> sizes = new HashMap<>();
-        sizes.put("East US", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1", "Standard_D1",
-                "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2",
-                "Standard_D2", "Standard_D2_v2", "Standard_D3", "Standard_D3_v2",
-                "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2",
-                "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s",
-                "Standard_F1s", "Standard_F2", "Standard_F2s", "Standard_F4",
-                "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("West US", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2",
-                "Standard_D12", "Standard_D12_v2", "Standard_D13", "Standard_D13_v2",
-                "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2",
-                "Standard_D5_v2", "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s",
-                "Standard_G1", "Standard_G2", "Standard_G3", "Standard_G4", "Standard_G5",
-                "Standard_GS1", "Standard_GS2", "Standard_GS3", "Standard_GS4", "Standard_GS5"));
-        sizes.put("South Central US", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2",
-                "Standard_D12", "Standard_D12_v2", "Standard_D13", "Standard_D13_v2",
-                "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2",
-                "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s",
-                "Standard_F1s", "Standard_F2", "Standard_F2s", "Standard_F4", "Standard_F4s",
-                "Standard_F8", "Standard_F8s"));
-        sizes.put("Central US", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2",
-                "Standard_D12", "Standard_D12_v2", "Standard_D13", "Standard_D13_v2",
-                "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2", "Standard_D3", "Standard_D3_v2",
-                "Standard_D4", "Standard_D4_v2", "Standard_D5_v2", "Standard_DS1", "Standard_DS1_v2",
-                "Standard_DS11", "Standard_DS11_v2", "Standard_DS12", "Standard_DS12_v2",
-                "Standard_DS13", "Standard_DS13_v2", "Standard_DS14", "Standard_DS14_v2",
-                "Standard_DS2", "Standard_DS2_v2", "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2",
-                "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s",
-                "Standard_F1s", "Standard_F2", "Standard_F2s", "Standard_F4", "Standard_F4s",
-                "Standard_F8", "Standard_F8s"));
-        sizes.put("North Central US", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1_v2", "Standard_DS11_v2", "Standard_DS12_v2", "Standard_DS13_v2", "Standard_DS14_v2",
-                "Standard_DS2_v2", "Standard_DS3_v2", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("East US 2", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2",
-                "Standard_GS3", "Standard_GS4", "Standard_GS5"));
-        sizes.put("North Europe", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("West Europe", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9",
-                "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2", "Standard_GS3",
-                "Standard_GS4", "Standard_GS5"));
-        sizes.put("Southeast Asia", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2",
-                "Standard_D12", "Standard_D12_v2", "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2",
-                "Standard_D2", "Standard_D2_v2", "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2",
-                "Standard_D5_v2", "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2", "Standard_GS3",
-                "Standard_GS4", "Standard_GS5"));
-        sizes.put("East Asia", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2", "Standard_DS1",
-                "Standard_DS11", "Standard_DS12", "Standard_DS13", "Standard_DS14", "Standard_DS2", "Standard_DS3",
-                "Standard_DS4", "Standard_F1", "Standard_F16", "Standard_F2", "Standard_F4", "Standard_F8"));
-        sizes.put("Japan West", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("Japan East", Arrays.asList(
-                "A10", "A11", "A5", "A6", "A7", "A8", "A9", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("Brazil South", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1_v2", "Standard_DS11_v2", "Standard_DS12_v2", "Standard_DS13_v2", "Standard_DS14_v2",
-                "Standard_DS2_v2", "Standard_DS3_v2", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("Australia Southeast", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("Australia East", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2", "Standard_GS3",
-                "Standard_GS4", "Standard_GS5"));
-        sizes.put("Central India", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1", "Standard_D1_v2",
-                "Standard_D11_v2", "Standard_D12_v2", "Standard_D13_v2", "Standard_D14_v2", "Standard_D2_v2",
-                "Standard_D3_v2", "Standard_D4_v2", "Standard_D5_v2", "Standard_DS1_v2", "Standard_DS11_v2",
-                "Standard_DS12_v2", "Standard_DS13_v2", "Standard_DS14_v2", "Standard_DS2_v2", "Standard_DS3_v2",
-                "Standard_DS4_v2", "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s",
-                "Standard_F2", "Standard_F2s", "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("South India", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4", "Standard_A4",
-                "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1", "Standard_D1_v2", "Standard_D11_v2",
-                "Standard_D12_v2", "Standard_D13_v2", "Standard_D14_v2", "Standard_D2_v2", "Standard_D3_v2",
-                "Standard_D4_v2", "Standard_D5_v2", "Standard_DS1_v2", "Standard_DS11_v2", "Standard_DS12_v2",
-                "Standard_DS13_v2", "Standard_DS14_v2", "Standard_DS2_v2", "Standard_DS3_v2", "Standard_DS4_v2",
-                "Standard_DS5_v2", "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2",
-                "Standard_F2s", "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s"));
-        sizes.put("West India", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4", "Standard_A4",
-                "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1", "Standard_D1_v2", "Standard_D11_v2",
-                "Standard_D12_v2", "Standard_D13_v2", "Standard_D14_v2", "Standard_D2_v2", "Standard_D3_v2",
-                "Standard_D4_v2", "Standard_D5_v2", "Standard_F1", "Standard_F16", "Standard_F2", "Standard_F4",
-                "Standard_F8"));
-
-        // China sizes, may not be exact
-        sizes.put("China North", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS1_v2", "Standard_DS11", "Standard_DS11_v2",
-                "Standard_DS12", "Standard_DS12_v2", "Standard_DS13", "Standard_DS13_v2",
-                "Standard_DS14", "Standard_DS14_v2", "Standard_DS2", "Standard_DS2_v2",
-                "Standard_DS3", "Standard_DS3_v2", "Standard_DS4", "Standard_DS4_v2", "Standard_DS5_v2",
-                "Standard_F1", "Standard_F16", "Standard_F16s", "Standard_F1s", "Standard_F2", "Standard_F2s",
-                "Standard_F4", "Standard_F4s", "Standard_F8", "Standard_F8s", "Standard_G1", "Standard_G2",
-                "Standard_G3", "Standard_G4", "Standard_G5", "Standard_GS1", "Standard_GS2", "Standard_GS3",
-                "Standard_GS4", "Standard_GS5"));
-        sizes.put("China East", Arrays.asList(
-                "A5", "A6", "A7", "Basic_A0", "Basic_A1", "Basic_A2", "Basic_A3", "Basic_A4",
-                "Standard_A4", "Standard_A0", "Standard_A3", "Standard_A2", "Standard_A1",
-                "Standard_D1", "Standard_D1_v2", "Standard_D11", "Standard_D11_v2", "Standard_D12", "Standard_D12_v2",
-                "Standard_D13", "Standard_D13_v2", "Standard_D14", "Standard_D14_v2", "Standard_D2", "Standard_D2_v2",
-                "Standard_D3", "Standard_D3_v2", "Standard_D4", "Standard_D4_v2", "Standard_D5_v2",
-                "Standard_DS1", "Standard_DS11", "Standard_DS12", "Standard_DS13", "Standard_DS14",
-                "Standard_DS2", "Standard_DS3", "Standard_DS4", "Standard_F1", "Standard_F16", "Standard_F2",
-                "Standard_F4", "Standard_F8"));
-
-        return sizes;
-    }
-
-    private static Map<String, Map<String, String>> getDefaultImageProperties() {
-        final Map<String, Map<String, String>> imageProperties = new HashMap<>();
-        imageProperties.put(Constants.WINDOWS_SERVER_2016,
-                imageProperties("MicrosoftWindowsServer", "WindowsServer", "2016-Datacenter", "2016-Datacenter-with-Containers", Constants.OS_TYPE_WINDOWS));
-        imageProperties.put(Constants.WINDOWS_SERVER_2019,
-                imageProperties("MicrosoftWindowsServer", "WindowsServer", "2019-Datacenter", "2019-Datacenter-with-Containers", Constants.OS_TYPE_WINDOWS));
-        imageProperties.put(Constants.WINDOWS_SERVER_2022,
-                imageProperties("MicrosoftWindowsServer", "WindowsServer", "2022-datacenter-azure-edition-core", "2022-datacenter-azure-edition-core", Constants.OS_TYPE_WINDOWS));
-        imageProperties.put(Constants.WINDOWS_SERVER_2025,
-                imageProperties("MicrosoftWindowsServer", "WindowsServer", "2025-datacenter-azure-edition-core", "2025-datacenter-azure-edition-core", Constants.OS_TYPE_WINDOWS));
-        imageProperties.put(Constants.UBUNTU_2204_LTS,
-                imageProperties("canonical", "0001-com-ubuntu-server-jammy", "22_04-lts-gen2", "22_04-lts-gen2", Constants.OS_TYPE_LINUX));
-        imageProperties.put(Constants.UBUNTU_2404_LTS,
-                imageProperties("canonical", "ubuntu-24_04-lts", "server", "server", Constants.OS_TYPE_LINUX));
-        imageProperties.put(Constants.UBUNTU_2604_LTS,
-                imageProperties("canonical", "ubuntu-26_04-lts", "server", "server", Constants.OS_TYPE_LINUX));
-
-        return imageProperties;
-    }
-
-    private static Map<String, String> imageProperties(
-            String defaultImagePublisher,
-            String offer,
-            String sku,
-            String dockerImageSku,
-            String osType
-    ) {
-        Map<String, String> properties = new HashMap<>();
-        properties.put(Constants.DEFAULT_IMAGE_PUBLISHER, defaultImagePublisher);
-        properties.put(Constants.DEFAULT_IMAGE_OFFER, offer);
-        properties.put(Constants.DEFAULT_IMAGE_SKU, sku);
-        properties.put(Constants.DEFAULT_DOCKER_IMAGE_SKU, dockerImageSku);
-        properties.put(Constants.DEFAULT_IMAGE_VERSION, "latest");
-        properties.put(Constants.DEFAULT_OS_TYPE, osType);
-        properties.put(Constants.DEFAULT_LAUNCH_METHOD, Constants.LAUNCH_METHOD_SSH);
-        return properties;
-    }
-
-    private static Map<String, Map<String, String>> getPreInstalledToolsScript() {
-        final Map<String, Map<String, String>> tools = new HashMap<>();
-        tools.put(Constants.WINDOWS_SERVER_2016, new HashMap<>());
-        tools.put(Constants.WINDOWS_SERVER_2019, new HashMap<>());
-        tools.put(Constants.WINDOWS_SERVER_2022, new HashMap<>());
-        tools.put(Constants.WINDOWS_SERVER_2025, new HashMap<>());
-        tools.put(Constants.UBUNTU_2204_LTS, new HashMap<>());
-        tools.put(Constants.UBUNTU_2404_LTS, new HashMap<>());
-        tools.put(Constants.UBUNTU_2604_LTS, new HashMap<>());
-        try {
-            windows(Constants.WINDOWS_SERVER_2016, tools);
-            windows(Constants.WINDOWS_SERVER_2019, tools);
-            windows(Constants.WINDOWS_SERVER_2022, tools);
-            windows(Constants.WINDOWS_SERVER_2025, tools);
-            ubuntu(Constants.UBUNTU_2204_LTS, tools);
-            ubuntu(Constants.UBUNTU_2404_LTS, tools);
-            ubuntu(Constants.UBUNTU_2604_LTS, tools);
-
-            return tools;
-        } catch (IOException e) {
-            LOGGER.log(Level.WARNING,
-                    "Get pre-installed tools script {0} failed.",
-                    e);
-            return tools;
-        }
-    }
-
-    private static void ubuntu(String imageName, Map<String, Map<String, String>> tools) throws IOException {
-        tools.get(imageName).put(
-                Constants.INSTALL_JAVA,
-                loadScript(INSTALL_JAVA_UBUNTU_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_MAVEN,
-                loadScript(INSTALL_MAVEN_UBUNTU_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_QEMU,
-                loadScript(INSTALL_QEMU_UBUNTU_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_GIT,
-                loadScript(INSTALL_GIT_UBUNTU_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_DOCKER,
-                loadScript(INSTALL_DOCKER_UBUNTU_FILENAME));
-    }
-
-    private static void windows(String imageName, Map<String, Map<String, String>> tools) throws IOException {
-        tools.get(imageName).put(
-                Constants.INSTALL_JAVA,
-                loadScript(INSTALL_JAVA_WINDOWS_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_MAVEN,
-                loadScript(INSTALL_MAVEN_WINDOWS_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_QEMU,
-                loadScript(INSTALL_QEMU_WINDOWS_FILENAME));                
-        tools.get(imageName).put(
-                Constants.INSTALL_GIT,
-                loadScript(INSTALL_GIT_WINDOWS_FILENAME));
-        tools.get(imageName).put(
-                Constants.INSTALL_JNLP,
-                loadScript(INSTALL_JNLP_WINDOWS_FILENAME));
-    }
-
-    /**
      * Gets map of Azure datacenter locations which supports Persistent VM role.
      * If it can't fetch the data then it will return a default hardcoded set
      * certificate based auth appears to be required.
@@ -1173,53 +709,23 @@ public final class AzureVMManagementServiceDelegate {
     public Set<String> getVMSizes(String location) {
         if (location == null || location.isEmpty()) {
             //if the location is not available we'll just return a default list with some of the most common VM sizes
-            return new TreeSet<>(DEFAULT_VM_SIZES);
+            return new TreeSet<>(COMMON_VM_SIZES);
         }
 
-        return vmSizesByLocation.get(location, location1 -> {
-            try {
+        try {
+            // Only a successful listing is cached, so a failure is retried on the next request
+            return vmSizesByLocation.get(location, location1 -> {
                 Set<String> ret = new TreeSet<>();
                 for (VirtualMachineSize vmSize : azureClient.virtualMachines().sizes().listByRegion(location1)) {
                     ret.add(vmSize.name());
                 }
                 return ret;
-            } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "Error while fetching the VM sizes {0}. Will return default list", e);
-                return new TreeSet<>(AVAILABLE_ROLE_SIZES.get(location1));
-            }
-        });
-    }
-
-    /**
-     * Validates certificate configuration.
-     *
-     * @param resourceGroupName Resource group name.
-     * @param existingResourceGroup If the resource group already exists then skip validating it.
-     * @param timeOut           Timeout of the verification.
-     * @return Verification result.
-     */
-    public String verifyConfiguration(
-            String resourceGroupName,
-            boolean existingResourceGroup,
-            String timeOut) {
-        try {
-            if (!AzureUtil.isValidTimeOut(timeOut)) {
-                return "Invalid Timeout, Should be a positive number, minimum value "
-                        + Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC;
-            }
-
-            if (!existingResourceGroup && !AzureUtil.isValidResourceGroupName(resourceGroupName)) {
-                return "Error: " + Messages.Azure_GC_Template_ResourceGroupName_Err();
-            }
-
-            if (!AzureUtil.isValidTimeOut(timeOut)) {
-                    return Messages.Azure_GC_Template_Val_Profile_Err();
-            }
+            });
         } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, "Error validating profile", e);
-            return Messages.Azure_GC_Template_Val_Profile_Err();
+            LOGGER.log(Level.WARNING, "Error while fetching the VM sizes of " + location
+                    + ". Will return default list", e);
+            return new TreeSet<>(COMMON_VM_SIZES);
         }
-        return Constants.OP_SUCCESS;
     }
 
     public static class VMStatus extends ExpandableStringEnum<VMStatus> {
@@ -1306,21 +812,6 @@ public final class AzureVMManagementServiceDelegate {
     }
 
     /**
-     * Retrieves count of virtual machine in a azure subscription. This count is
-     * based off of the VMs that the current credential set has access to.
-     *
-     * @return Total VM count
-     */
-    public int getVirtualMachineCount(String cloudName, String resourceGroupName) {
-        final Map<String, Integer> countsByTemplate = getVirtualMachineCountsByTemplate(cloudName, resourceGroupName);
-        int count = 0;
-        for (Integer countForTemplate : countsByTemplate.values() ) {
-            count += countForTemplate;
-        }
-        return count;
-    }
-
-    /**
      * Retrieves count of virtual machine in a azure subscription indexed by template name.
      *
      * @return {@link Map} of {@link String} template name to {@link Integer} count of VMs from that template.
@@ -1399,6 +890,13 @@ public final class AzureVMManagementServiceDelegate {
      * @param vmName            VM name
      * @param resourceGroupName Resource group containing the VM
      */
+    /**
+     * Terminates a virtual machine of the template, such as one that failed to provision.
+     */
+    public void terminateVirtualMachine(String vmName, AzureVMAgentTemplate template) throws AzureCloudException {
+        terminateVirtualMachine(vmName, template.getResourceGroupName(), template.isUseEntraIdForStorageAccount());
+    }
+
     public void terminateVirtualMachine(
             final String vmName,
             final String resourceGroupName,
@@ -1423,7 +921,7 @@ public final class AzureVMManagementServiceDelegate {
 
                 // Now remove the disks
                 for (URI diskUri : diskUrisToRemove) {
-                    this.removeStorageBlob(diskUri, resourceGroupName, azureCredentialsId, isUseEntraIdForStorageAccount);
+                    storage.removeBlob(diskUri, resourceGroupName, isUseEntraIdForStorageAccount);
                 }
                 for (String id : diskIdToRemove) {
                     LOGGER.log(Level.INFO, "Removing managed disk with id: {0}", id);
@@ -1453,60 +951,6 @@ public final class AzureVMManagementServiceDelegate {
                 LOGGER.log(Level.INFO, "Removing image with name: {0}", image.name());
                 azureClient.virtualMachineCustomImages().deleteById(image.id());
             }
-        }
-    }
-
-    public void removeStorageBlob(URI blobURI, String resourceGroupName, String credentialsId, boolean isUseEntraIdForStorageAccount) throws Exception {
-        // Obtain container, storage account, and blob name
-        BlobUrlParts blobUrlParts = BlobUrlParts.parse(blobURI.toURL());
-        String storageAccountName = blobUrlParts.getAccountName();
-        String containerName = blobUrlParts.getBlobContainerName();
-        String blobName = blobUrlParts.getBlobName();
-
-        LOGGER.log(Level.INFO,
-                "removeStorageBlob: Removing blob {0}, in container {1} of storage account {2}",
-                new Object[]{blobName, containerName, storageAccountName});
-        BlobContainerClient container =
-                getCloudBlobContainer(
-                        azureClient,
-                        resourceGroupName,
-                        storageAccountName,
-                        containerName,
-                        credentialsId,
-                        isUseEntraIdForStorageAccount
-                );
-        container.getBlobClient(blobName).deleteIfExists();
-        if (containerName.startsWith("jnk")) {
-            removeContainerIfEmpty(container);
-        }
-    }
-
-    /**
-     * Removes the container of a deployment once its last disk is gone. The agents of a deployment can be removed at
-     * the same time, so another may have removed the container already, or be removing it.
-     */
-    static void removeContainerIfEmpty(BlobContainerClient container) {
-        try {
-            if (container.listBlobs().iterator().hasNext()) {
-                return;
-            }
-            LOGGER.log(Level.INFO, "removeStorageBlob: Removing empty container {0}", container.getBlobContainerName());
-            container.deleteIfExists();
-        } catch (BlobStorageException e) {
-            LOGGER.log(Level.FINE, "The container " + container.getBlobContainerName() + " is already being removed", e);
-        }
-    }
-
-    /**
-     * Restarts Azure virtual machine.
-     *
-     */
-    public void restartVirtualMachine(AzureVMAgent agent) throws AzureCloudException {
-        try {
-            azureClient.virtualMachines()
-                    .getByResourceGroup(agent.getResourceGroupName(), agent.getNodeName()).restart();
-        } catch (Exception e) {
-            throw AzureCloudException.create(e);
         }
     }
 
@@ -1545,571 +989,6 @@ public final class AzureVMManagementServiceDelegate {
     }
 
     /**
-     * Returns virtual network site properties.
-     *
-     */
-    public Network getVirtualNetwork(String virtualNetworkName, String resourceGroupName) {
-        try {
-            return azureClient.networks().getByResourceGroup(resourceGroupName, virtualNetworkName);
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, "Got exception while getting virtual network info: ", e);
-        }
-        return null;
-    }
-
-    /**
-     * Verifies template configuration by making server calls if needed.
-     *
-     */
-    public List<String> verifyTemplate(
-            String templateName,
-            String labels,
-            String location,
-            String virtualMachineSize,
-            String storageAccountName,
-            String storageAccountType,
-            String noOfParallelJobs,
-            String imageTopLevelType,
-            AzureVMAgentTemplate.ImageReferenceTypeClass imageReferenceType,
-            String builtInImage,
-            String osType,
-            AzureComputerLauncher launcher,
-            String initScript,
-            String credentialsId,
-            String virtualNetworkName,
-            String virtualNetworkResourceGroupName,
-            String subnetName,
-            AzureVMCloudBaseRetentionStrategy retentionStrategy,
-            String jvmOptions,
-            String resourceGroupName,
-            boolean returnOnSingleError,
-            boolean usePrivateIP,
-            String nsgName) {
-
-        List<String> errors = new ArrayList<>();
-
-        // Load configuration
-        try {
-            String validationResult;
-
-            // Verify basic info about the template
-            //Verify number of parallel jobs
-
-            validationResult = verifyTemplateName(templateName);
-            addValidationResultIfFailed(validationResult, errors);
-            if (returnOnSingleError && !errors.isEmpty()) {
-                return errors;
-            }
-
-            validationResult = verifyNoOfExecutors(noOfParallelJobs);
-            addValidationResultIfFailed(validationResult, errors);
-            if (returnOnSingleError && !errors.isEmpty()) {
-                return errors;
-            }
-
-            validationResult = verifyRetentionTime(retentionStrategy);
-            addValidationResultIfFailed(validationResult, errors);
-            if (returnOnSingleError && !errors.isEmpty()) {
-                return errors;
-            }
-
-            //verify password
-            String adminPassword;
-            StandardUsernameCredentials creds = AzureUtil.getCredentials(credentialsId);
-            if (creds instanceof StandardUsernamePasswordCredentials) {
-                adminPassword = ((StandardUsernamePasswordCredentials) creds).getPassword().getPlainText();
-
-                validationResult = verifyAdminPassword(adminPassword);
-                addValidationResultIfFailed(validationResult, errors);
-                if (returnOnSingleError && !errors.isEmpty()) {
-                    return errors;
-                }
-            } else {
-                SSHUserPrivateKey sshCredentials = (SSHUserPrivateKey) creds;
-                validationResult = verifySSHKey(sshCredentials.getPrivateKeys(), sshCredentials.getPassphrase());
-                addValidationResultIfFailed(validationResult, errors);
-                if (returnOnSingleError && !errors.isEmpty()) {
-                    return errors;
-                }
-            }
-
-            //verify JVM Options
-            validationResult = verifyJvmOptions(jvmOptions);
-            addValidationResultIfFailed(validationResult, errors);
-            if (returnOnSingleError && !errors.isEmpty()) {
-                return errors;
-            }
-
-            //verify SSH Config
-            if (launcher instanceof AzureSSHLauncher) {
-                String sshConfig = ((AzureSSHLauncher) launcher).getSshConfig();
-                validationResult = verifySshConfig(sshConfig);
-                addValidationResultIfFailed(validationResult, errors);
-                if (returnOnSingleError && !errors.isEmpty()) {
-                    return errors;
-                }
-            }
-
-            validationResult = verifyImageParameters(
-                    imageTopLevelType,
-                    imageReferenceType,
-                    builtInImage,
-                    osType
-            );
-            addValidationResultIfFailed(validationResult, errors);
-            if (returnOnSingleError && !errors.isEmpty()) {
-                return errors;
-            }
-
-            verifyTemplateAsync(
-                    location,
-                    imageTopLevelType,
-                    imageReferenceType,
-                    builtInImage,
-                    storageAccountName,
-                    storageAccountType,
-                    virtualNetworkName,
-                    virtualNetworkResourceGroupName,
-                    subnetName,
-                    resourceGroupName,
-                    errors,
-                    usePrivateIP,
-                    nsgName
-            );
-
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, "Error validating template", e);
-            errors.add("Error occurred while validating Azure Profile");
-        }
-
-        return errors;
-    }
-
-    private void verifyTemplateAsync(
-            final String location,
-            final String imageTopLevelType,
-            final AzureVMAgentTemplate.ImageReferenceTypeClass imageReferenceType,
-            final String builtInImage,
-            final String storageAccountName,
-            final String storageAccountType,
-            final String virtualNetworkName,
-            final String virtualNetworkResourceGroupName,
-            final String subnetName,
-            final String resourceGroupName,
-            List<String> errors,
-            final boolean usePrivateIP,
-            final String nsgName) {
-
-        List<Callable<String>> verificationTaskList = new ArrayList<>();
-
-        // Callable for virtual network.
-        Callable<String> callVerifyVirtualNetwork = () -> verifyVirtualNetwork(
-                virtualNetworkName,
-                virtualNetworkResourceGroupName,
-                subnetName,
-                usePrivateIP,
-                resourceGroupName);
-        verificationTaskList.add(callVerifyVirtualNetwork);
-
-        // Callable for VM image.
-        Callable<String> callVerifyVirtualMachineImage = () -> verifyVirtualMachineImage(
-                location,
-                storageAccountName,
-                imageTopLevelType,
-                imageReferenceType,
-                builtInImage
-        );
-        verificationTaskList.add(callVerifyVirtualMachineImage);
-
-        // Callable for storage account virtual network.
-        Callable<String> callVerifyStorageAccountName = () -> verifyStorageAccountName(
-                resourceGroupName, storageAccountName, storageAccountType);
-        verificationTaskList.add(callVerifyStorageAccountName);
-
-        // Callable for NSG.
-        Callable<String> callVerifyNSG = () -> verifyNSG(resourceGroupName, nsgName);
-        verificationTaskList.add(callVerifyNSG);
-
-        try {
-            for (Future<String> validationResult : AzureVMCloud.getThreadPool().invokeAll(verificationTaskList)) {
-                try {
-                    // Get will block until time expires or until task completes
-                    final int timeoutInSeconds = 60;
-                    String result = validationResult.get(timeoutInSeconds, TimeUnit.SECONDS);
-                    addValidationResultIfFailed(result, errors);
-                } catch (ExecutionException executionException) {
-                    errors.add("Exception occurred while validating temaplate " + executionException);
-                } catch (TimeoutException timeoutException) {
-                    errors.add("Exception occurred while validating template " + timeoutException);
-                } catch (Exception others) {
-                    errors.add(others.getMessage() + others);
-                }
-            }
-        } catch (InterruptedException interruptedException) {
-            errors.add("Exception occurred while validating template " + interruptedException);
-        }
-    }
-
-    private static void addValidationResultIfFailed(String validationResult, List<String> errors) {
-        if (!validationResult.equalsIgnoreCase(Constants.OP_SUCCESS)) {
-            errors.add(validationResult);
-        }
-    }
-
-    public String verifyTemplateName(String templateName) {
-        // See reserved name: https://docs.microsoft.com/en-us/azure/azure-resource-manager/resource-manager-reserved-resource-name
-        if (StringUtils.lowerCase(templateName).contains("login")
-                || StringUtils.lowerCase(templateName).contains("microsoft")
-                || StringUtils.lowerCase(templateName).contains("windows")
-                || StringUtils.lowerCase(templateName).contains("xbox")) {
-            return Messages.Azure_GC_Template_Name_Reserved();
-        }
-        return Constants.OP_SUCCESS;
-    }
-
-    public static String verifyNoOfExecutors(String noOfExecutors) {
-        try {
-            if (StringUtils.isBlank(noOfExecutors)) {
-                return Messages.Azure_GC_Template_Executors_Null_Or_Empty();
-            } else {
-                AzureUtil.isPositiveInteger(noOfExecutors);
-                return Constants.OP_SUCCESS;
-            }
-        } catch (IllegalArgumentException e) {
-            return Messages.Azure_GC_Template_Executors_Not_Positive();
-        }
-    }
-
-    public static String verifyRetentionTime(AzureVMCloudBaseRetentionStrategy retentionStrategy) {
-        try {
-            if (retentionStrategy == null) {
-                return Messages.Azure_GC_Template_RT_Null_Or_Empty();
-            } else {
-                return Constants.OP_SUCCESS;
-            }
-        } catch (IllegalArgumentException e) {
-            return Messages.Azure_GC_Template_RT_Not_Positive();
-        }
-    }
-
-    public String verifyVirtualNetwork(
-            String virtualNetworkName,
-            String virtualNetworkResourceGroupName,
-            String subnetName,
-            boolean usePrivateIP,
-            String resourceGroupName) {
-        if (StringUtils.isNotBlank(virtualNetworkName)) {
-            String finalResourceGroupName = resourceGroupName;
-            if (StringUtils.isNotBlank(virtualNetworkResourceGroupName)) {
-                finalResourceGroupName = virtualNetworkResourceGroupName;
-            }
-            Network virtualNetwork = getVirtualNetwork(virtualNetworkName, finalResourceGroupName);
-            if (virtualNetwork == null) {
-                return Messages.Azure_GC_Template_VirtualNetwork_NotFound(virtualNetworkName, finalResourceGroupName);
-            }
-
-            if (StringUtils.isBlank(subnetName)) {
-                return Messages.Azure_GC_Template_subnet_Empty();
-            } else {
-                if (virtualNetwork.subnets().get(subnetName) == null) {
-                    return Messages.Azure_GC_Template_subnet_NotFound(subnetName);
-                }
-            }
-        } else if (StringUtils.isNotBlank(subnetName) || usePrivateIP) {
-            return Messages.Azure_GC_Template_VirtualNetwork_Null_Or_Empty();
-        }
-        return Constants.OP_SUCCESS;
-    }
-
-    public String verifyVirtualMachineImage(
-            String locationLabel,
-            String storageAccountName,
-            String imageTopLevelType,
-            AzureVMAgentTemplate.ImageReferenceTypeClass imageReference,
-            String builtInImage
-    ) {
-        if (imageTopLevelType == null || imageTopLevelType.equals(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            if (StringUtils.isNotBlank(builtInImage)) {
-                // As imageTopLevelType have to be null before save the template,
-                // so the verifyImageParameters always return success.
-                return Constants.OP_SUCCESS;
-            } else {
-                return Messages.Azure_GC_Template_BuiltIn_Not_Valid();
-            }
-        } else if ((imageReference.getType() == ImageReferenceType.UNKNOWN && StringUtils.isNotBlank(imageReference.getUri()))
-                || imageReference.getType() == ImageReferenceType.CUSTOM) {
-            try {
-                // Custom image verification.  We must verify that the VM image
-                // storage account is the same as the target storage account.
-                // The URI for the storage account should be https://<storageaccountname>.
-                // Parse that out and verify against the image storageAccountName
-
-                // Check that the image string is a URI by attempting to create
-                // a URI
-                final URI u;
-                try {
-                    u = URI.create(imageReference.getUri());
-                } catch (Exception e) {
-                    return Messages.Azure_GC_Template_ImageURI_Not_Valid();
-                }
-                String host = u.getHost();
-                // storage account name is the first element of the host
-                int firstDot = host.indexOf('.');
-                if (firstDot == -1) {
-                    // This in an unexpected URI
-                    return Messages.Azure_GC_Template_ImageURI_Not_Valid();
-                }
-                String uriStorageAccount = host.substring(0, firstDot);
-                if (!uriStorageAccount.equals(storageAccountName)) {
-                    return Messages.Azure_GC_Template_ImageURI_Wrong_Storage_Account();
-                }
-                return Constants.OP_SUCCESS;
-            } catch (Exception e) {
-                LOGGER.log(Level.SEVERE, "Invalid virtual machine image", e);
-                return Messages.Azure_GC_Template_ImageURI_Not_Valid();
-            }
-        } else if (imageReference.getType() == ImageReferenceType.CUSTOM_IMAGE) {
-            // checkExistenceById would be better here but it returns HTTP 405
-            try {
-                GenericResource r = azureClient.genericResources().getById(imageReference.getId());
-                if (r == null) {
-                    return Messages.Azure_GC_Template_ImageID_Not_Valid();
-                }
-                return Constants.OP_SUCCESS;
-            } catch (Exception e) {
-                return Messages.Azure_GC_Template_ImageID_Not_Valid();
-            }
-        } else if (imageReference.getType() == ImageReferenceType.GALLERY) {
-            try {
-                AzureResourceManager client = AzureResourceManagerCache.get(azureCredentialsId, imageReference.getGallerySubscriptionId());
-                if (client == null) {
-                    return null;
-                }
-                if (Constants.VERSION_LATEST.equals(imageReference.getGalleryImageVersion())) {
-                    PagedIterable<GalleryImageVersion> galleryImageVersions = client.galleryImageVersions()
-                            .listByGalleryImage(imageReference.getGalleryResourceGroup(), imageReference.getGalleryName(), imageReference.getGalleryImageDefinition());
-                    if (!galleryImageVersions.iterator().hasNext()) {
-                        return Messages.Azure_GC_Template_Gallery_Image_Not_Found();
-                    }
-                } else {
-                    GalleryImageVersion galleryImage = client.galleryImageVersions()
-                            .getByGalleryImage(
-                                    imageReference.getGalleryResourceGroup(),
-                                    imageReference.getGalleryName(),
-                                    imageReference.getGalleryImageDefinition(),
-                                    imageReference.getGalleryImageVersion()
-                            );
-                    if (galleryImage == null) {
-                        return Messages.Azure_GC_Template_Gallery_Image_Not_Found();
-                    }
-                }
-            } catch (RuntimeException ex) {
-                return ex.getMessage();
-            } catch (Exception e) {
-                return Messages.Azure_GC_Template_Gallery_Image_Not_Found();
-            }
-            return Constants.OP_SUCCESS;
-        } else {
-            try {
-                final String locationName = AzureUtil.getLocationNameByLabel(locationLabel);
-                PagedIterable<VirtualMachinePublisher> publishers =
-                        azureClient.virtualMachineImages().publishers().listByRegion(locationName);
-                for (VirtualMachinePublisher publisher : publishers) {
-                    if (!publisher.name().equalsIgnoreCase(imageReference.getPublisher())) {
-                        continue;
-                    }
-                    for (VirtualMachineOffer offer : publisher.offers().list()) {
-                        if (!offer.name().equalsIgnoreCase(imageReference.getOffer())) {
-                            continue;
-                        }
-                        for (VirtualMachineSku sku : offer.skus().list()) {
-                            if (!sku.name().equalsIgnoreCase(imageReference.getSku())) {
-                                continue;
-                            }
-                            PagedIterable<VirtualMachineImage> images = sku.images().list();
-                            if ((imageReference.getVersion().equalsIgnoreCase("latest")
-                                    || StringUtils.isEmpty(imageReference.getVersion())) && images.stream().iterator().hasNext()) {
-                                //the empty check is here to maintain backward compatibility
-                                return Constants.OP_SUCCESS;
-                            }
-                            for (VirtualMachineImage vmImage : images) {
-                                if (vmImage.version().equalsIgnoreCase(imageReference.getVersion())) {
-                                    return Constants.OP_SUCCESS;
-                                }
-                            }
-                            return Messages.Azure_GC_Template_ImageReference_Not_Valid("Invalid image version");
-                        }
-                        return Messages.Azure_GC_Template_ImageReference_Not_Valid("Invalid SKU");
-                    }
-                    return Messages.Azure_GC_Template_ImageReference_Not_Valid("Invalid publisher");
-                }
-                return Messages.Azure_GC_Template_ImageReference_Not_Valid("Invalid region");
-            } catch (Exception e) {
-                LOGGER.log(Level.SEVERE, "Invalid virtual machine image", e);
-                return Messages.Azure_GC_Template_ImageReference_Not_Valid(e.getMessage());
-            }
-        }
-    }
-
-    public String verifyStorageAccountName(
-            String resourceGroupName,
-            String storageAccountName,
-            String storageAccountType) {
-        boolean isAvailable;
-        try {
-            if (StringUtils.isBlank(storageAccountType)) {
-                return Messages.Azure_GC_Template_SA_Type_Null_Or_Empty();
-            }
-
-            CheckNameAvailabilityResult checkResult =
-                    azureClient.storageAccounts().checkNameAvailability(storageAccountName);
-            isAvailable = checkResult.isAvailable();
-            if (!isAvailable && Reason.ACCOUNT_NAME_INVALID.equals(checkResult.reason())) {
-                return Messages.Azure_GC_Template_SA_Not_Valid();
-            } else if (!isAvailable) {
-                /*if it's not available we need to check if it's already in our resource group*/
-                StorageAccount checkAccount =
-                        azureClient.storageAccounts().getByResourceGroup(resourceGroupName, storageAccountName);
-                if (null == checkAccount) {
-                    return Messages.Azure_GC_Template_SA_Already_Exists();
-                } else {
-                    /*if the storage account is already in out resource group, check whether they are the same type*/
-                    if (checkAccount.skuType().name().toString().equalsIgnoreCase(storageAccountType)) {
-                        return Constants.OP_SUCCESS;
-                    } else {
-                        return Messages.Azure_GC_Template_SA_Type_Not_Match(
-                                storageAccountType, checkAccount.skuType().name().toString());
-                    }
-                }
-            } else {
-                return Constants.OP_SUCCESS;
-            }
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, "Verification failed for storage account name", e);
-            return Messages.Azure_GC_Template_SA_Already_Exists();
-        }
-    }
-
-    private static String verifyAdminPassword(String adminPassword) {
-        if (StringUtils.isBlank(adminPassword)) {
-            return Messages.Azure_GC_Template_PWD_Null_Or_Empty();
-        }
-
-        if (AzureUtil.isValidPassword(adminPassword)) {
-            return Constants.OP_SUCCESS;
-        } else {
-            return Messages.Azure_GC_Template_PWD_Not_Valid();
-        }
-    }
-
-    private static String verifySSHKey(List<String> sshKeys, Secret passphrase) throws RuntimeException {
-        if (sshKeys == null || sshKeys.isEmpty()) {
-            return Messages.AzureVMManagementServiceDelegate_SSH_Missing_Key();
-        }
-
-        if (sshKeys.size() > 1) {
-            return Messages.AzureVMManagementServiceDelegate_SSH_Multiple_Keys_Found();
-        }
-
-        String sshKey = sshKeys.get(0);
-        try {
-            KeyDecoder.getPublicKey(sshKey, Secret.toString(passphrase));
-        } catch (IOException | InvalidPassphraseException | SshException e) {
-            LOGGER.log(Level.INFO, "Failed to validate SSH key", e);
-            return Messages.AzureVMManagementServiceDelegate_SSH_Invalid_Key_Format();
-        }
-
-        return Constants.OP_SUCCESS;
-    }
-
-    private static String verifyJvmOptions(String jvmOptions) {
-        if (StringUtils.isBlank(jvmOptions) || AzureUtil.isValidJvmOption(jvmOptions)) {
-            return Constants.OP_SUCCESS;
-        } else {
-            return Messages.Azure_GC_JVM_Option_Err();
-        }
-    }
-
-    private static String verifySshConfig(String sshConfig) {
-        if (StringUtils.isBlank(sshConfig)) {
-            return Constants.OP_SUCCESS;
-        } else {
-            try {
-                OpenSSHConfig.parse(sshConfig);
-            } catch (IOException e) {
-                return Messages.Ssh_Config_Invalid() + e.getMessage();
-            }
-        }
-        return Constants.OP_SUCCESS;
-    }
-    /**
-     * Verify the validity of the image parameters (does not verify actual
-     * values).
-     */
-    private static String verifyImageParameters(
-            String imageTopLevelType,
-            AzureVMAgentTemplate.ImageReferenceTypeClass imageReference,
-            String builtInImage,
-            String osType
-    ) {
-        if (imageTopLevelType == null || imageTopLevelType.equals(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            // As imageTopLevelType have to be null before save the template,
-            // so the verifyImageParameters always return success.
-            if (StringUtils.isNotBlank(builtInImage)) {
-                return Constants.OP_SUCCESS;
-            } else {
-                return Messages.Azure_GC_Template_BuiltIn_Not_Valid();
-            }
-        } else {
-            if ((imageReference.getType() == ImageReferenceType.UNKNOWN
-                    && (StringUtils.isNotBlank(imageReference.getUri()) && StringUtils.isNotBlank(osType)))
-                    || imageReference.getType() == ImageReferenceType.CUSTOM) {
-                // Check that the image string is a URI by attempting to create a URI
-                try {
-                    URI.create(imageReference.getUri());
-                } catch (Exception e) {
-                    return Messages.Azure_GC_Template_ImageURI_Not_Valid();
-                }
-                return Constants.OP_SUCCESS;
-            } else if (imageReference.getType() == ImageReferenceType.CUSTOM_IMAGE &&
-                    StringUtils.isNotBlank(imageReference.getId())) {
-                return Constants.OP_SUCCESS;
-            } else if (imageReference.getType() == ImageReferenceType.REFERENCE
-                    && StringUtils.isNotBlank(imageReference.getPublisher())
-                    && StringUtils.isNotBlank(imageReference.getOffer())
-                    && StringUtils.isNotBlank(imageReference.getSku())
-                    && StringUtils.isNotBlank(imageReference.getVersion())) {
-                return Constants.OP_SUCCESS;
-            } else if (imageReference.getType() == ImageReferenceType.GALLERY
-                    && StringUtils.isNotBlank(imageReference.getGalleryName())
-                    && StringUtils.isNotBlank(imageReference.getGalleryImageDefinition())
-                    && StringUtils.isNotBlank(imageReference.getGalleryImageVersion())
-                    && StringUtils.isNotBlank(imageReference.getGalleryResourceGroup())) {
-                return Constants.OP_SUCCESS;
-            } else {
-                return Messages.Azure_GC_Template_ImageReference_Not_Valid(
-                        "Image parameters should not be blank.");
-            }
-        }
-    }
-
-    public String verifyNSG(
-            String resourceGroupName,
-            String nsgName) {
-        if (StringUtils.isNotBlank(nsgName)) {
-            try {
-                NetworkSecurityGroup nsg = azureClient.networkSecurityGroups().getByResourceGroup(resourceGroupName, nsgName);
-                if (nsg == null) {
-                    return Messages.Azure_GC_Template_NSG_NotFound(nsgName);
-                }
-            } catch (Exception e) {
-                return Messages.Azure_GC_Template_NSG_NotFound(nsgName);
-            }
-        }
-        return Constants.OP_SUCCESS;
-    }
-
-    /**
      * Create Azure resource Group.
      *
      */
@@ -2139,256 +1018,29 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    /**
-     * Create storage Account.
-     *
-     */
-    private void createStorageAccount(
-            AzureResourceManager azureClient,
-            String targetStorageAccountType,
-            String targetStorageAccount,
-            String location,
-            String resourceGroupName,
-            String templateName, List<AzureTagPair> tags
-    ) throws AzureCloudException {
-        try {
-            // Get storage account before creating.
-            // Reuse existing to prevent failure.
-            try {
-                azureClient.storageAccounts().getByResourceGroup(resourceGroupName, targetStorageAccount);
-            } catch (ManagementException e) {
-                if (e.getResponse().getStatusCode() == 404) {
-                    SkuName skuName = SkuName.fromString(targetStorageAccountType);
-                    azureClient.storageAccounts().define(targetStorageAccount)
-                            .withRegion(location)
-                            .withExistingResourceGroup(resourceGroupName)
-                            .withTags(getTags(templateName, tags))
-                            .withSku(StorageAccountSkuType.fromSkuName(skuName))
-                            .create();
-                } else {
-                    throw e;
-                }
-            }
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, e.getMessage(), e);
-            throw AzureCloudException.create(
-                    String.format(
-                            "Failed to create storage account with account name %s, location %s, "
-                                    + "resourceGroupName %s",
-                            targetStorageAccount, location, resourceGroupName),
-                    e);
-        }
-    }
-
-    private Map<String, String> getTags(String templateName, List<AzureTagPair> tags) {
-        List<AzureTagPair> tmpTags = tags;
-        if (tmpTags == null) {
-            tmpTags = new ArrayList<>();
-        }
-
-        // Template tags come after cloud tags in the list, so a template tag overrides a cloud tag of the same name
-        Map<String, String> rawTags = tmpTags
-                .stream()
-                .collect(Collectors.toMap(AzureTagPair::getName, AzureTagPair::getValue,
-                        (cloudValue, templateValue) -> templateValue, HashMap::new));
-
-        rawTags.put(Constants.AZURE_JENKINS_TAG_NAME, Constants.AZURE_JENKINS_TAG_VALUE);
-        rawTags.put(Constants.AZURE_TEMPLATE_TAG_NAME, templateName);
-        return rawTags;
-    }
-
-    /**
-     * Get StorageAccount by resourceGroup name and storageAccount name.
-     *
-     * @return StorageAccount object
-     */
-    private StorageAccount getStorageAccount(
-            AzureResourceManager azureClient, String targetStorageAccount, String resourceGroupName)
-            throws AzureCloudException {
-        try {
-            return azureClient.storageAccounts().getByResourceGroup(resourceGroupName, targetStorageAccount);
-        } catch (Exception e) {
-            throw AzureCloudException.create(e);
-        }
-    }
-
-    /**
-     * Get the blob endpoint suffix for , it's like ".blob.core.windows.net/" for public azure
-     * or ".blob.core.chinacloudapi.cn" for Azure China.
-     *
-     */
-    public static String getBlobEndpointSuffixForTemplate(StorageAccount storageAccount) {
-        return getBlobEndPointSuffix(
-                storageAccount, Constants.BLOB, Constants.BLOB_ENDPOINT_PREFIX, Constants.FWD_SLASH);
-    }
-
-    /**
-     * Get the blob endpoint suffix for constructing CloudStorageAccount  , it's like "core.windows.net"
-     * or "core.chinacloudapi.cn" for AzureChina.
-     *
-     */
-    public static String getBlobEndpointSuffixForCloudStorageAccount(StorageAccount storageAccount) {
-        return getBlobEndPointSuffix(storageAccount, Constants.BLOB_ENDPOINT_SUFFIX_STARTKEY, "", "");
-    }
-
-    /**
-     * Get the blob endpoint
-     *
-     * @param startKey       uses to get the start position of sub string,
-     *                       if it's null or empty then whole input string will be used
-     * @param prefix         the prefix of substring will be added, if it's null or empty then it will not be added'
-     * @param suffix         the suffix will be append to substring if substring doesn't contain it,
-     *                       if it's null or empty then it will not be added
-     * @return endpointSuffix
-     */
-    private static String getBlobEndPointSuffix(
-            StorageAccount storageAccount, String startKey, String prefix, String suffix) {
-        String endpointSuffix = null;
-        if (storageAccount != null) {
-            String blobUri = storageAccount.endPoints().primary().blob().toLowerCase();
-            endpointSuffix = getSubString(blobUri, startKey, prefix, suffix);
-        }
-
-        return endpointSuffix;
-    }
-
-
-    /**
-     * Get substring with startKey,  endSuffix and prefix.
-     *
-     * @param startKey startKey used to get the start position of string,
-     *                 if it's null or empty then whole input string will be used
-     * @param prefix   the prefix of substring will be added, if it's null or empty then it will not be added'
-     * @param suffix   the suffix will be append to substring if substring doesn't contain it,
-     *                 if it's null or empty then it will not be added
-     */
-    private static String getSubString(String uri, String startKey, String prefix, String suffix) {
-        String subString = null;
-        if (StringUtils.isNotBlank(uri)) {
-            if (StringUtils.isNotEmpty(startKey) && uri.contains(startKey)) {
-                subString = uri.substring(uri.indexOf(startKey));
-            } else {
-                subString = uri;
-            }
-            subString = StringUtils.isNotEmpty(prefix) ? prefix + subString : subString;
-            if (StringUtils.isNotEmpty(suffix)
-                    && subString.lastIndexOf(suffix) < subString.length() - suffix.length()) {
-                subString = subString + suffix;
-            }
-        }
-        return subString;
-    }
-
-    /**
-     * Get CloudStorageAccount.
-     *
-     * @return CloudStorageAccount object
-     */
-    public static BlobServiceClient getCloudStorageAccount(StorageAccount storageAccount, String credentialsId, boolean isUseEntraIdForStorageAccount) throws AzureCloudException {
-        List<StorageAccountKey> storageKeys = storageAccount.getKeys();
-        if (storageKeys.isEmpty()) {
-            throw AzureCloudException.create("Exception occurred while fetching the storage account key");
-        }
-
-        String blobSuffix = storageAccount.endPoints().primary().blob().toLowerCase();
-        LOGGER.log(Level.FINE,
-                "The suffix for construct CloudStorageCloud is {0}",
-                blobSuffix);
-        if (StringUtils.isEmpty(blobSuffix)) {
-            throw AzureCloudException.create("Exception occurred while getting blobSuffix, it's empty'");
-        }
-        try {
-            if (isUseEntraIdForStorageAccount) {
-                return BlobServiceClientCache.get(credentialsId, blobSuffix);
-            }
-
-            String storageAccountKey = storageKeys.get(0).value();
-            return new BlobServiceClientBuilder()
-                    .credential(new StorageSharedKeyCredential(storageAccount.name(), storageAccountKey))
-                    .endpoint(blobSuffix)
-                    .httpClient(HttpClientRetriever.get())
-                    .buildClient();
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE,
-                    String.format(
-                            "Unable to get storage account %s and blob Suffix %s",
-                            storageAccount.name(), blobSuffix),
-                    e);
-            throw AzureCloudException.create(e);
-        }
-    }
-
-    /**
-     * Get CloudBlobContainer.
-     *
-     */
-    public static BlobContainerClient getCloudBlobContainer(
-            BlobServiceClient account, String containerName) throws AzureCloudException {
-        try {
-            BlobContainerClient blobContainerClient = account.getBlobContainerClient(containerName);
-            if (!blobContainerClient.exists()) {
-                blobContainerClient.create();
-            }
-            return blobContainerClient;
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, "Unable to get container " + containerName, e);
-            throw AzureCloudException.create(e);
-        }
-    }
-
-    public BlobContainerClient getCloudBlobContainer(
-            AzureResourceManager azureClient,
-            String resourceGroupName,
-            String targetStorageAccount,
-            String blobContainerName,
-            String credentialsId,
-            boolean isUseEntraIdForStorageAccount
-    )
-            throws AzureCloudException {
-
-        StorageAccount storageAccount;
-        try {
-            storageAccount = azureClient.storageAccounts()
-                    .getByResourceGroup(resourceGroupName, targetStorageAccount);
-        } catch (Exception e) {
-            throw AzureCloudException.create(e);
-        }
-
-        BlobServiceClient account = getCloudStorageAccount(storageAccount, credentialsId, isUseEntraIdForStorageAccount);
-        return getCloudBlobContainer(account, blobContainerName);
-    }
 
     private AzureVMManagementServiceDelegate(AzureResourceManager azureClient, String azureCredentialsId) {
         this.azureClient = azureClient;
         this.azureCredentialsId = azureCredentialsId;
+        this.storage = new AgentStorage(azureClient, azureCredentialsId);
+    }
+
+    /**
+     * Checks the configuration of templates against this subscription.
+     */
+    public TemplateVerifier getVerifier() {
+        return new TemplateVerifier(azureClient, azureCredentialsId);
+    }
+
+    /**
+     * The storage accounts of templates in this subscription.
+     */
+    public AgentStorage getStorage() {
+        return storage;
     }
 
     private static List<AzureTagPair> concat(List<AzureTagPair> cloudTags, List<AzureTagPair> templateTags) {
         return Stream.concat(cloudTags.stream(), templateTags.stream()).collect(Collectors.toList());
     }
 
-    private static String loadScript(String scriptName) throws IOException {
-
-        String scriptFolder = System.getProperty(
-                "com.microsoft.azure.vmagent.AzureVMManagementServiceDelegate.scriptFolder");
-
-        if (scriptFolder == null) {
-            return loadScriptFromClassPath(scriptName);
-        }
-
-        Path script = Paths.get(scriptFolder, scriptName);
-        if (Files.exists(script)) {
-            return IOUtils.toString(script.toUri(), StandardCharsets.UTF_8);
-        }
-
-        return loadScriptFromClassPath(scriptName);
-    }
-
-    private static String loadScriptFromClassPath(String scriptName) throws IOException {
-
-        String classPathResource = "/scripts/" + scriptName;
-
-        return IOUtils.toString(AzureVMManagementServiceDelegate.class.getResourceAsStream(classPathResource),
-                StandardCharsets.UTF_8);
-    }
 }

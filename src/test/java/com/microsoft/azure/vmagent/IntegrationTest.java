@@ -116,7 +116,6 @@ class IntegrationTest {
         public int osDiskSize;
         public final String azureImageSize;
         public final Map<String, String> blobEndpointSuffixForTemplate;
-        public final Map<String, String> blobEndpointSuffixForCloudStorageAccount;
         public static final String AZUREPUBLIC = "azure public";
         public static final String AZURECHINA = "azure china";
         public static final String AZUREUSGOVERMENT = "azure us goverment";
@@ -160,11 +159,6 @@ class IntegrationTest {
             blobEndpointSuffixForTemplate.put(AZURECHINA, ".blob.core.chinacloudapi.cn/");
             blobEndpointSuffixForTemplate.put(AZUREUSGOVERMENT, ".blob.core.usgovcloudapi.net/");
             blobEndpointSuffixForTemplate.put(AZUREGERMAN, ".blob.core.cloudapi.de/");
-            blobEndpointSuffixForCloudStorageAccount = new HashMap<>();
-            blobEndpointSuffixForCloudStorageAccount.put(AZUREPUBLIC, "core.windows.net/");
-            blobEndpointSuffixForCloudStorageAccount.put(AZURECHINA, "core.chinacloudapi.cn/");
-            blobEndpointSuffixForCloudStorageAccount.put(AZUREUSGOVERMENT, "core.usgovcloudapi.net/");
-            blobEndpointSuffixForCloudStorageAccount.put(AZUREGERMAN, "core.cloudapi.de/");
         }
 
         private static String loadFromEnv(String name) {

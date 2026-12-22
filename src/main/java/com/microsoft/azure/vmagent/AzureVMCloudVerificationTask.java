@@ -168,7 +168,7 @@ public final class AzureVMCloudVerificationTask extends AsyncPeriodicWork {
         LOGGER.log(getStaticNormalLoggingLevel(), "AzureVMCloudVerificationTask: verifyConfiguration: start");
 
         // Check the sub and off we go
-        String result = cloud.getServiceDelegate().verifyConfiguration(
+        String result = cloud.getServiceDelegate().getVerifier().verifyConfiguration(
                 cloud.getResourceGroupName(),
                 Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(cloud.getResourceGroupReferenceType()),
                 Integer.toString(cloud.getDeploymentTimeout()));

@@ -668,26 +668,6 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
     }
 
     @Test
-    void getVirtualMachineCountTest() throws Exception {
-        // Given
-        Random rand = new Random();
-        final int numberOfAgents = rand.nextInt(4) + 1;
-        final String vmName = "vmnotcounted";
-        createDefaultDeployment(numberOfAgents, null);
-        createAzureVM(vmName);
-        final int expectedVMCountForRG = numberOfAgents;
-        final int expectedVMCountForMissingRG = 0;
-
-        // When
-        final int actualVMCountForRG = delegate.getVirtualMachineCount("testCloud", testEnv.azureResourceGroup);
-        final int actualVMCountForMissingRG = delegate.getVirtualMachineCount("testCloud", testEnv.azureResourceGroup + "-missing");
-
-        // Then
-        assertEquals(expectedVMCountForRG, actualVMCountForRG);
-        assertEquals(expectedVMCountForMissingRG, actualVMCountForMissingRG);
-    }
-
-    @Test
     void getVirtualMachineCountsByTemplateTest() throws Exception {
         // Given
         Random rand = new Random();
@@ -740,32 +720,6 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
             fail(e.getMessage());
-        }
-    }
-
-    @Test
-    void restartVMTest() throws AzureCloudException {
-        final String vmName = "vmrestart";
-        VirtualMachine vm = createAzureVM(vmName);
-        assertEquals(PowerState.RUNNING, vm.powerState());
-
-        AzureVMAgent agentMock = mock(AzureVMAgent.class);
-        when(agentMock.getNodeName()).thenReturn(vmName);
-        when(agentMock.getResourceGroupName()).thenReturn(testEnv.azureResourceGroup);
-
-        delegate.restartVirtualMachine(agentMock);
-        PowerState state = azureClient.virtualMachines().getByResourceGroup(testEnv.azureResourceGroup, vmName).powerState();
-        assertTrue(state.equals(PowerState.RUNNING) || state.equals(PowerState.STARTING));
-
-        azureClient.virtualMachines().getByResourceGroup(testEnv.azureResourceGroup, vmName).powerOff();
-        PowerState state2 = azureClient.virtualMachines().getByResourceGroup(testEnv.azureResourceGroup, vmName).powerState();
-        assertTrue(state2.equals(PowerState.STOPPED) || state2.toString().equalsIgnoreCase("powerstate/stopping"), state2.toString());
-
-        try {
-            delegate.restartVirtualMachine(agentMock); // restart throws exception when the VM is already stopped
-            fail("Expect throwing AzureCloudException but not");
-        } catch (AzureCloudException ex) {
-            // Expect exception
         }
     }
 
@@ -826,10 +780,10 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
         try {
             createDefaultDeployment(1, null);
 
-            Network vnet = delegate.getVirtualNetwork("jenkinsarm-vnet", testEnv.azureResourceGroup);
+            Network vnet = delegate.getVerifier().getVirtualNetwork("jenkinsarm-vnet", testEnv.azureResourceGroup);
             assertNotNull(vnet);
 
-            Network missing_vnet = delegate.getVirtualNetwork("missing", testEnv.azureResourceGroup);
+            Network missing_vnet = delegate.getVerifier().getVirtualNetwork("missing", testEnv.azureResourceGroup);
             assertNull(missing_vnet);
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
@@ -847,33 +801,33 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
 
             assertEquals(Constants.OP_SUCCESS,
                     delegate
-                            .verifyVirtualNetwork(vnetName, vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork(vnetName, vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
 
             final String wrongVnet = vnetName + "wrong";
             assertEquals(Messages.Azure_GC_Template_VirtualNetwork_NotFound(wrongVnet, testEnv.azureResourceGroup),
                     delegate
-                            .verifyVirtualNetwork(wrongVnet, vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork(wrongVnet, vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
 
             final String wrongSnet = subnetName + "wrong";
             assertEquals(Messages.Azure_GC_Template_subnet_NotFound(wrongSnet),
                     delegate
-                            .verifyVirtualNetwork(vnetName, vnetResourceGroup, wrongSnet, false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork(vnetName, vnetResourceGroup, wrongSnet, false, testEnv.azureResourceGroup));
 
             assertEquals(Messages.Azure_GC_Template_VirtualNetwork_Null_Or_Empty(),
                     delegate
-                            .verifyVirtualNetwork("", vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork("", vnetResourceGroup, subnetName, false, testEnv.azureResourceGroup));
 
             assertEquals(Constants.OP_SUCCESS,
                     delegate
-                            .verifyVirtualNetwork("", vnetResourceGroup, "", false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork("", vnetResourceGroup, "", false, testEnv.azureResourceGroup));
 
             assertEquals(Messages.Azure_GC_Template_VirtualNetwork_Null_Or_Empty(),
                     delegate
-                            .verifyVirtualNetwork("", vnetResourceGroup, "", true, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork("", vnetResourceGroup, "", true, testEnv.azureResourceGroup));
 
             assertEquals(Messages.Azure_GC_Template_subnet_Empty(),
                     delegate
-                            .verifyVirtualNetwork(vnetName, vnetResourceGroup, "", false, testEnv.azureResourceGroup));
+                            .getVerifier().verifyVirtualNetwork(vnetName, vnetResourceGroup, "", false, testEnv.azureResourceGroup));
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
             fail(e.getMessage());
@@ -884,7 +838,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
     void verifyVirtualMachineImageTest() {
         try {
             assertEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -905,7 +859,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -926,7 +880,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -947,7 +901,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation + "wrong",
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -968,7 +922,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -989,7 +943,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -1010,7 +964,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -1031,7 +985,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
-                    .verifyVirtualMachineImage(
+                    .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
                             Constants.IMAGE_TOP_LEVEL_ADVANCED,
@@ -1096,8 +1050,8 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
             final String deletedContainerBlobURI = uploadFile(storageAccount, fileName, data, containerName_from_jenkins);
             final String existingContainerBlobURI = uploadFile(storageAccount, fileName, data, containerName_from_user);
 
-            delegate.removeStorageBlob(new URI(deletedContainerBlobURI), testEnv.azureResourceGroup, null, false);
-            delegate.removeStorageBlob(new URI(existingContainerBlobURI), testEnv.azureResourceGroup, null, false);
+            delegate.getStorage().removeBlob(new URI(deletedContainerBlobURI), testEnv.azureResourceGroup, false);
+            delegate.getStorage().removeBlob(new URI(existingContainerBlobURI), testEnv.azureResourceGroup, false);
 
             assertFalse(containerExists(deletedContainerBlobURI)); // both container and blob are missing
             assertTrue(containerExists(existingContainerBlobURI)); // the container is there, but the blob is missing
@@ -1118,7 +1072,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     .withNewResourceGroup(testEnv.azureResourceGroup)
                     .create();
             StorageAccount storageAccount = azureClient.storageAccounts().getByResourceGroup(testEnv.azureResourceGroup, testEnv.azureStorageAccountName);
-            String endSuffix = AzureVMManagementServiceDelegate.getBlobEndpointSuffixForTemplate(storageAccount);
+            String endSuffix = AgentStorage.blobEndpointSuffix(storageAccount);
             assertEquals(endSuffix, testEnv.blobEndpointSuffixForTemplate.get(TestEnvironment.AZUREPUBLIC));
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
@@ -1147,7 +1101,7 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
             final String blobToBeDeleted = uploadFile(storageAccount, fileName1, data, containerName);
             final String notDeletedBlob = uploadFile(storageAccount, fileName2, data, containerName);
 
-            delegate.removeStorageBlob(new URI(blobToBeDeleted), testEnv.azureResourceGroup, null, false);
+            delegate.getStorage().removeBlob(new URI(blobToBeDeleted), testEnv.azureResourceGroup, false);
 
             assertTrue(containerExists(blobToBeDeleted));
             assertFalse(blobExists(blobToBeDeleted));
@@ -1159,23 +1113,6 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
     }
 
     //Add Test for global first, will add test for mooncake later
-    @Test
-    void getBlobEndpointSuffixForCloudStorageAccountForGlobal() {
-        try {
-            azureClient.storageAccounts()
-                    .define(testEnv.azureStorageAccountName)
-                    .withRegion(testEnv.azureLocation)
-                    .withNewResourceGroup(testEnv.azureResourceGroup)
-                    .create();
-            StorageAccount storageAccount = azureClient.storageAccounts().getByResourceGroup(testEnv.azureResourceGroup, testEnv.azureStorageAccountName);
-            String endSuffix = AzureVMManagementServiceDelegate.getBlobEndpointSuffixForCloudStorageAccount(storageAccount);
-            assertEquals(endSuffix, testEnv.blobEndpointSuffixForCloudStorageAccount.get(TestEnvironment.AZUREPUBLIC));
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, null, e);
-            fail(e.getMessage());
-        }
-    }
-
     @Test
     void createDeploymentWithExistingNSG() {
         try {
