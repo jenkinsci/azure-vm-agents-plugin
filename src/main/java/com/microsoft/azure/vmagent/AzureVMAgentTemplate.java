@@ -829,7 +829,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     isBasic ? "" : ((AzureSSHLauncher) launcher).getSshConfig());
         }
         templateProperties.put("initScript",
-                isBasic ? getBasicInitScript(template) : template.getInitScript());
+                isBasic ? getBasicInitScript(template, template.getInitScript()) : template.getInitScript());
         templateProperties.put("terminateScript", template.getTerminateScript());
         templateProperties.put("virtualNetworkName", template.getVirtualNetworkName());
         templateProperties.put("virtualNetworkResourceGroupName", template.getVirtualNetworkResourceGroupName());
@@ -853,7 +853,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return templateProperties;
     }
 
-    public static String getBasicInitScript(AzureVMAgentTemplate template) {
+    public static String getBasicInitScript(AzureVMAgentTemplate template, String userScript) {
         StringBuilder stringBuilder = new StringBuilder();
         try {
             String builtInImage = template.getBuiltInImage();
@@ -887,9 +887,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                                         template.getVMCredentials().getUsername()));
             }
 
-            if (Util.fixEmpty(template.getInitScript()) != null) {
+            if (Util.fixEmpty(userScript) != null) {
                 stringBuilder.append(getSeparator(template.getOsType()));
-                stringBuilder.append(template.getInitScript());
+                stringBuilder.append(userScript);
             }
             return stringBuilder.toString();
         } catch (Exception e) {
@@ -1289,12 +1289,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     @DataBoundSetter public void setInitScriptCredentialsId(String initScriptCredentialsId) {
         this.initScriptCredentialsId = Util.fixEmptyAndTrim(initScriptCredentialsId);
-    }
-
-    /** @return the script fetched from the init script URL when set, otherwise the inline one */
-    public String resolveInitScript(String inline) throws AzureCloudException {
-        return initScriptUrl == null ? inline : InitScriptFetcher.fetchForTemplate(initScriptUrl,
-                initScriptCredentialsId);
     }
 
     public String getTerminateScript() {

@@ -225,7 +225,8 @@ final class DeploymentTemplate {
             return true;
         }
         if (isWindows(properties)) {
-            return inbound && StringUtils.isNotBlank((String) properties.get("initScript"));
+            return inbound && (StringUtils.isNotBlank((String) properties.get("initScript"))
+                    || template.getInitScriptUrl() != null);
         }
         return inbound;
     }

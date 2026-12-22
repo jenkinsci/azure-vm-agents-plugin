@@ -452,6 +452,20 @@ class DeploymentTemplateTest {
     }
 
     @Test
+    void windowsInboundAgentsRunAScriptFetchedFromAUrl() {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        all(image(windowsServer()), windows(w -> { }), password(), inbound()).accept(template);
+        cloud.setVmTemplates(List.of(template));
+        assertEquals(false, DeploymentTemplate.usesCustomScriptExtension(template));
+
+        // without an inline script, the one fetched from the URL still needs the custom script extension to run
+        template.setInitScriptUrl("https://example.com/init.ps1");
+        assertEquals(true, DeploymentTemplate.usesCustomScriptExtension(template));
+    }
+
+    @Test
     void rejectsCredentialsThatAreNeitherAPasswordNorAKey() {
         AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
         AzureVMAgentTemplate template = new AzureVMAgentTemplate(

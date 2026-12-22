@@ -147,6 +147,10 @@ public final class AzureVMManagementServiceDelegate {
 
             Map<String, Object> properties = AzureVMAgentTemplate.getTemplateProperties(template);
 
+            // fetched before deploying anything, so that a script that can't be fetched doesn't cost a deployment
+            final String agentInitScript = template.getInitScriptUrl() == null
+                    ? (String) properties.get("initScript") : InitScriptFetcher.forAgent(template);
+
             final Date timestamp = new Date(System.currentTimeMillis());
             final String deploymentName = AzureUtil.getDeploymentName(template.getTemplateName(), timestamp);
             final String vmBaseName = AzureUtil.getVMBaseName(
@@ -203,7 +207,7 @@ public final class AzureVMManagementServiceDelegate {
                 if (DeploymentTemplate.preInstallsSsh(template)) {
                     initScript = BuiltInImages.script(PRE_INSTALL_SSH_FILENAME);
                 } else {
-                    initScript = template.resolveInitScript((String) properties.get("initScript"));
+                    initScript = agentInitScript;
                 }
                 scriptUri = uploadCustomScript(template, scriptName, initScript);
                 inputs.startupScriptUri = scriptUri;
@@ -653,7 +657,7 @@ public final class AzureVMManagementServiceDelegate {
                     template.getRetentionStrategy(),
                     // only SSH agents run their init script after deployment: inbound agents ran theirs already
                     template.getLauncher() instanceof AzureSSHLauncher
-                            ? template.resolveInitScript((String) properties.get("initScript"))
+                            ? InitScriptFetcher.forAgent(template)
                             : (String) properties.get("initScript"),
                     (String) properties.get("terminateScript"),
                     azureCloud.getAzureCredentialsId(),

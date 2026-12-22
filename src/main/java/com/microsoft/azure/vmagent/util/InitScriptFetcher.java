@@ -3,6 +3,7 @@ package com.microsoft.azure.vmagent.util;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
+import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import hudson.ProxyConfiguration;
@@ -12,6 +13,7 @@ import hudson.util.ListBoxModel;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import hudson.security.ACL;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -32,6 +34,8 @@ public final class InitScriptFetcher {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static final int HTTP_OK = 200;
+    /** Far more than any initialization script, so that a wrong URL can't fill the controller's memory. */
+    static final int MAX_SIZE = 1024 * 1024;
 
     private InitScriptFetcher() {
     }
@@ -46,16 +50,23 @@ public final class InitScriptFetcher {
     public static String fetch(String url, String credentialsId) throws IOException {
         HttpRequest request = request(url, credentials(credentialsId));
         try {
-            HttpResponse<String> response = ProxyConfiguration.newHttpClientBuilder()
+            HttpResponse<InputStream> response = ProxyConfiguration.newHttpClientBuilder()
                     .connectTimeout(TIMEOUT)
                     .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
                     .build()
-                    .send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() != HTTP_OK) {
-                throw new IOException("Fetching the initialization script from " + url + " returned HTTP "
-                        + response.statusCode());
+                    .send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() != HTTP_OK) {
+                    throw new IOException("Fetching the initialization script from " + url + " returned HTTP "
+                            + response.statusCode());
+                }
+                byte[] script = body.readNBytes(MAX_SIZE + 1);
+                if (script.length > MAX_SIZE) {
+                    throw new IOException("The initialization script at " + url + " is larger than "
+                            + MAX_SIZE + " bytes");
+                }
+                return new String(script, StandardCharsets.UTF_8);
             }
-            return response.body();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted fetching the initialization script from " + url, e);
@@ -63,16 +74,23 @@ public final class InitScriptFetcher {
     }
 
     /**
-     * Fetches the script for a template, as {@link #fetch(String, String)} does.
+     * The initialization script for a new agent of the template: fetched from its URL when set, so that every agent
+     * gets the current version, otherwise the template's own; after the tools a built-in image installs.
      *
      * @throws AzureCloudException if it can't be fetched
      */
-    public static String fetchForTemplate(String url, String credentialsId) throws AzureCloudException {
-        try {
-            return fetch(url, credentialsId);
-        } catch (IOException e) {
-            throw AzureCloudException.create(e.getMessage(), e);
+    public static String forAgent(AzureVMAgentTemplate template) throws AzureCloudException {
+        String script = template.getInitScript();
+        String url = template.getInitScriptUrl();
+        if (url != null) {
+            try {
+                script = fetch(url, template.getInitScriptCredentialsId());
+            } catch (IOException e) {
+                throw AzureCloudException.create(e.getMessage(), e);
+            }
         }
+        return template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
+                ? AzureVMAgentTemplate.getBasicInitScript(template, script) : script;
     }
 
     /**

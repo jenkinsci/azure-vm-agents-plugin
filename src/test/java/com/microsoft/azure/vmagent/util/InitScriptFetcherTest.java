@@ -45,29 +45,36 @@ class InitScriptFetcherTest {
         assertThrows(IOException.class, () -> InitScriptFetcher.request("file:///etc/passwd", null));
     }
 
-    @Test
-    void theTemplateRunsTheFetchedScriptInPlaceOfItsOwn(JenkinsRule j) throws Exception {
+    private static HttpServer server(byte[] body) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/init.sh", exchange -> {
-            byte[] body = "echo fetched".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
         server.start();
+        return server;
+    }
+
+    @Test
+    void theTemplateRunsTheFetchedScriptInPlaceOfItsOwn(JenkinsRule j) throws Exception {
+        HttpServer server = server("echo fetched".getBytes(StandardCharsets.UTF_8));
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             AzureVMAgentTemplate template = new AzureVMAgentTemplate("t", "UK South", "Standard_D2s_v5", "admin",
                     new com.microsoft.azure.vmagent.image.BuiltInImage(Constants.UBUNTU_2404_LTS));
-
-            assertThat(template.resolveInitScript("echo inline"), is("echo inline"));
+            template.setInitScript("echo inline");
+            String builtIn = InitScriptFetcher.forAgent(template);
+            assertThat(builtIn, containsString("echo inline"));
 
             template.setInitScriptUrl(base + "/init.sh");
-            assertThat(template.resolveInitScript("echo inline"), is("echo fetched"));
+            // the built-in image still installs its tools first
+            assertThat(InitScriptFetcher.forAgent(template),
+                    is(builtIn.replace("echo inline", "echo fetched")));
 
             template.setInitScriptUrl(base + "/missing.sh");
             AzureCloudException e = assertThrows(AzureCloudException.class,
-                    () -> template.resolveInitScript("echo inline"));
+                    () -> InitScriptFetcher.forAgent(template));
             assertThat(e.getMessage(), containsString("404"));
 
             CredentialsProvider.lookupStores(j.jenkins).iterator().next().addCredentials(
@@ -75,7 +82,19 @@ class InitScriptFetcherTest {
                     new StringCredentialsImpl(CredentialsScope.GLOBAL, "token", null, Secret.fromString("s3cret")));
             template.setInitScriptUrl(base + "/init.sh");
             template.setInitScriptCredentialsId("token");
-            assertThrows(AzureCloudException.class, () -> template.resolveInitScript("echo inline"));
+            assertThrows(AzureCloudException.class, () -> InitScriptFetcher.forAgent(template));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aScriptLargerThanTheLimitIsRefused(JenkinsRule j) throws Exception {
+        HttpServer server = server(new byte[InitScriptFetcher.MAX_SIZE + 1]);
+        try {
+            IOException e = assertThrows(IOException.class, () -> InitScriptFetcher.fetch(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/init.sh", null));
+            assertThat(e.getMessage(), containsString("larger than"));
         } finally {
             server.stop(0);
         }
