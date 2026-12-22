@@ -142,6 +142,9 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     /** How many builds the agent has accepted, for the maximum number of uses of its retention strategy. */
     private int uses;
 
+    /** Whether the agent has accepted its maximum number of builds, so that it is deleted rather than reused. */
+    private boolean retired;
+
     private final AzureVMAgentTemplate template;
 
     private long creationTime;
@@ -390,6 +393,10 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     }
 
     private void setCleanUpAction(CleanUpAction cleanUpAction) {
+        // a retired agent is deleted, whatever else wants to shut it down or keep it; blocking is for its deletion
+        if (retired && cleanUpAction != CleanUpAction.BLOCK) {
+            cleanUpAction = CleanUpAction.DELETE;
+        }
         // Translate a default cleanup action into what we want for a particular
         // node
         if (cleanUpAction == CleanUpAction.DEFAULT) {
@@ -410,6 +417,9 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
      * Clear the cleanup action and reset to the default behavior.
      */
     public void clearCleanUpAction() {
+        if (retired) {
+            return;
+        }
         setCleanUpAction(CleanUpAction.DEFAULT);
         setCleanUpReason(null);
 
@@ -461,10 +471,40 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     }
 
     /**
+     * Counts a build the agent accepted, saving the count so that it survives a restart.
+     *
      * @return how many builds the agent has accepted, including this one
      */
     public synchronized int countUse() {
-        return ++uses;
+        uses++;
+        saveQuietly();
+        return uses;
+    }
+
+    /**
+     * @return whether the agent has accepted its maximum number of builds, see {@link #retire}
+     */
+    public boolean isRetired() {
+        return retired;
+    }
+
+    /**
+     * Stops the agent accepting builds, for good: once its builds finish it is deleted, rather than shut down to
+     * be reused, whatever else sets its cleanup action, and also after a restart.
+     */
+    public synchronized void retire(Localizable reason) {
+        retired = true;
+        eligibleForReuse = false;
+        setCleanUpAction(CleanUpAction.DELETE, reason);
+        saveQuietly();
+    }
+
+    private void saveQuietly() {
+        try {
+            save();
+        } catch (IOException | RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not save agent " + getNodeName(), e);
+        }
     }
 
     public boolean isEligibleForReuse() {
@@ -472,7 +512,7 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     }
 
     public void setEligibleForReuse(boolean eligibleForReuse) {
-        this.eligibleForReuse = eligibleForReuse;
+        this.eligibleForReuse = eligibleForReuse && !retired;
     }
 
     public String getPublicDNSName() {

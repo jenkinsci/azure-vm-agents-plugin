@@ -2,7 +2,6 @@ package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
-import com.microsoft.azure.vmagent.util.CleanUpAction;
 import hudson.model.Computer;
 import hudson.model.Executor;
 import hudson.model.ExecutorListener;
@@ -59,7 +58,7 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
             LOGGER.log(Level.INFO, "Agent {0} has run {1} builds, deleting it when idle",
                     new Object[]{computer.getName(), maxUses});
             computer.setAcceptingTasks(false);
-            agent.setCleanUpAction(CleanUpAction.DELETE, Messages._Max_Uses_Reached(maxUses));
+            agent.retire(Messages._Max_Uses_Reached(maxUses));
         }
     }
 
