@@ -152,12 +152,15 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
         }
 
         @POST
-        public FormValidation doCheckAgentServiceCredentialsId(
-                @QueryParameter String value, @RelativePath("..") @QueryParameter String initScript) {
+        public FormValidation doCheckAgentServiceCredentialsId(@QueryParameter String value,
+                @RelativePath("../initScriptSource") @QueryParameter String script,
+                @RelativePath("../initScriptSource") @QueryParameter String url) {
             if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
                 return FormValidation.ok();
             }
-            if (Util.fixEmpty(value) != null && Util.fixEmptyAndTrim(initScript) == null) {
+            // an inline script, or one from a URL
+            if (Util.fixEmpty(value) != null && Util.fixEmptyAndTrim(script) == null
+                    && Util.fixEmptyAndTrim(url) == null) {
                 return FormValidation.error(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript());
             }
             return FormValidation.ok();

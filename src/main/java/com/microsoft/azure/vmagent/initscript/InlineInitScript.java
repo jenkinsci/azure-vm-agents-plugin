@@ -1,15 +1,19 @@
 package com.microsoft.azure.vmagent.initscript;
 
+import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.util.InitScriptSamples;
 import hudson.Extension;
+import hudson.util.FormValidation;
 import java.io.IOException;
 import java.util.Objects;
 import jenkins.model.Jenkins;
+import org.apache.commons.lang3.StringUtils;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.verb.GET;
+import org.kohsuke.stapler.verb.POST;
 
 /**
  * A script kept in the template.
@@ -52,6 +56,15 @@ public class InlineInitScript extends InitScriptSource {
         @Override
         public String getDisplayName() {
             return "Inline script";
+        }
+
+        @POST
+        // the form hides the warning for built-in images, which install Java
+        public FormValidation doCheckScript(@QueryParameter String value) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER) || StringUtils.isNotBlank(value)) {
+                return FormValidation.ok();
+            }
+            return FormValidation.okWithMarkup(Messages.Azure_GC_InitScript_Warn_Msg());
         }
 
         /**

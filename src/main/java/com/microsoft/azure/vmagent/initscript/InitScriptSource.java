@@ -32,6 +32,16 @@ public abstract class InitScriptSource extends AbstractDescribableImpl<InitScrip
     }
 
     /**
+     * Sources with the same settings must be equal: an agent's template is compared with the cloud's after a
+     * restart, and an agent whose source isn't equal is taken for one of a changed template, and replaced.
+     */
+    @Override
+    public abstract boolean equals(Object o);
+
+    @Override
+    public abstract int hashCode();
+
+    /**
      * The descriptor of a source of initialization scripts.
      */
     public abstract static class InitScriptSourceDescriptor extends Descriptor<InitScriptSource> {

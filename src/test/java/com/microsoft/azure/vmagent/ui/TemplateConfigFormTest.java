@@ -311,17 +311,21 @@ class TemplateConfigFormTest {
         assertThat(domainJoin.doCheckDomainName("").kind, is(FormValidation.Kind.ERROR));
         assertThat(domainJoin.doCheckDomainName("example.com").kind, is(FormValidation.Kind.OK));
         assertThat(domainJoin.doCheckCredentialsId("").kind, is(FormValidation.Kind.ERROR));
-        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "").kind,
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "", "").kind,
                 is(FormValidation.Kind.ERROR));
-        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "Start-Agent").kind,
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "Start-Agent", null).kind,
+                is(FormValidation.Kind.OK));
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", null, "https://example.com/a.ps1").kind,
                 is(FormValidation.Kind.OK));
 
-        AzureVMAgentTemplate.DescriptorImpl template =
-                j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        InlineInitScript.DescriptorImpl inline = j.jenkins.getDescriptorByType(InlineInitScript.DescriptorImpl.class);
         // for every image, the form hides it for built-in images
-        assertThat(template.doCheckInitScript("").renderHtml(), containsString("Java"));
-        assertThat(template.doCheckInitScript("apt-get install -y openjdk-21-jre").renderHtml(),
+        assertThat(inline.doCheckScript("").renderHtml(), containsString("Java"));
+        assertThat(inline.doCheckScript("apt-get install -y openjdk-21-jre").renderHtml(),
                 not(containsString("Java")));
+        UrlInitScript.DescriptorImpl url = j.jenkins.getDescriptorByType(UrlInitScript.DescriptorImpl.class);
+        assertThat(url.doCheckUrl("", null).kind, is(FormValidation.Kind.ERROR));
+        assertThat(url.doCheckUrl("https://example.com/init.sh", null).kind, is(FormValidation.Kind.OK));
         ExistingStorageAccount.DescriptorImpl storage =
                 j.jenkins.getDescriptorByType(ExistingStorageAccount.DescriptorImpl.class);
         assertThat(storage.doCheckUseEntraId(true, false).kind, is(FormValidation.Kind.ERROR));

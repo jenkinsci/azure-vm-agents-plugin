@@ -274,7 +274,7 @@ public final class InitScriptFetcher {
      */
     public static FormValidation check(String value, String credentialsId) {
         if (Util.fixEmptyAndTrim(value) == null) {
-            return FormValidation.ok();
+            return FormValidation.error(Messages.Init_Script_Url_Required());
         }
         String url = value.trim().toLowerCase(Locale.ROOT);
         try {
