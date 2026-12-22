@@ -332,7 +332,7 @@ final class DeploymentTemplate {
         osDisk.put("osType", "[variables('osType')]");
         osDisk.put("blobUri", "[variables('image')]");
         osDisk.put("storageAccountType", "[variables('storageAccountType')]");
-        if (template.isEphemeralOSDisk()) {
+        if (template.hasEphemeralOSDisk()) {
             osDisk.put("caching", "ReadOnly");
         }
         image.set("tags", tags(false));
@@ -598,11 +598,12 @@ final class DeploymentTemplate {
         ObjectNode osDisk = storageProfile.putObject("osDisk");
         osDisk.put("createOption", "FromImage");
         osDisk.putObject("managedDisk").put("storageAccountType", "[variables('osDiskStorageAccountType')]");
-        if (template.isEphemeralOSDisk()) {
+        if (template.hasEphemeralOSDisk()) {
             osDisk.put("caching", "ReadOnly");
             ObjectNode diffDiskSettings = osDisk.putObject("diffDiskSettings").put("option", "Local");
-            if (template.getEphemeralOSDiskPlacement() != null) {
-                diffDiskSettings.put("placement", template.getEphemeralOSDiskPlacement());
+            EphemeralOSDisk ephemeral = template.getEphemeralOSDisk();
+            if (ephemeral != null && ephemeral.getPlacement() != null) {
+                diffDiskSettings.put("placement", ephemeral.getPlacement());
             }
         }
         if (template.getOsDiskSize() > 0) {

@@ -17,6 +17,8 @@
       - diskCache: "ReadWrite"
         diskSize: 10
         storageAccountType: "Premium_LRS"
+      ephemeralOSDisk:
+        placement: "NvmeDisk"
       image:
         gallery:
           definition: "Windows"

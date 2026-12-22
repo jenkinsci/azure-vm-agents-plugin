@@ -21,7 +21,6 @@ jenkins:
             doNotUseMachineIfInitFails: true
             enableMSI: false
             enableUAMI: false
-            ephemeralOSDisk: false
             labels: "ubuntu"
             location: "East US"
             storageAccount:

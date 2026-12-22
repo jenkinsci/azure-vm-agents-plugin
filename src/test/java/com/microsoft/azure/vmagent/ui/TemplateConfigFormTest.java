@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent.ui;
 
 import com.microsoft.azure.vmagent.AutoLogon;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudOnceRetentionStrategy;
@@ -323,18 +324,19 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
-    void ephemeralOsDiskPlacementRoundTrip(JenkinsRule j) throws Exception {
-        template(j, "advanced-linux").setEphemeralOSDisk(true);
-        template(j, "advanced-linux").setEphemeralOSDiskPlacement("NvmeDisk");
-
+    void ephemeralOsDiskRoundTrip(JenkinsRule j) throws Exception {
         submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").hasEphemeralOSDisk(), is(false));
 
-        assertThat(template(j, "advanced-linux").isEphemeralOSDisk(), is(true));
-        assertThat(template(j, "advanced-linux").getEphemeralOSDiskPlacement(), is("NvmeDisk"));
-
-        template(j, "advanced-linux").setEphemeralOSDiskPlacement(null);
+        EphemeralOSDisk disk = new EphemeralOSDisk();
+        disk.setPlacement("NvmeDisk");
+        template(j, "advanced-linux").setEphemeralOSDisk(disk);
         submit(j, "advanced-linux");
-        assertThat(template(j, "advanced-linux").getEphemeralOSDiskPlacement() == null, is(true));
+        assertThat(template(j, "advanced-linux").getEphemeralOSDisk(), is(disk));
+
+        template(j, "advanced-linux").setEphemeralOSDisk(new EphemeralOSDisk());
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").getEphemeralOSDisk(), is(new EphemeralOSDisk()));
     }
 
     @Test

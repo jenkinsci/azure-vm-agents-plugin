@@ -44,7 +44,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         }
         fluent.withStorageAccountType(template.getStorageAccountType());
         fluent.withOSDiskStorageAccountType(template.getOsDiskStorageAccountType());
-        fluent.withEphemeralOSDisk(template.isEphemeralOSDisk());
+        fluent.withEphemeralOSDisk(template.getEphemeralOSDisk());
         fluent.withOsDiskSize(template.getOsDiskSize());
         fluent.withRetentionStrategy((AzureVMCloudBaseRetentionStrategy) template.getRetentionStrategy());
         fluent.withUsageMode(template.getUsageMode());
@@ -140,7 +140,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setDoNotUseMachineIfInitFails(advanced.isDoNotUseMachineIfInitFails());
         azureVMAgentTemplate.setOperatingSystem(mergeOperatingSystem(buildOperatingSystem()));
         azureVMAgentTemplate.setShutdownOnIdle(fluent.isShutdownOnIdle());
-        azureVMAgentTemplate.setEphemeralOSDisk(fluent.isEphemeralOSDisk());
+        azureVMAgentTemplate.setEphemeralOSDisk(fluent.getEphemeralOSDisk());
         azureVMAgentTemplate.setOsDiskSize(fluent.getOsDiskSize());
         azureVMAgentTemplate.setOsDiskStorageAccountType(fluent.getOSDiskStorageAccountType());
         azureVMAgentTemplate.setTemplateDisabled(fluent.getAdvancedImage().isTemplateDisabled());

@@ -416,7 +416,7 @@ class IntegrationTest {
         when(templateMock.getOsDiskSize()).thenReturn(testEnv.osDiskSize);
         when(templateMock.isEnableMSI()).thenReturn(enableMSI);
         when(templateMock.isEnableUAMI()).thenReturn(enableUAMI);
-        when(templateMock.isEphemeralOSDisk()).thenReturn(ephemeralOSDisk);
+        when(templateMock.hasEphemeralOSDisk()).thenReturn(ephemeralOSDisk);
 
         AzureVMDeploymentInfo ret = delegate.createDeployment(templateMock, numberOfAgents, deploymentRegistrar);
         List<String> vmNames = new ArrayList<>();

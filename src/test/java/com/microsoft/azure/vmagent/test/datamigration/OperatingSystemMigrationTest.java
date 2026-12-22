@@ -121,6 +121,9 @@ class OperatingSystemMigrationTest {
     @LocalData
     void customLinuxImage(JenkinsRule j) {
         AzureVMAgentTemplate template = templates(j).get("advanced-linux");
+        // the ephemeral OS disk flag became the ephemeral OS disk's settings
+        assertThat(template.getEphemeralOSDisk(), is(new com.microsoft.azure.vmagent.EphemeralOSDisk()));
+        assertThat(templates(j).get("basic-linux").hasEphemeralOSDisk(), is(false));
 
         assertThat(template.getOsType(), is("Linux"));
         LinuxOSConfiguration linux = (LinuxOSConfiguration) template.getOperatingSystem();
@@ -142,6 +145,8 @@ class OperatingSystemMigrationTest {
         assertThat(xml, containsString("<configVersion>1</configVersion>"));
         assertThat(xml, containsString("com.microsoft.azure.vmagent.os.WindowsOSConfiguration"));
         assertThat(xml, not(containsString("<osType>")));
+        assertThat(xml, not(containsString("<ephemeralOSDisk>")));
+        assertThat(xml, containsString("<ephemeralOS/>"));
         assertThat(xml, not(containsString("<disableWindowsUpdates>true</disableWindowsUpdates>\n          <autoLogon>")));
 
         // loading the migrated configuration again does not migrate it a second time

@@ -1,5 +1,7 @@
 package com.microsoft.azure.vmagent.builders;
 
+import com.microsoft.azure.vmagent.EphemeralOSDisk;
+
 import com.microsoft.azure.vmagent.AzureTagPair;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudPoolRetentionStrategy;
@@ -31,7 +33,7 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
 
     private String osDiskStorageAccountType;
 
-    private boolean ephemeralOSDisk;
+    private EphemeralOSDisk ephemeralOSDisk;
 
     private boolean encryptionAtHost;
 
@@ -140,7 +142,11 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
     }
 
     public T withEphemeralOSDisk(boolean isEphemeral) {
-        this.ephemeralOSDisk = isEphemeral;
+        return withEphemeralOSDisk(isEphemeral ? new EphemeralOSDisk() : null);
+    }
+
+    public T withEphemeralOSDisk(EphemeralOSDisk ephemeralOSDisk) {
+        this.ephemeralOSDisk = ephemeralOSDisk;
         return (T) this;
     }
 
@@ -269,6 +275,10 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
     }
 
     public boolean isEphemeralOSDisk() {
+        return ephemeralOSDisk != null;
+    }
+
+    public EphemeralOSDisk getEphemeralOSDisk() {
         return ephemeralOSDisk;
     }
 

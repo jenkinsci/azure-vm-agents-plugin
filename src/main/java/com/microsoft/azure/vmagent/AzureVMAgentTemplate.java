@@ -260,12 +260,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @SuppressWarnings("unused")
     private transient String diskType;
 
-    private boolean ephemeralOSDisk;
+    /** Read from configurations from before the ephemeral OS disk had settings, and moved to ephemeralOS. */
+    @Deprecated
+    private Boolean ephemeralOSDisk;
 
-    /**
-     * Where the ephemeral OS disk goes, such as {@code NvmeDisk}; null leaves it to Azure.
-     */
-    private String ephemeralOSDiskPlacement;
+    /** The ephemeral OS disk; null for a managed OS disk. */
+    private EphemeralOSDisk ephemeralOS;
 
     private boolean encryptionAtHost;
 
@@ -825,7 +825,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         templateProperties.put("doNotUseMachineIfInitFails", template.getDoNotUseMachineIfInitFails());
         templateProperties.put("enableMSI", template.isEnableMSI());
         templateProperties.put("enableUAMI", template.isEnableUAMI());
-        templateProperties.put("ephemeralOSDisk", template.isEphemeralOSDisk());
+        templateProperties.put("ephemeralOSDisk", template.hasEphemeralOSDisk());
         templateProperties.put("encryptionAtHost", template.isEncryptionAtHost());
         templateProperties.put("uamiID", template.getUamiID());
         templateProperties.put("disableWindowsUpdates", template.isDisableWindowsUpdates());
@@ -898,6 +898,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @SuppressWarnings("ConstantConditions") // fields are assigned by xstream
     private Object readResolve() {
         labelDataSet = Label.parse(labels);
+        if (ephemeralOSDisk != null) {
+            if (ephemeralOSDisk && ephemeralOS == null) {
+                ephemeralOS = new EphemeralOSDisk();
+            }
+            ephemeralOSDisk = null;
+        }
         templateProvisionStrategy = new ProvisionStrategy();
 
         if (StringUtils.isBlank(storageAccountType)) {
@@ -1094,23 +1100,21 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return existingName;
     }
 
-    public boolean isEphemeralOSDisk() {
-        return ephemeralOSDisk;
-    }
-
-    @DataBoundSetter
-    public void setEphemeralOSDisk(boolean ephemeralOSDisk) {
-        this.ephemeralOSDisk = ephemeralOSDisk;
+    /**
+     * @return whether the OS disk is ephemeral
+     */
+    public boolean hasEphemeralOSDisk() {
+        return ephemeralOS != null;
     }
 
     @CheckForNull
-    public String getEphemeralOSDiskPlacement() {
-        return ephemeralOSDiskPlacement;
+    public EphemeralOSDisk getEphemeralOSDisk() {
+        return ephemeralOS;
     }
 
     @DataBoundSetter
-    public void setEphemeralOSDiskPlacement(String ephemeralOSDiskPlacement) {
-        this.ephemeralOSDiskPlacement = Util.fixEmptyAndTrim(ephemeralOSDiskPlacement);
+    public void setEphemeralOSDisk(EphemeralOSDisk ephemeralOSDisk) {
+        this.ephemeralOS = ephemeralOSDisk;
     }
 
     public boolean isEncryptionAtHost() {
@@ -1880,17 +1884,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             model.add(DiskSkuTypes.STANDARD_LRS.toString());
             model.add(DiskSkuTypes.STANDARD_SSD_LRS.toString());
             model.add(DiskSkuTypes.PREMIUM_LRS.toString());
-            return model;
-        }
-
-        @POST
-        @SuppressWarnings("lgtm[jenkins/no-permission-check]") // a fixed list, like the OS disk types above
-        public ListBoxModel doFillEphemeralOSDiskPlacementItems() {
-            ListBoxModel model = new ListBoxModel();
-            model.add(Messages.Ephemeral_OS_Disk_Placement_Default(), "");
-            model.add(Messages.Ephemeral_OS_Disk_Placement_ResourceDisk(), "ResourceDisk");
-            model.add(Messages.Ephemeral_OS_Disk_Placement_CacheDisk(), "CacheDisk");
-            model.add(Messages.Ephemeral_OS_Disk_Placement_NvmeDisk(), "NvmeDisk");
             return model;
         }
 
