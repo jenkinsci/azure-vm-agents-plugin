@@ -14,6 +14,12 @@ public class AzureSSHLauncher extends AzureComputerLauncher {
     private static final long serialVersionUID = 6562610892063268131L;
 
     private String sshConfig;
+
+    /**
+     * Only read to migrate older configuration, the setting is now
+     * {@link com.microsoft.azure.vmagent.os.WindowsOSConfiguration#isPreInstallSsh()}.
+     */
+    @Deprecated
     private boolean preInstallSsh;
 
     @DataBoundConstructor
@@ -29,6 +35,10 @@ public class AzureSSHLauncher extends AzureComputerLauncher {
         this.sshConfig = sshConfig;
     }
 
+    /**
+     * @deprecated use {@link com.microsoft.azure.vmagent.AzureVMAgentTemplate#isPreInstallSsh()}
+     */
+    @Deprecated
     public boolean isPreInstallSsh() {
         return preInstallSsh;
     }
@@ -39,7 +49,10 @@ public class AzureSSHLauncher extends AzureComputerLauncher {
                 sshConfig, preInstallSsh);
     }
 
-    @DataBoundSetter
+    /**
+     * @deprecated use {@link com.microsoft.azure.vmagent.os.WindowsOSConfiguration#setPreInstallSsh(boolean)}
+     */
+    @Deprecated
     public void setPreInstallSsh(boolean preInstallSsh) {
         this.preInstallSsh = preInstallSsh;
     }
@@ -53,12 +66,13 @@ public class AzureSSHLauncher extends AzureComputerLauncher {
             return false;
         }
         AzureSSHLauncher that = (AzureSSHLauncher) o;
-        return preInstallSsh == that.preInstallSsh && Objects.equals(sshConfig, that.sshConfig);
+        // preInstallSsh is only kept to migrate old configuration, the Windows settings hold it now
+        return Objects.equals(sshConfig, that.sshConfig);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sshConfig, preInstallSsh);
+        return Objects.hash(sshConfig);
     }
 
     @Extension

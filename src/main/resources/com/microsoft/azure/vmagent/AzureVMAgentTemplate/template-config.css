@@ -1,0 +1,22 @@
+.azure-vm-operating-system--built-in .azure-vm-pre-install-ssh {
+  display: none;
+}
+
+.azure-vm-init-script {
+  position: relative;
+}
+
+.azure-vm-init-script__samples {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1;
+}
+
+.azure-vm-init-script__samples[hidden] {
+  display: none;
+}
+
+.azure-vm-operating-system:not(.azure-vm-operating-system--inbound) .azure-vm-agent-service {
+  display: none;
+}

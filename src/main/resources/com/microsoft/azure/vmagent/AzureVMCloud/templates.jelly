@@ -22,6 +22,10 @@
             <thead>
               <tr>
                 <th initialSortDir="down">${%Name}</th>
+                <th>${%Labels}</th>
+                <th>${%Operating system}</th>
+                <th>${%Image}</th>
+                <th>${%Status}</th>
                 <th class="jenkins-table__cell--tight"/>
               </tr>
             </thead>
@@ -30,6 +34,24 @@
                 <tr id="template_${template.templateName}">
                   <td>
                     <a href="${it.getCloudUrl(request2,app,cloud)}template/${template.templateName}">${template.templateName}</a>
+                  </td>
+                  <td>${template.labels}</td>
+                  <td>${template.osType}</td>
+                  <td>${template.imageSummary}</td>
+                  <td>
+                    <j:choose>
+                      <j:when test="${template.templateDisabled}">
+                        <span class="jenkins-badge">${%Disabled}</span>
+                      </j:when>
+                      <j:when test="${template.provisioningFailing}">
+                        <span class="jenkins-badge jenkins-!-warning-color" tooltip="${template.templateStatusDetails}">
+                          ${%Failing}
+                        </span>
+                      </j:when>
+                      <j:otherwise>
+                        <span class="jenkins-badge jenkins-!-success-color">${%Enabled}</span>
+                      </j:otherwise>
+                    </j:choose>
                   </td>
                   <td class="jenkins-table__cell--tight">
                     <div class="jenkins-table__cell__button-wrapper">

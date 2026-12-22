@@ -90,7 +90,9 @@ public class AzureVMMaintainPoolTask extends AsyncPeriodicWork {
             if (cloud instanceof AzureVMCloud) {
                 AzureVMCloud azureVMCloud = (AzureVMCloud) cloud;
                 for (AzureVMAgentTemplate template : azureVMCloud.getVmTemplates()) {
-                    if (template.getRetentionStrategy() instanceof AzureVMCloudPoolRetentionStrategy) {
+                    // a disabled template provisions no agents, see AzureVMCloud#canProvision
+                    if (template.getRetentionStrategy() instanceof AzureVMCloudPoolRetentionStrategy
+                            && !template.isTemplateDisabled()) {
                         maintain(azureVMCloud, template);
                     }
                 }

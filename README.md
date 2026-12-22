@@ -33,29 +33,38 @@ To use this plugin to create VM agents, first you need to have an Azure Service 
 2. Click "Add an agent template"
 3. Provide a name for your new template.
 4. Click "Create"
-5. Provide one or more meaningful labels, e.g. "Windows" or "Linux". Label is used by job to determine which agents will be selected to run the job, so please make sure you give it a meaningful label.
-6. Specify Admin Credentials - This needs to be either an "SSH Username with private key" or "Username with password" credential
-7. Select the desired region, and Virtual machine size from dropdown list.
-8. Select the Storage Account Type
-9. Specify the Azure Storage account name or select an existing Storage account name.
-   If you choose to create a new one but leave the name blank the plugin will generate a name for you.
-10. Select the disk type between Managed Disk (recommended) or Unmanaged Disk.
-11. Select the retention strategy
-    * Idle Retention Strategy. You can specify the retention time in minutes. This defines the number of minutes Jenkins can wait before automatically deleting an idle agent. Specify 0 if you do not want idle agents to be deleted automatically.
-    * Pool Retention Strategy. This retention strategy help you to maintain amount of agents in a specific number. You can specify the retention time in hour and the pool size.
-    * Once Retention Strategy. This retention strategy make sure to use one agent only once.
 
-    Retention time define the time before automatically deleting since the agent created. And the pool size define the agent pool size you want to maintain.
-    If you change your cloud name, template name or most of the parameters (e.g. Region, Image), we will delete the existing agents at once and provision the new one according to your new template.
-    But if you only change your Retention Time or Pool Size, we will only scale in, scale out or do nothing for you.
-12. Select a usage option:
-    * If "Use this node as much as possible" is selected, then Jenkins may run any job on the agent as long as it is available.
-    * If "Only build jobs with label expressions matching this node" is selected,
-      Jenkins will only build a project on this node when that project is restricted to certain nodes using a label expression, and that expression matches this node's name and/or labels.
-      This allows an agent to be reserved for certain kinds of jobs.
-13. Select a pre-existing network security group in the resource group for the template, this needs to have SSH (22) allowed from the controller to the agent
-14. Select a built-in image, you can choose between a Windows Server or Ubuntu version. You can also choose to install some tools on the agent, including Git, Maven and Docker (Java is always installed).
-15. Click Verify Template to make sure all your configurations are correct, then Save.
+The template page is split into sections, which are also linked from the side panel:
+
+* **General**: description, labels, usage, number of executors and a limit on the number of agents.
+  Labels are used by jobs to select which agents run them, so give the template a meaningful label, e.g. "windows" or "linux".
+  The usage option is either:
+  * "Use this node as much as possible": Jenkins may run any job on the agent as long as it is available.
+  * "Only build jobs with label expressions matching this node": Jenkins only builds a project on this node when that project is restricted to it with a label expression.
+    This allows an agent to be reserved for certain kinds of jobs.
+* **Image**: either a **Built-in image**, a Windows Server or Ubuntu version with Java and optionally Git, Maven, Docker and QEMU installed,
+  or a **Custom image**, see [Use a Custom VM Image](#use-a-custom-vm-image).
+* **Operating system**: Linux or Windows. Only the settings for the selected operating system are shown.
+  For a built-in image it is selected for you.
+* **Virtual machine**: region, size, availability options, spot instances, trusted launch, encryption at host and tags.
+* **Storage**: the storage account, disk type, OS disk and data disks.
+  If you choose to create a new storage account but leave the name blank the plugin will generate a name for you.
+  Managed disks are recommended.
+* **Networking**: virtual network, subnet and network security group.
+  Select a network security group that allows SSH (22) from the controller to the agent, unless one is configured on the subnet.
+* **Managed identity**: system or user assigned managed identities for the VM.
+* **Agent connection**: the admin credentials, either an "SSH Username with private key" or a "Username with password" credential,
+  the agent workspace, and Java and JVM options.
+* **Startup and shutdown**: scripts run when the VM is created and before it is deleted.
+* **Retention**: when agents are deleted.
+  * Idle Retention Strategy. You can specify the retention time in minutes. This defines the number of minutes Jenkins can wait before automatically deleting an idle agent. Specify 0 if you do not want idle agents to be deleted automatically.
+  * Pool Retention Strategy. This retention strategy help you to maintain amount of agents in a specific number. You can specify the retention time in hour and the pool size.
+  * Once Retention Strategy. This retention strategy make sure to use one agent only once.
+
+  If you change your cloud name, template name or most of the parameters (e.g. Region, Image), we will delete the existing agents at once and provision the new one according to your new template.
+  But if you only change your Retention Time or Pool Size, we will only scale in, scale out or do nothing for you.
+
+Click Verify Template to make sure all your configurations are correct, then Save.
 
 ### Run Jenkins Jobs on Azure VM Agents
 After you configured an Azure VM agent template, when you run a new Jenkins job, Jenkins will automatically provision a new Azure VM only if there is no executor available.
@@ -69,12 +78,15 @@ For how to select agent in pipeline, refer to this [doc](https://jenkins.io/doc/
 
 ## Use a Custom VM Image
 The built-in image only has a clean Windows or Ubuntu OS and some tools like Git and Maven installed, in some cases, you may want to have more customization on the image. To use a custom image:
-1. In Image Configuration, select "Use Advanced Image Configurations".
-2. Choose between two possible alternatives:
-   * Use a custom user image (provide image URL and OS type - note, your custom image has to be available into the same storage account in which you are going to create agent nodes);
-   * Using any marketplace image by specifying an image reference (provide image reference by publisher, offer, sku and version). You can get the publisher, offer and sku by looking at the ARM template of that image.
-3. For the launch method, select SSH or JNLP.
-   * For Windows agents, if the launch method is SSH then check Pre-Install SSH in Windows Agent or image needs to be custom-prepared with an SSH server pre-installed.
+1. In the Image section, select "Custom image".
+2. Choose the image source:
+   * Marketplace image: provide the publisher, offer, sku and version. You can get the publisher, offer and sku by looking at the ARM template of that image.
+   * Gallery image: an image from an Azure Compute Gallery.
+   * Managed image: the resource ID of a managed image.
+   * VHD (unmanaged disk) URI: note, your custom image has to be available in the same storage account in which you are going to create agent nodes.
+3. For the launch method, select SSH or inbound.
+4. In the Operating system section, select the operating system of the image.
+   * For Windows agents launched over SSH, keep "Install OpenSSH on first boot" checked, unless the image comes with an SSH server.
 
    We recommend to use SSH rather than connecting it to the controller, it's simpler to setup and get much clearer logs.
    > When using the Inbound agent launch option, ensure the following:
@@ -86,7 +98,7 @@ The built-in image only has a clean Windows or Ubuntu OS and some tools like Git
    > If the Jenkins controller is running on Azure, then open an endpoint for "TCP port for Inbound agents" and,
    > in case of Windows, add the necessary firewall rules inside virtual machine (Run -> firewall.cpl).
 
-4. For the Initialization Script, you can provide a script that will be executed after the VM is provisioned. This allows to install any app/tool you need on the agent. You need to at least install Java if the image does not have Java pre-installed.
+5. For the Initialization Script, you can provide a script that will be executed after the VM is provisioned. This allows to install any app/tool you need on the agent. You need to at least install Java if the image does not have Java pre-installed.
    We have provided sample scripts. See more details in the help for 'Initialization script'
 
    For more details about how to prepare custom images, refer to the below links:
@@ -96,26 +108,27 @@ The built-in image only has a clean Windows or Ubuntu OS and some tools like Git
    Init script should finish in 20 minutes (this time can be configured in Deployment Timeout setting of Azure Profile Configuration). It's not recommended to run complex init script, if the init script is expected to take a long time to complete, it is recommended to use a custom-prepared image.
 
 ### Join Windows Agents to an Active Directory Domain
-The plugin can join Windows agents to an Active Directory domain while provisioning the VM:
-1. In the agent template, specify the **Domain Name**, for example `domain.com`.
-2. Specify the optional **Domain OU Path** using a distinguished name, for example `OU=Example,DC=domain,DC=com`.
-3. Select **Domain Join Credentials** using a username and password credential, for example `DOMAIN\domain-join-user` or `domain-join-user@domain.com`. This account must have the permissions to join computers to the domain and create computer accounts in the selected OU.
+The plugin can join Windows agents to an Active Directory domain while provisioning the VM.
+In the agent template, select **Windows** as the operating system, then tick **Join an Active Directory domain**:
+1. Specify the **Domain to join**, for example `domain.com`.
+2. Select the **Credentials** using a username and password credential, for example `DOMAIN\domain-join-user` or `domain-join-user@domain.com`. This account must have the permissions to join computers to the domain and create computer accounts in the selected OU.
+3. Specify the optional **Organizational unit** using a distinguished name, for example `OU=Example,DC=domain,DC=com`.
 
 The VM's virtual network must use DNS servers that can resolve the domain controllers. The OU must already exist. Domain joining restarts the VM once before the agent service starts.
 
 To run the agent as a domain account, also configure **Run inbound agent service as** (see below) with a separate account from the domain join account.
 
 ### Run the Windows Inbound Agent Service as a Specific Account
-By default, the Windows inbound agent service runs as SYSTEM. Select **Run inbound agent service as** in the agent template to run it as another account instead. This works with or without domain join:
+By default, the Windows inbound agent service runs as SYSTEM. Select **Run inbound agent service as** in the Windows operating system settings of the agent template to run it as another account instead. This works with or without domain join:
 * **Domain account:** an existing AD account such as `DOMAIN\user` or `user@domain.com`. The VM must be joined to the domain.
 * **Local account:** such as `user`. No domain join is needed. If the account does not exist in the image, the sample script creates it with the credential's password.
 
-This option requires a Windows template using the inbound launcher with an initialization script. The inbound launcher and custom initialization scripts are only available when **Use Advanced Image Configurations** is selected. Use the sample [Windows inbound agent initialization script](docs/init-scripts/windows-inbound-agent.ps1). The plugin passes the account credentials securely to the initialization script, which configures the agent service to run as that account and grants it write access to the configured agent workspace.
+This option requires a Windows template using the inbound launcher with an initialization script. The inbound launcher is only available for custom images. Use the sample [Windows inbound agent initialization script](docs/init-scripts/windows-inbound-agent.ps1). The plugin passes the account credentials securely to the initialization script, which configures the agent service to run as that account and grants it write access to the configured agent workspace.
 
 The agent service no longer runs as SYSTEM, so builds only have the permissions of the configured account. Your initialization script must grant the account any additional permissions your builds need, such as local group membership (for example Administrators), access to other folders, or rights to install software. The sample script only grants "Log on as a service" and write access to the agent and workspace folders.
 
 ### Run Windows Agents in an Interactive Desktop Session
-Some builds, such as UI tests, need an interactive desktop session. Select **Enable auto-logon (Windows Only)** in the agent template so the VM automatically logs on as the admin user. This requires username/password admin credentials and a generalized image.
+Some builds, such as UI tests, need an interactive desktop session. Select **Enable auto-logon** in the Windows operating system settings of the agent template so the VM automatically logs on as the admin user. This requires username/password admin credentials and a generalized image.
 
 Optionally, set an **Auto-logon script**. It runs once at first logon in the admin user's desktop session and receives the Jenkins URL, agent name and agent secret as arguments. With the inbound launch method, use it to start the agent on the desktop; see the sample [Windows auto-logon script](docs/init-scripts/windows-inbound-agent-autologon.ps1), which registers a scheduled task so the agent reconnects after a reboot. In that case the Init Script can still be used for setup, such as installing Java, but must not start the agent.
 
@@ -124,19 +137,46 @@ Note:
 * The plugin does not track the Auto-logon script's result. If it fails, provisioning still succeeds and nothing is reported to Jenkins; an inbound agent just never connects. Log to a file on the VM to troubleshoot.
 
 ## Advanced Configurations
-If you choose Use Advanced Image Configurations, you can click on Advanced button where you can find more Virtual Machine configurations:
 1. Virtual Network Name, Virtual Network Resource Group Name and Subnet name: by default the VM does not belong to any virtual network, you can provide one if you want the VM to be in a virtual network for network security. Please be noted the virtual network must exist.
-2. Make VM agent IP private: by default the plugin will create a public IP for the VM so it's public accessible on internet. Check this option if you don't want the public IP to be created.
+2. Use private networking only: by default the plugin will create a public IP for the VM so it's public accessible on internet. Check this option if you don't want the public IP to be created.
    > Make VM agent IP private can make the VM more secure, but if you configured to use SSH to launch agent, Jenkins controller needs to be able to access the VM. So in this case you need to also specify virtual network and subnet name so the agent and Jenkins master are in the same subnet.
 
 3. Network Security Group Name: add the VM to a network security group.
-4. JVM Options: specify JVM options.
-5. Number of Executors: specify the number concurrent builds that a VM agent can run at the same time.
-6. Disable template: disable this template temporarily.
+4. JVM Options (under Agent connection): specify JVM options.
+5. Number of Executors (under General): specify the number concurrent builds that a VM agent can run at the same time.
+6. Enabled / Disabled (the toggle at the top of the template page): disable this template temporarily.
 
 ## Configure VM Template using configuration-as-code plugin
 
 This plugin can be fully configured by the [Jenkins Configuration as Code plugin](https://github.com/jenkinsci/configuration-as-code-plugin).
+
+Operating system specific settings are nested under `operatingSystem`, for example:
+
+```yaml
+vmTemplates:
+  - templateName: "windows"
+    imageTopLevelType: "basic"
+    builtInImage: "Windows Server 2022"
+    operatingSystem:
+      windows:
+        disableWindowsUpdates: true
+        domainJoin:
+          domainName: "example.com"
+          credentialsId: "domain-join"
+  - templateName: "linux"
+    imageTopLevelType: "advanced"
+    imageReference:
+      publisher: "Canonical"
+      offer: "ubuntu-24_04-lts"
+      sku: "server"
+      version: "latest"
+    operatingSystem:
+      linux:
+        executeInitScriptAsRoot: true
+```
+
+Configuration written for versions before the agent template redesign needs updating, see the
+[migration guide](docs/agent-template-migration.md).
 
 Configure the plugin normally first and then [export the configuration](https://github.com/jenkinsci/configuration-as-code-plugin/blob/master/docs/features/configExport.md) and adjust it to your needs.
 

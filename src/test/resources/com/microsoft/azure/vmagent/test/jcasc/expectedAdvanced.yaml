@@ -10,8 +10,6 @@
     resourceGroupReferenceType: "existing"
     vmTemplates:
     - agentWorkspace: "/opt/jenkins"
-      autoLogon:
-        script: "Write-Output hello"
       availabilityType:
         availabilitySet:
           name: "vm-agents"
@@ -21,12 +19,10 @@
       - diskCache: "ReadWrite"
         diskSize: 10
         storageAccountType: "Premium_LRS"
-      disableWindowsUpdates: true
       diskType: "managed"
       doNotUseMachineIfInitFails: true
-      executeInitScriptAsRoot: true
       imageReference:
-        galleryImageDefinition: "Linux"
+        galleryImageDefinition: "Windows"
         galleryImageVersion: "latest"
         galleryName: "gallery"
         galleryResourceGroup: "gallery"
@@ -43,8 +39,16 @@
       newStorageAccountName: "agent-storage"
       noOfParallelJobs: 1
       nsgName: "an-nsg"
+      operatingSystem:
+        windows:
+          autoLogon:
+            script: "Write-Output hello"
+          disableWindowsUpdates: true
+          domainJoin:
+            credentialsId: "domain-cred"
+            domainName: "example.com"
+          preInstallSsh: false
       osDiskSize: 40
-      osType: "Linux"
       retentionStrategy:
         azureVMCloudRetentionStrategy:
           idleTerminationMinutes: 40

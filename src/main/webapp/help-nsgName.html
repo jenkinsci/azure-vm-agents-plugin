@@ -1,2 +1,11 @@
-The name of an existing Network Security Group in Azure located in the same resource group as the virtual machines, as specified
-in the General Configuration section of the template.
+<div>
+  <p>The name of an existing network security group, in the same resource group as the virtual machines,
+    to attach to the agents' network interfaces.</p>
+  <p>Its rules must let the agent connect to Jenkins:</p>
+  <ul>
+    <li><strong>SSH launch method:</strong> allow inbound SSH from the Jenkins controller, on port 22 or the port set
+      in the SSH config.</li>
+    <li><strong>Inbound agents:</strong> allow outbound connections from the agent to the Jenkins URL, and to the TCP
+      port for inbound agents unless agents connect with WebSocket. No inbound rule is needed.</li>
+  </ul>
+</div>

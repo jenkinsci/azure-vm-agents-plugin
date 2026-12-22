@@ -1,0 +1,260 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<hudson>
+  <clouds>
+    <com.microsoft.azure.vmagent.AzureVMCloud plugin="azure-vm-agents@1000.v_0e1d0d0b_6c9d">
+      <name>azure</name>
+      <cloudName>azure</cloudName>
+      <credentialsId>azure</credentialsId>
+      <maxVirtualMachinesLimit>10</maxVirtualMachinesLimit>
+      <resourceGroupReferenceType>new</resourceGroupReferenceType>
+      <newResourceGroupName>an-rg</newResourceGroupName>
+      <vmTemplates>
+        <com.microsoft.azure.vmagent.AzureVMAgentTemplate>
+          <templateName>basic-windows</templateName>
+          <labels>basic-windows</labels>
+          <location>East US</location>
+          <availabilityType class="com.microsoft.azure.vmagent.availability.NoAvailabilityRequired"/>
+          <virtualMachineSize>Standard_DS2_v2</virtualMachineSize>
+          <storageAccountNameReferenceType>new</storageAccountNameReferenceType>
+          <diskType>managed</diskType>
+          <ephemeralOSDisk>false</ephemeralOSDisk>
+          <encryptionAtHost>false</encryptionAtHost>
+          <osDiskSize>0</osDiskSize>
+          <newStorageAccountName>storageaccount</newStorageAccountName>
+          <storageAccountType>Standard_LRS</storageAccountType>
+          <dataDisks/>
+          <usageMode>NORMAL</usageMode>
+          <shutdownOnIdle>false</shutdownOnIdle>
+          <imageTopLevelType>basic</imageTopLevelType>
+          <imageReference><publisher>Canonical</publisher><offer>ubuntu-24_04-lts</offer><sku>server</sku><version>latest</version><galleryImageSpecialized>false</galleryImageSpecialized><type>REFERENCE</type></imageReference>
+          <builtInImage>Windows Server 2022</builtInImage>
+          <installGit>false</installGit>
+          <installMaven>false</installMaven>
+          <installDocker>false</installDocker>
+          <installQemu>false</installQemu>
+          <trustedLaunch>false</trustedLaunch>
+          <osType>Linux</osType>
+          <launcher class="com.microsoft.azure.vmagent.launcher.AzureSSHLauncher"><preInstallSsh>true</preInstallSsh></launcher>
+          <initScript></initScript>
+          <terminateScript></terminateScript>
+          <credentialsId>admin</credentialsId>
+          <agentWorkspace></agentWorkspace>
+          <retentionTimeInMin>0</retentionTimeInMin>
+          <virtualNetworkName></virtualNetworkName>
+          <virtualNetworkResourceGroupName></virtualNetworkResourceGroupName>
+          <subnetName></subnetName>
+          <usePrivateIP>false</usePrivateIP>
+          <spotInstance>false</spotInstance>
+          <acceleratedNetworking>false</acceleratedNetworking>
+          <nsgName></nsgName>
+          <remotingOptions></remotingOptions>
+          <templateDisabled>false</templateDisabled>
+          <templateVerified>false</templateVerified>
+          <useUppercaseComputerName>false</useUppercaseComputerName>
+          <javaPath>java</javaPath>
+          <retentionStrategy class="com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy">
+            <idleTerminationMillis>3600000</idleTerminationMillis>
+            <idleTerminationMinutes>60</idleTerminationMinutes>
+          </retentionStrategy>
+          <maximumDeploymentSize>10</maximumDeploymentSize>
+          <tags/>
+          <maxVirtualMachinesLimit>0</maxVirtualMachinesLimit>
+          <nodeProperties/>
+          <useEntraIdForStorageAccount>false</useEntraIdForStorageAccount>
+          <noOfParallelJobs>4</noOfParallelJobs>
+          <jvmOptions>-Xmx1g</jvmOptions>
+          <enableMSI>true</enableMSI>
+          <enableUAMI>true</enableUAMI>
+          <uamiID>/subscriptions/x/uami</uamiID>
+          <executeInitScriptAsRoot>false</executeInitScriptAsRoot>
+          <doNotUseMachineIfInitFails>false</doNotUseMachineIfInitFails>
+          <disableWindowsUpdates>true</disableWindowsUpdates>
+          <autoLogon><script>Write-Output hello</script></autoLogon>
+          <domainName>example.com</domainName>
+          <domainOUPath>OU=Agents,DC=example,DC=com</domainOUPath>
+          <domainJoinCredentialsId>domain-join</domainJoinCredentialsId>
+          <licenseType>Windows_Server</licenseType>
+        </com.microsoft.azure.vmagent.AzureVMAgentTemplate>
+        <com.microsoft.azure.vmagent.AzureVMAgentTemplate>
+          <templateName>basic-linux</templateName>
+          <labels>basic-linux</labels>
+          <location>East US</location>
+          <availabilityType class="com.microsoft.azure.vmagent.availability.NoAvailabilityRequired"/>
+          <virtualMachineSize>Standard_DS2_v2</virtualMachineSize>
+          <storageAccountNameReferenceType>new</storageAccountNameReferenceType>
+          <diskType>managed</diskType>
+          <ephemeralOSDisk>false</ephemeralOSDisk>
+          <encryptionAtHost>false</encryptionAtHost>
+          <osDiskSize>0</osDiskSize>
+          <newStorageAccountName>storageaccount</newStorageAccountName>
+          <storageAccountType>Standard_LRS</storageAccountType>
+          <dataDisks/>
+          <usageMode>NORMAL</usageMode>
+          <shutdownOnIdle>false</shutdownOnIdle>
+          <imageTopLevelType>basic</imageTopLevelType>
+          <imageReference><publisher>Canonical</publisher><offer>ubuntu-24_04-lts</offer><sku>server</sku><version>latest</version><galleryImageSpecialized>false</galleryImageSpecialized><type>REFERENCE</type></imageReference>
+          <builtInImage>Ubuntu 24.04 LTS</builtInImage>
+          <installGit>false</installGit>
+          <installMaven>false</installMaven>
+          <installDocker>false</installDocker>
+          <installQemu>false</installQemu>
+          <trustedLaunch>false</trustedLaunch>
+          <osType>Windows</osType>
+          <launcher class="com.microsoft.azure.vmagent.launcher.AzureSSHLauncher"><preInstallSsh>true</preInstallSsh></launcher>
+          <initScript></initScript>
+          <terminateScript></terminateScript>
+          <credentialsId>admin</credentialsId>
+          <agentWorkspace></agentWorkspace>
+          <retentionTimeInMin>0</retentionTimeInMin>
+          <virtualNetworkName></virtualNetworkName>
+          <virtualNetworkResourceGroupName></virtualNetworkResourceGroupName>
+          <subnetName></subnetName>
+          <usePrivateIP>false</usePrivateIP>
+          <spotInstance>false</spotInstance>
+          <acceleratedNetworking>false</acceleratedNetworking>
+          <nsgName></nsgName>
+          <remotingOptions></remotingOptions>
+          <templateDisabled>false</templateDisabled>
+          <templateVerified>false</templateVerified>
+          <useUppercaseComputerName>false</useUppercaseComputerName>
+          <javaPath>java</javaPath>
+          <retentionStrategy class="com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy">
+            <idleTerminationMillis>3600000</idleTerminationMillis>
+            <idleTerminationMinutes>60</idleTerminationMinutes>
+          </retentionStrategy>
+          <maximumDeploymentSize>10</maximumDeploymentSize>
+          <tags/>
+          <maxVirtualMachinesLimit>0</maxVirtualMachinesLimit>
+          <nodeProperties/>
+          <useEntraIdForStorageAccount>false</useEntraIdForStorageAccount>
+          <noOfParallelJobs>2</noOfParallelJobs>
+          <executeInitScriptAsRoot>false</executeInitScriptAsRoot>
+          <doNotUseMachineIfInitFails>false</doNotUseMachineIfInitFails>
+          <disableWindowsUpdates>true</disableWindowsUpdates>
+          <licenseType>None</licenseType>
+        </com.microsoft.azure.vmagent.AzureVMAgentTemplate>
+        <com.microsoft.azure.vmagent.AzureVMAgentTemplate>
+          <templateName>advanced-windows</templateName>
+          <labels>advanced-windows</labels>
+          <location>East US</location>
+          <availabilityType class="com.microsoft.azure.vmagent.availability.NoAvailabilityRequired"/>
+          <virtualMachineSize>Standard_DS2_v2</virtualMachineSize>
+          <storageAccountNameReferenceType>new</storageAccountNameReferenceType>
+          <diskType>managed</diskType>
+          <ephemeralOSDisk>false</ephemeralOSDisk>
+          <encryptionAtHost>false</encryptionAtHost>
+          <osDiskSize>0</osDiskSize>
+          <newStorageAccountName>storageaccount</newStorageAccountName>
+          <storageAccountType>Standard_LRS</storageAccountType>
+          <dataDisks/>
+          <usageMode>NORMAL</usageMode>
+          <shutdownOnIdle>false</shutdownOnIdle>
+          <imageTopLevelType>advanced</imageTopLevelType>
+          <imageReference><id>/subscriptions/x/images/windows</id><galleryImageSpecialized>false</galleryImageSpecialized><type>CUSTOM_IMAGE</type></imageReference>
+          <builtInImage>Ubuntu 24.04 LTS</builtInImage>
+          <installGit>false</installGit>
+          <installMaven>false</installMaven>
+          <installDocker>false</installDocker>
+          <installQemu>false</installQemu>
+          <trustedLaunch>false</trustedLaunch>
+          <osType>Windows</osType>
+          <launcher class="com.microsoft.azure.vmagent.launcher.AzureSSHLauncher"><sshConfig>Port 2222</sshConfig><preInstallSsh>false</preInstallSsh></launcher>
+          <initScript></initScript>
+          <terminateScript></terminateScript>
+          <credentialsId>admin</credentialsId>
+          <agentWorkspace></agentWorkspace>
+          <retentionTimeInMin>0</retentionTimeInMin>
+          <virtualNetworkName></virtualNetworkName>
+          <virtualNetworkResourceGroupName></virtualNetworkResourceGroupName>
+          <subnetName></subnetName>
+          <usePrivateIP>false</usePrivateIP>
+          <spotInstance>false</spotInstance>
+          <acceleratedNetworking>false</acceleratedNetworking>
+          <nsgName></nsgName>
+          <remotingOptions></remotingOptions>
+          <templateDisabled>false</templateDisabled>
+          <templateVerified>false</templateVerified>
+          <useUppercaseComputerName>false</useUppercaseComputerName>
+          <javaPath>java</javaPath>
+          <retentionStrategy class="com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy">
+            <idleTerminationMillis>3600000</idleTerminationMillis>
+            <idleTerminationMinutes>60</idleTerminationMinutes>
+          </retentionStrategy>
+          <maximumDeploymentSize>10</maximumDeploymentSize>
+          <tags/>
+          <maxVirtualMachinesLimit>0</maxVirtualMachinesLimit>
+          <nodeProperties/>
+          <useEntraIdForStorageAccount>false</useEntraIdForStorageAccount>
+          <noOfParallelJobs>3</noOfParallelJobs>
+          <jvmOptions>-Xmx2g</jvmOptions>
+          <enableMSI>true</enableMSI>
+          <executeInitScriptAsRoot>true</executeInitScriptAsRoot>
+          <doNotUseMachineIfInitFails>false</doNotUseMachineIfInitFails>
+          <disableWindowsUpdates>true</disableWindowsUpdates>
+          <agentServiceCredentialsId>agent-service</agentServiceCredentialsId>
+          <licenseType>Windows_Client</licenseType>
+        </com.microsoft.azure.vmagent.AzureVMAgentTemplate>
+        <com.microsoft.azure.vmagent.AzureVMAgentTemplate>
+          <templateName>advanced-linux</templateName>
+          <labels>advanced-linux</labels>
+          <location>East US</location>
+          <availabilityType class="com.microsoft.azure.vmagent.availability.NoAvailabilityRequired"/>
+          <virtualMachineSize>Standard_DS2_v2</virtualMachineSize>
+          <storageAccountNameReferenceType>new</storageAccountNameReferenceType>
+          <diskType>managed</diskType>
+          <ephemeralOSDisk>false</ephemeralOSDisk>
+          <encryptionAtHost>false</encryptionAtHost>
+          <osDiskSize>0</osDiskSize>
+          <newStorageAccountName>storageaccount</newStorageAccountName>
+          <storageAccountType>Standard_LRS</storageAccountType>
+          <dataDisks/>
+          <usageMode>NORMAL</usageMode>
+          <shutdownOnIdle>false</shutdownOnIdle>
+          <imageTopLevelType>advanced</imageTopLevelType>
+          <imageReference><publisher>Canonical</publisher><offer>ubuntu-24_04-lts</offer><sku>server</sku><version>latest</version><galleryImageSpecialized>false</galleryImageSpecialized><type>REFERENCE</type></imageReference>
+          <builtInImage>Windows Server 2022</builtInImage>
+          <installGit>false</installGit>
+          <installMaven>false</installMaven>
+          <installDocker>false</installDocker>
+          <installQemu>false</installQemu>
+          <trustedLaunch>false</trustedLaunch>
+          <osType>Linux</osType>
+          <launcher class="com.microsoft.azure.vmagent.launcher.AzureInboundLauncher"/>
+          <initScript></initScript>
+          <terminateScript></terminateScript>
+          <credentialsId>admin</credentialsId>
+          <agentWorkspace></agentWorkspace>
+          <retentionTimeInMin>0</retentionTimeInMin>
+          <virtualNetworkName></virtualNetworkName>
+          <virtualNetworkResourceGroupName></virtualNetworkResourceGroupName>
+          <subnetName></subnetName>
+          <usePrivateIP>false</usePrivateIP>
+          <spotInstance>false</spotInstance>
+          <acceleratedNetworking>false</acceleratedNetworking>
+          <nsgName></nsgName>
+          <remotingOptions></remotingOptions>
+          <templateDisabled>false</templateDisabled>
+          <templateVerified>false</templateVerified>
+          <useUppercaseComputerName>false</useUppercaseComputerName>
+          <javaPath>java</javaPath>
+          <retentionStrategy class="com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy">
+            <idleTerminationMillis>3600000</idleTerminationMillis>
+            <idleTerminationMinutes>60</idleTerminationMinutes>
+          </retentionStrategy>
+          <maximumDeploymentSize>10</maximumDeploymentSize>
+          <tags/>
+          <maxVirtualMachinesLimit>0</maxVirtualMachinesLimit>
+          <nodeProperties/>
+          <useEntraIdForStorageAccount>false</useEntraIdForStorageAccount>
+          <noOfParallelJobs>2</noOfParallelJobs>
+          <executeInitScriptAsRoot>false</executeInitScriptAsRoot>
+          <doNotUseMachineIfInitFails>true</doNotUseMachineIfInitFails>
+          <disableWindowsUpdates>true</disableWindowsUpdates>
+          <domainName>example.com</domainName>
+          <licenseType>RHEL_BYOS</licenseType>
+        </com.microsoft.azure.vmagent.AzureVMAgentTemplate>
+      </vmTemplates>
+      <deploymentTimeout>1200</deploymentTimeout>
+    </com.microsoft.azure.vmagent.AzureVMCloud>
+  </clouds>
+</hudson>

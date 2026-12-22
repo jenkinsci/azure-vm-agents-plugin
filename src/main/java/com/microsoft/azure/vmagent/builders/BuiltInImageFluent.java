@@ -14,7 +14,7 @@ public class BuiltInImageFluent<T extends BuiltInImageFluent<T>> {
     private boolean isInstallQemu;
 
     public BuiltInImageFluent() {
-        builtInImage = Constants.WINDOWS_SERVER_2016;
+        builtInImage = Constants.UBUNTU_2604_LTS;
         isInstallDocker = false;
         isInstallMaven = false;
         isInstallGit = false;

@@ -13,6 +13,16 @@ public class NoAvailabilityRequired extends AzureAvailabilityType {
     public NoAvailabilityRequired() {
     }
 
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof NoAvailabilityRequired;
+    }
+
+    @Override
+    public int hashCode() {
+        return NoAvailabilityRequired.class.hashCode();
+    }
+
     @Extension
     @Symbol("none")
     public static final class DescriptorImpl extends Descriptor<AzureAvailabilityType> {

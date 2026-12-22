@@ -1,0 +1,270 @@
+package com.microsoft.azure.vmagent.ui;
+
+import com.microsoft.azure.vmagent.AutoLogon;
+import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.AzureVMCloud;
+import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.os.DomainJoin;
+import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.util.Constants;
+import com.cloudbees.jenkins.plugins.sshcredentials.impl.BasicSSHUserPrivateKey;
+import com.cloudbees.plugins.credentials.CredentialsScope;
+import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
+import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
+import hudson.util.FormValidation;
+import org.htmlunit.html.HtmlButton;
+import org.htmlunit.html.HtmlCheckBoxInput;
+import org.htmlunit.html.HtmlElement;
+import org.htmlunit.html.HtmlForm;
+import org.htmlunit.html.HtmlPage;
+import org.htmlunit.html.HtmlRadioButtonInput;
+import org.htmlunit.html.HtmlSelect;
+import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.jvnet.hudson.test.recipes.LocalData;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.instanceOf;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+
+/**
+ * Saving the agent template form keeps the operating system specific settings.
+ */
+@WithJenkins
+class TemplateConfigFormTest {
+
+    @Test
+    @LocalData
+    void customWindowsImageRoundTrip(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate before = template(j, "advanced-windows");
+
+        submit(j, "advanced-windows");
+
+        AzureVMAgentTemplate after = template(j, "advanced-windows");
+        assertThat(after.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
+        assertThat(after.getOperatingSystem(), is(before.getOperatingSystem()));
+        assertThat(after.isPreInstallSsh(), is(false));
+        assertThat(after.getWindowsConfiguration().getAgentServiceCredentialsId(), is("agent-service"));
+        assertThat(after.getLicenseType(), is("Windows_Client"));
+        assertThat(after.getNoOfParallelJobs(), is(3));
+        assertThat(after.getJvmOptions(), is("-Xmx2g"));
+        assertThat(((AzureSSHLauncher) after.getLauncher()).getSshConfig(), is("Port 2222"));
+    }
+
+    @Test
+    @LocalData
+    void builtInWindowsImageRoundTrip(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate before = template(j, "basic-windows");
+
+        submit(j, "basic-windows");
+
+        AzureVMAgentTemplate after = template(j, "basic-windows");
+        assertThat(after.getOperatingSystem(), is(before.getOperatingSystem()));
+        assertThat(after.getDomainName(), is("example.com"));
+        assertThat(after.getDomainOUPath(), is("OU=Agents,DC=example,DC=com"));
+        assertThat(after.getDomainJoinCredentialsId(), is("domain-join"));
+        assertThat(after.getAutoLogon().getScript(), is("Write-Output hello"));
+        assertThat(after.isDisableWindowsUpdates(), is(true));
+    }
+
+    @Test
+    @LocalData
+    void customLinuxImageRoundTrip(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate before = template(j, "advanced-linux");
+
+        submit(j, "advanced-linux");
+
+        AzureVMAgentTemplate after = template(j, "advanced-linux");
+        assertThat(after.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
+        assertThat(after.getOperatingSystem(), is(before.getOperatingSystem()));
+        assertThat(after.getExecuteInitScriptAsRoot(), is(false));
+        assertThat(after.getLicenseType(), is("RHEL_BYOS"));
+    }
+
+    @Test
+    @LocalData
+    void builtInImageSelectsTheOperatingSystem(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
+            HtmlForm form = page.getFormByName("config");
+            HtmlSelect os = page.querySelector(".azure-vm-operating-system select.dropdownList");
+            assertThat(os.isDisabled(), is(false));
+            assertThat(os.getSelectedOptions().get(0).getText(), is("Linux"));
+
+            HtmlRadioButtonInput builtIn = page.querySelector("input.radio-block-control[value='basic']");
+            builtIn.click();
+            HtmlSelect builtInImage = form.getSelectByName("_.builtInImage");
+            builtInImage.setSelectedAttribute("Windows Server 2022", true);
+            wc.waitForBackgroundJavaScript(1000);
+
+            assertThat(os.getSelectedOptions().get(0).getText(), is("Windows"));
+            assertThat(os.isDisabled(), is(true));
+
+            j.submit(form);
+        }
+
+        AzureVMAgentTemplate after = template(j, "advanced-linux");
+        assertThat(after.getOsType(), is("Windows"));
+        assertThat(after.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
+        assertThat(after.isPreInstallSsh(), is(true));
+    }
+
+    @Test
+    @LocalData
+    void failingTemplateCanBeRetried(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template(j, "advanced-windows");
+        template.setTemplateStatusDetails("QuotaExceeded");
+        template.retrieveTemplateProvisionStrategy().failure();
+        assertThat(template.retrieveTemplateProvisionStrategy().isEnabled(), is(false));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage list = wc.goTo("cloud/azure/templates");
+            assertThat(list.asNormalizedText(), containsString("Failing"));
+            assertThat(list.asNormalizedText(), containsString("Windows Server 2022"));
+
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-windows/");
+            assertThat(page.asNormalizedText(), containsString("QuotaExceeded"));
+            HtmlButton retry = page.querySelector("button[form='azure-vm-retry-provisioning']");
+            retry.click();
+        }
+
+        assertThat(template.isProvisioningFailing(), is(false));
+        assertThat(template.retrieveTemplateProvisionStrategy().isEnabled(), is(true));
+    }
+
+    @Test
+    @LocalData
+    void newTemplateOffersTheBuiltInImages(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/new");
+            HtmlForm form = page.getFormByName("config");
+            form.getInputByName("name").setValue("brand-new");
+            HtmlPage template = j.submit(form);
+
+            HtmlSelect builtInImage = template.getFormByName("config").getSelectByName("_.builtInImage");
+            assertThat(builtInImage.getOptionSize(), is(6));
+            assertThat(builtInImage.getSelectedOptions().get(0).getValueAttribute(), is(Constants.UBUNTU_2604_LTS));
+        }
+    }
+
+    @Test
+    @LocalData
+    void newTemplateCanBeCreatedDisabled(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/new");
+            HtmlForm form = page.getFormByName("config");
+            form.getInputByName("name").setValue("brand-new");
+            HtmlForm template = j.submit(form).getFormByName("config");
+            HtmlCheckBoxInput enabled = template.getInputByName("templateEnabled");
+            assertThat(enabled.isChecked(), is(true));
+            enabled.setChecked(false);
+            j.submit(template);
+        }
+        assertThat(template(j, "brand-new").isTemplateDisabled(), is(true));
+    }
+
+    @Test
+    @LocalData
+    void agentServiceCredentialsOnlyForInboundAgents(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-windows/");
+            HtmlElement os = page.querySelector(".azure-vm-operating-system");
+            assertThat(os.getAttribute("class"), not(containsString("azure-vm-operating-system--inbound")));
+
+            HtmlSelect launcher = page.querySelector(".azure-vm-launcher select.dropdownList");
+            launcher.setSelectedAttribute(launcher.getOptionByText("Launch agent by connecting it to the controller"), true);
+            wc.waitForBackgroundJavaScript(1000);
+            assertThat(os.getAttribute("class"), containsString("azure-vm-operating-system--inbound"));
+
+            // built-in images always use SSH
+            HtmlPage builtIn = wc.goTo("cloud/azure/template/basic-windows/");
+            HtmlElement builtInOs = builtIn.querySelector(".azure-vm-operating-system");
+            assertThat(builtInOs.getAttribute("class"), not(containsString("azure-vm-operating-system--inbound")));
+        }
+    }
+
+    @Test
+    @LocalData
+    void enableToggleInAppBar(JenkinsRule j) throws Exception {
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(false));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
+            HtmlCheckBoxInput toggle = page.querySelector("#enable-disable-template");
+            assertThat(toggle.isChecked(), is(true));
+            toggle.setChecked(false);
+            j.submit(page.getFormByName("config"));
+        }
+        assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(true));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
+            HtmlCheckBoxInput toggle = page.querySelector("#enable-disable-template");
+            assertThat(toggle.isChecked(), is(false));
+            toggle.setChecked(true);
+            j.submit(page.getFormByName("config"));
+        }
+        assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(false));
+    }
+
+    @Test
+    void sampleInitScripts(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            String url = "descriptorByName/" + AzureVMAgentTemplate.class.getName() + "/sampleInitScript?name=";
+            assertThat(wc.goTo(url + "windows-ssh", "text/plain").getWebResponse().getContentAsString(),
+                    containsString("choco"));
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            assertThat(wc.goTo(url + "../pom.xml", null).getWebResponse().getStatusCode(), is(404));
+        }
+    }
+
+    @Test
+    void validation(JenkinsRule j) throws Exception {
+        WindowsOSConfiguration.DescriptorImpl windows =
+                j.jenkins.getDescriptorByType(WindowsOSConfiguration.DescriptorImpl.class);
+        DomainJoin.DescriptorImpl domainJoin = j.jenkins.getDescriptorByType(DomainJoin.DescriptorImpl.class);
+        assertThat(domainJoin.doCheckDomainName("").kind, is(FormValidation.Kind.ERROR));
+        assertThat(domainJoin.doCheckDomainName("example.com").kind, is(FormValidation.Kind.OK));
+        assertThat(domainJoin.doCheckCredentialsId("").kind, is(FormValidation.Kind.ERROR));
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "").kind,
+                is(FormValidation.Kind.ERROR));
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "Start-Agent").kind,
+                is(FormValidation.Kind.OK));
+
+        AzureVMAgentTemplate.DescriptorImpl template =
+                j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        assertThat(template.doCheckEphemeralOSDisk(true, Constants.DISK_UNMANAGED).kind,
+                is(FormValidation.Kind.ERROR));
+        assertThat(template.doCheckEphemeralOSDisk(true, Constants.DISK_MANAGED).kind, is(FormValidation.Kind.OK));
+        assertThat(template.doCheckUseEntraIdForStorageAccount(true, false).kind, is(FormValidation.Kind.ERROR));
+        assertThat(template.doCheckUseEntraIdForStorageAccount(true, true).kind, is(FormValidation.Kind.OK));
+
+        AutoLogon.DescriptorImpl autoLogon = j.jenkins.getDescriptorByType(AutoLogon.DescriptorImpl.class);
+        SystemCredentialsProvider.getInstance().getCredentials().add(new BasicSSHUserPrivateKey(
+                CredentialsScope.SYSTEM, "ssh-key", "user", null, null, null));
+        SystemCredentialsProvider.getInstance().getCredentials().add(new UsernamePasswordCredentialsImpl(
+                CredentialsScope.SYSTEM, "password", null, "user", "password-123456"));
+        assertThat(autoLogon.doCheckScript("ssh-key").kind, is(FormValidation.Kind.ERROR));
+        assertThat(autoLogon.doCheckScript("password").kind, is(FormValidation.Kind.OK));
+    }
+
+    private static void submit(JenkinsRule j, String templateName) throws Exception {
+        for (String id : new String[] {"admin", "domain-join", "agent-service"}) {
+            SystemCredentialsProvider.getInstance().getCredentials().add(
+                    new UsernamePasswordCredentialsImpl(CredentialsScope.SYSTEM, id, null, "user", "password-123456"));
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/" + templateName + "/");
+            j.submit(page.getFormByName("config"));
+        }
+    }
+
+    private static AzureVMAgentTemplate template(JenkinsRule j, String name) {
+        return ((AzureVMCloud) j.jenkins.clouds.get(0)).getTemplate(name);
+    }
+}

@@ -136,6 +136,11 @@
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
             </resource>
+            <resource>
+                <!-- sample initialization scripts offered on the agent template page -->
+                <directory>docs/init-scripts</directory>
+                <targetPath>com/microsoft/azure/vmagent/init-scripts</targetPath>
+            </resource>
         </resources>
         <plugins>
             <plugin>

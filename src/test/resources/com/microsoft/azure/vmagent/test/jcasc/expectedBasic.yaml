@@ -9,10 +9,8 @@
     - availabilityType: "none"
       builtInImage: "Ubuntu 16.14 LTS"
       credentialsId: "admin-cred"
-      disableWindowsUpdates: true
       diskType: "managed"
       doNotUseMachineIfInitFails: true
-      executeInitScriptAsRoot: true
       imageReference:
         version: "latest"
       imageTopLevelType: "basic"
@@ -30,7 +28,9 @@
           env:
           - key: "FOO"
             value: "BAR"
-      osType: "Linux"
+      operatingSystem:
+        linux:
+          licenseType: "RHEL_BYOS"
       retentionStrategy:
         azureVMCloudRetentionStrategy:
           idleTerminationMinutes: 60

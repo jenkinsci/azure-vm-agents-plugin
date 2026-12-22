@@ -14,9 +14,9 @@ chown $USER:$USER /home/$USER/inbound-agent
 (
   cd /opt/jenkins || exit
   apt-get update
-  apt-get install -y default-jdk git
+  apt-get install -y openjdk-25-jdk git
 
-  MAVEN_VERSION=3.9.9
+  MAVEN_VERSION=3.10.3
   curl -O "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
   tar zxvf apache-maven-${MAVEN_VERSION}-bin.tar.gz -C /opt/
   ln -s /opt/apache-maven-${MAVEN_VERSION}/bin/mvn /usr/bin/mvn

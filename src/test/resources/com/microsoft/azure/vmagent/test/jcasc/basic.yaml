@@ -11,13 +11,11 @@ jenkins:
           - launcher: "ssh"
             builtInImage: "Ubuntu 16.14 LTS"
             credentialsId: "admin-cred"
-            disableWindowsUpdates: true
             diskType: "managed"
             doNotUseMachineIfInitFails: true
             enableMSI: false
             enableUAMI: false
             ephemeralOSDisk: false
-            executeInitScriptAsRoot: true
             imageReference:
               version: "latest"
             imageTopLevelType: "basic"
@@ -30,7 +28,10 @@ jenkins:
             newStorageAccountName: "agent-storage"
             noOfParallelJobs: 1
             osDiskSize: 0
-            osType: "Linux"
+            operatingSystem:
+              linux:
+                executeInitScriptAsRoot: true
+                licenseType: "RHEL_BYOS"
             retentionStrategy:
               azureVMCloudRetentionStrategy:
                 idleTerminationMinutes: 60
