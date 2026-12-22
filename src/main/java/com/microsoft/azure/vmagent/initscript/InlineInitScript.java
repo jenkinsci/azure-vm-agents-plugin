@@ -51,7 +51,7 @@ public class InlineInitScript extends InitScriptSource {
 
         @Override
         public String getDisplayName() {
-            return "Script";
+            return "Inline script";
         }
 
         /**
