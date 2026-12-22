@@ -542,7 +542,7 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         return AGENTS_BEING_CLEANED.contains(agentName);
     }
 
-    private void cleanVMs(ExecutionEngine executionEngine) {
+    void cleanVMs(ExecutionEngine executionEngine) {
         LOGGER.log(getNormalLoggingLevel(), "Beginning");
         for (Computer computer : Jenkins.get().getComputers()) {
             if (computer instanceof AzureVMComputer azureComputer) {
