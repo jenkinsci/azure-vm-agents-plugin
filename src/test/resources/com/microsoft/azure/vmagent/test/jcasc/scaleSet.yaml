@@ -8,7 +8,9 @@ jenkins:
             labels: "linux"
             credentialsId: "admin-cred"
             launcher: "inbound"
-            initScript: "echo start"
+            initScriptSource:
+              inline:
+                script: "echo start"
             scaleSet:
               name: "agents-vmss"
               resourceGroup: "vmss-rg"

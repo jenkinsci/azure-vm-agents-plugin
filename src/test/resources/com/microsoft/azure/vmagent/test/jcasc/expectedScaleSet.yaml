@@ -6,7 +6,9 @@
       image:
         builtIn:
           name: "Ubuntu 26.04 LTS"
-      initScript: "echo start"
+      initScriptSource:
+        inline:
+          script: "echo start"
       labels: "linux"
       launcher: "inbound"
       scaleSet:

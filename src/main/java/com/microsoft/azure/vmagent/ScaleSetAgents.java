@@ -271,7 +271,7 @@ final class ScaleSetAgents {
                 addIfFailed(errors, TemplateVerifier.verifySshConfig(ssh.getSshConfig()));
             }
         } else {
-            if (Util.fixEmptyAndTrim(template.getInitScript()) == null && template.getInitScriptUrl() == null) {
+            if (template.getInitScriptSource() == null) {
                 errors.add(Messages.UniformScaleSet_Inbound_Needs_Init_Script());
             }
             if (Util.fixEmptyAndTrim(JenkinsLocationConfiguration.get().getUrl()) == null) {

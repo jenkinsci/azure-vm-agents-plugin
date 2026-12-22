@@ -19,6 +19,7 @@ import com.azure.resourcemanager.compute.models.VirtualMachineScaleSet;
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
+import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
@@ -95,7 +96,7 @@ class ScaleSetVerificationTest {
         assertThat(template.verifyTemplate(), contains(Messages.UniformScaleSet_Inbound_Needs_Init_Script(),
                 Messages.UniformScaleSet_Inbound_Needs_Jenkins_Url()));
 
-        template.setInitScriptUrl("https://example.com/init.sh");
+        template.setInitScriptSource(new UrlInitScript("https://example.com/init.sh"));
         JenkinsLocationConfiguration.get().setUrl("https://jenkins.example.com/");
         assertThat(template.verifyTemplate(), empty());
     }
