@@ -712,18 +712,20 @@ public final class AzureVMManagementServiceDelegate {
             return new TreeSet<>(COMMON_VM_SIZES);
         }
 
-        return vmSizesByLocation.get(location, location1 -> {
-            try {
+        try {
+            // Only a successful listing is cached, so a failure is retried on the next request
+            return vmSizesByLocation.get(location, location1 -> {
                 Set<String> ret = new TreeSet<>();
                 for (VirtualMachineSize vmSize : azureClient.virtualMachines().sizes().listByRegion(location1)) {
                     ret.add(vmSize.name());
                 }
                 return ret;
-            } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "Error while fetching the VM sizes {0}. Will return default list", e);
-                return new TreeSet<>(COMMON_VM_SIZES);
-            }
-        });
+            });
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "Error while fetching the VM sizes of " + location
+                    + ". Will return default list", e);
+            return new TreeSet<>(COMMON_VM_SIZES);
+        }
     }
 
     public static class VMStatus extends ExpandableStringEnum<VMStatus> {
@@ -888,6 +890,13 @@ public final class AzureVMManagementServiceDelegate {
      * @param vmName            VM name
      * @param resourceGroupName Resource group containing the VM
      */
+    /**
+     * Terminates a virtual machine of the template, such as one that failed to provision.
+     */
+    public void terminateVirtualMachine(String vmName, AzureVMAgentTemplate template) throws AzureCloudException {
+        terminateVirtualMachine(vmName, template.getResourceGroupName(), template.isUseEntraIdForStorageAccount());
+    }
+
     public void terminateVirtualMachine(
             final String vmName,
             final String resourceGroupName,

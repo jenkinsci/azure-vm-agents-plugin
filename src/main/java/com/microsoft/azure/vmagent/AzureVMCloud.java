@@ -1121,10 +1121,7 @@ public class AzureVMCloud extends Cloud {
                             // Attempt to terminate whatever was created if any
                             if (vmName != null) {
                                 try {
-                                    getServiceDelegate().terminateVirtualMachine(
-                                            vmName,
-                                            template.getResourceGroupName(),
-                                            template.getUsePrivateIP());
+                                    getServiceDelegate().terminateVirtualMachine(vmName, template);
                                 } catch (AzureCloudException terminateEx) {
                                     LOGGER.log(
                                             Level.SEVERE,
