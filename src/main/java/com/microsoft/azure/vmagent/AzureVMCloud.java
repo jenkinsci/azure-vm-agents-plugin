@@ -1121,43 +1121,43 @@ public class AzureVMCloud extends Cloud {
                                     throw e;
                                 }
 
-                                // the SSH launcher reports its failures to the template itself
-                                boolean sshLaunchFailed = false;
+                                // the SSH launcher reports some of its failures to the template itself
+                                boolean launchFailureReported = false;
                                 try {
                                     LOGGER.log(Level.FINE, "Adding agent {0} to Jenkins nodes",
                                             agent.getNodeName());
-                                    // Place the node in blocked state while it starts.
-                                    try {
-                                        agent.blockCleanUpAction();
-                                        Jenkins.get().addNode(agent);
-                                        Computer computer = agent.toComputer();
-                                        if (agent.getAgentLaunchMethod().equalsIgnoreCase("SSH")
-                                                && computer != null) {
-                                            computer.connect(false).get();
-                                            // the launcher returns normally when it fails to connect or initialize
-                                            if (computer.isOffline()) {
-                                                sshLaunchFailed = true;
-                                                throw AzureCloudException.create("Agent " + agent.getNodeName()
-                                                        + " could not be launched over SSH");
-                                            }
-                                        } else if (agent.getAgentLaunchMethod()
-                                                .equalsIgnoreCase("JNLP")) {
-                                            // Wait until node is online
-                                            waitUntilJNLPNodeIsOnline(agent);
+                                    // Place the node in blocked state while it starts, and while a failure is
+                                    // handled, so that the clean up task leaves a VM that is kept
+                                    agent.blockCleanUpAction();
+                                    Jenkins.get().addNode(agent);
+                                    Computer computer = agent.toComputer();
+                                    if (agent.getAgentLaunchMethod().equalsIgnoreCase("SSH")
+                                            && computer != null) {
+                                        computer.connect(false).get();
+                                        // the launcher returns normally when it fails to connect or initialize
+                                        if (computer.isOffline()) {
+                                            launchFailureReported = agent.isLaunchFailureReported();
+                                            throw AzureCloudException.create("Agent " + agent.getNodeName()
+                                                    + " could not be launched over SSH");
                                         }
-                                    } finally {
-                                        // Place node in default state, now can be
-                                        // dealt with by the cleanup task.
-                                        agent.clearCleanUpAction();
+                                    } else if (agent.getAgentLaunchMethod()
+                                            .equalsIgnoreCase("JNLP")) {
+                                        // Wait until node is online
+                                        waitUntilJNLPNodeIsOnline(agent);
                                     }
+                                    // Place node in default state, now can be
+                                    // dealt with by the cleanup task.
+                                    agent.clearCleanUpAction();
                                 } catch (Exception e) {
+                                    // the launcher marks a failed agent for deletion
+                                    agent.blockCleanUpAction();
                                     LOGGER.log(
                                             Level.SEVERE,
                                             String.format("Failure to in post-provisioning for '%s'", vmName),
                                             e);
 
                                     handleProvisioningFailure(template, vmName, e, FailureStage.POSTPROVISIONING,
-                                            !sshLaunchFailed);
+                                            !launchFailureReported);
 
                                     // Remove the node from jenkins
                                     try {
@@ -1168,6 +1168,11 @@ public class AzureVMCloud extends Cloud {
                                                 String.format("Failure removing Jenkins node for '%s'", vmName),
                                                 nodeRemoveEx);
                                         // Do not throw to avoid it being recorded
+                                        // left to the clean up task, unless its VM is kept
+                                        if (!template.isKeepFailedDeployments()) {
+                                            agent.setCleanUpAction(CleanUpAction.DELETE,
+                                                    Messages._Agent_Failed_To_Connect());
+                                        }
                                     }
                                     throw AzureCloudException.create(e);
                                 }
