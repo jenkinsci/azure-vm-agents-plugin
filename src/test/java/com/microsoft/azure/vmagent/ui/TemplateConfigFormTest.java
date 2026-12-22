@@ -217,6 +217,22 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void aRefusedFormKeepsTheTemplate(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
+            HtmlForm form = page.getFormByName("config");
+            form.getInputByName("_.templateName").setValue("advanced-windows");
+            HtmlPage result = j.submit(form);
+            assertThat(result.getWebResponse().getStatusCode(), is(400));
+        }
+
+        assertThat(template(j, "advanced-linux"), notNullValue());
+        assertThat(template(j, "advanced-windows"), notNullValue());
+    }
+
+    @Test
+    @LocalData
     void enableToggleInAppBar(JenkinsRule j) throws Exception {
         submit(j, "advanced-linux");
         assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(false));

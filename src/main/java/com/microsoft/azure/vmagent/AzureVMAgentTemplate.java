@@ -1653,16 +1653,17 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         if (azureVMCloud == null) {
             throw new IllegalStateException("Cloud could not be found");
         }
-        azureVMCloud.removeTemplate(this);
+        // read and checked before this template is replaced, so that a form that's refused doesn't remove it
         AzureVMAgentTemplate newTemplate = reconfigure(req, req.getSubmittedForm());
         if (StringUtils.isBlank(newTemplate.getTemplateName())) {
             throw new Descriptor.FormException("Template name is mandatory", "templateName");
         }
-        boolean templateNameExists = azureVMCloud.templateNameExists(newTemplate.getTemplateName());
-        if (templateNameExists) {
+        if (!newTemplate.getTemplateName().equals(getTemplateName())
+                && azureVMCloud.templateNameExists(newTemplate.getTemplateName())) {
             throw new Descriptor.FormException("Agent template name must be unique", "templateName");
         }
 
+        azureVMCloud.removeTemplate(this);
         azureVMCloud.addTemplate(newTemplate);
         j.save();
         // take the user back.
