@@ -70,7 +70,6 @@ import java.util.Arrays;
 import java.util.function.Predicate;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Set;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -583,13 +582,6 @@ public class AzureVMCloud extends Cloud {
             return false;
         }
         return true;
-    }
-
-    /**
-     * @return the computers of Jenkins, among which are the stopped agents that can be started again
-     */
-    Collection<Computer> computers() {
-        return Arrays.asList(Jenkins.get().getComputers());
     }
 
     /**
