@@ -23,6 +23,7 @@ import hudson.model.Label;
 import hudson.model.Queue;
 import jenkins.model.Jenkins;
 
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -102,20 +103,27 @@ public final class DynamicBufferCalculator {
      * Calculates all buffer-related metrics for a template in a single pass through computers.
      * This is more efficient than calling individual count methods separately.
      *
+     * @param cloudName the cloud of the agents to count, as the same template may be in several clouds
      * @param template The template to analyze
      * @return BufferMetrics record containing all relevant counts
      */
-    public static BufferMetrics calculateBufferMetrics(AzureVMAgentTemplate template) {
+    public static BufferMetrics calculateBufferMetrics(String cloudName, AzureVMAgentTemplate template) {
+        return calculateBufferMetrics(cloudName, template, Jenkins.get().getComputers());
+    }
+
+    static BufferMetrics calculateBufferMetrics(String cloudName, AzureVMAgentTemplate template,
+                                                Computer... computers) {
         int busy = 0;
         int idle = 0;
         int total = 0;
 
         // Single pass through all computers to collect all metrics
-        for (Computer computer : Jenkins.get().getComputers()) {
+        for (Computer computer : computers) {
             if (computer instanceof AzureVMComputer) {
                 AzureVMComputer azureComputer = (AzureVMComputer) computer;
                 AzureVMAgent agent = azureComputer.getNode();
-                if (agent != null && TemplateUtil.checkSame(agent.getTemplate(), template)) {
+                if (agent != null && Objects.equals(cloudName, agent.getCloudName())
+                        && TemplateUtil.checkSame(agent.getTemplate(), template)) {
                     total++;
                     if (computer.isIdle() && computer.isOnline()) {
                         idle++;

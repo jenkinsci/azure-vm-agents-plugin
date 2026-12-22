@@ -29,6 +29,7 @@ import java.util.concurrent.Callable;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -85,6 +86,10 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
         final AzureVMAgent agent = agentNode.getNode();
 
         if (canRecycle) {
+            canRecycle = keepsScheduledMinimum(agentNode, agent);
+        }
+
+        if (canRecycle) {
             LOGGER.log(Level.INFO, "Idle timeout reached for agent: {0}, action: {1}",
                     new Object[]{agentNode.getName(), agent.isShutdownOnIdle() ? "shutdown" : "delete"});
 
@@ -133,6 +138,27 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
         return 1;
     }
 
+    /**
+     * Keeps the agents of an open schedule, see AgentSchedule. The agent is taken out of the count before it is
+     * retired, which happens later, so that the next check does not retire one agent too many.
+     *
+     * @return whether the agent may be retired
+     */
+    private static boolean keepsScheduledMinimum(AzureVMComputer computer, AzureVMAgent agent) {
+        int minimum = currentMinimumAgents(agent);
+        if (minimum == 0) {
+            return true;
+        }
+        synchronized (AzureVMCloudRetensionStrategy.class) {
+            if (countAgents(agent.getCloudName(), agent.getTemplate(), AzureVMCloudBaseRetentionStrategy::isUsable)
+                    <= minimum) {
+                return false;
+            }
+            computer.setAcceptingTasks(false);
+            return true;
+        }
+    }
+
     public long getIdleTerminationMinutes() {
         return idleTerminationMinutes;
     }
@@ -154,12 +180,13 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
     @Override
     public boolean equals(Object o) {
         return this == o || o instanceof AzureVMCloudRetensionStrategy that
-                && idleTerminationMinutes == that.idleTerminationMinutes;
+                && idleTerminationMinutes == that.idleTerminationMinutes
+                && getSchedules().equals(that.getSchedules());
     }
 
     @Override
     public int hashCode() {
-        return Long.hashCode(idleTerminationMinutes);
+        return Objects.hash(idleTerminationMinutes, getSchedules());
     }
 
     @Extension

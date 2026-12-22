@@ -1,5 +1,6 @@
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -14,6 +15,7 @@ import hudson.slaves.RetentionStrategy;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -37,9 +39,35 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
             final long idleMilliseconds = System.currentTimeMillis() - agentComputer.getIdleStartMilliseconds();
             if (!neverConnected && idleMilliseconds > IDLE_MILLIS) {
                 done(agentComputer);
+            } else if (neverConnected && idleMilliseconds > IDLE_MILLIS && isUsable(agentComputer)
+                    && isSurplusSpare(agentComputer)) {
+                // a spare created for a schedule that has closed
+                done(agentComputer);
             }
         }
         return 1;
+    }
+
+    private boolean isSurplusSpare(AzureVMComputer agentComputer) {
+        AzureVMAgent agent = agentComputer.getNode();
+        if (agent == null) {
+            return false;
+        }
+        // also when the schedules have been removed since the agent was created for them
+        List<AgentSchedule> current = currentSchedules(agent);
+        return !(getSchedules().isEmpty() && current.isEmpty())
+                && countSpares(agent.getCloudName(), agent.getTemplate()) > currentMinimumAgents(agent);
+    }
+
+    /**
+     * @param cloudName the cloud of the agents
+     * @param template  a template
+     * @return how many agents of the template in the cloud with this strategy have not run a build yet, and can.
+     */
+    static int countSpares(String cloudName, AzureVMAgentTemplate template) {
+        return countAgents(cloudName, template, computer -> computer.isIdle() && isUsable(computer)
+                && computer.getNode() instanceof AzureVMAgent agent
+                && agent.getRetentionStrategy() instanceof AzureVMCloudOnceRetentionStrategy);
     }
 
     @Override
@@ -97,12 +125,12 @@ public class AzureVMCloudOnceRetentionStrategy extends AzureVMCloudBaseRetention
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof AzureVMCloudOnceRetentionStrategy;
+        return o instanceof AzureVMCloudOnceRetentionStrategy that && getSchedules().equals(that.getSchedules());
     }
 
     @Override
     public int hashCode() {
-        return AzureVMCloudOnceRetentionStrategy.class.hashCode();
+        return getSchedules().hashCode();
     }
 
     @Extension

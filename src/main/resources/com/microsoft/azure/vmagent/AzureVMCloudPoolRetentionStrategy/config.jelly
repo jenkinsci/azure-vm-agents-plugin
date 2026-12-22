@@ -27,4 +27,12 @@
         </f:entry>
     </f:optionalBlock>
 
+    <f:entry title="${%Idle_Termination_Minutes}" field="idleTerminationMinutes">
+        <f:number clazz="non-negative-number-required" min="0" default="0"/>
+    </f:entry>
+
+    <f:entry title="${%Schedules}" field="schedules">
+        <f:repeatableProperty field="schedules" add="${%Add_Schedule}" header="${%Schedule}"/>
+    </f:entry>
+
 </j:jelly>

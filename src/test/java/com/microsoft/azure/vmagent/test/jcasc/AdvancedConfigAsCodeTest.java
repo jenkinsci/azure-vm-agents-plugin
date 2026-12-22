@@ -4,6 +4,7 @@ import com.microsoft.azure.vmagent.AzureTagPair;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
+import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.image.GalleryImage;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
@@ -23,6 +24,7 @@ import java.util.List;
 import static io.jenkins.plugins.casc.misc.Util.getJenkinsRoot;
 import static io.jenkins.plugins.casc.misc.Util.toYamlString;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.core.Is.is;
 import static org.hamcrest.core.IsNull.nullValue;
@@ -98,6 +100,16 @@ class AdvancedConfigAsCodeTest {
 
         AzureVMCloudRetensionStrategy retentionStrategy = (AzureVMCloudRetensionStrategy) template.getRetentionStrategy();
         assertThat(retentionStrategy.getIdleTerminationMinutes(), is(40L));
+        assertThat(retentionStrategy.getSchedules(), hasSize(2));
+        AgentSchedule workingHours = retentionStrategy.getSchedules().get(0);
+        assertThat(workingHours.getDays(), is("Mon-Fri"));
+        assertThat(workingHours.getFrom(), is("08:00"));
+        assertThat(workingHours.getTo(), is("18:00"));
+        assertThat(workingHours.getMinimumAgents(), is(2));
+        assertThat(workingHours.getTimeZone(), is("Europe/London"));
+        AgentSchedule always = retentionStrategy.getSchedules().get(1);
+        assertThat(always.getMinimumAgents(), is(1));
+        assertThat(always.getDays(), nullValue());
 
         assertThat(template.isShutdownOnIdle(), is(false));
 

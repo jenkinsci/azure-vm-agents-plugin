@@ -66,6 +66,10 @@ import hudson.util.StreamTaskListener;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.function.Predicate;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -104,6 +108,9 @@ import org.kohsuke.stapler.verb.POST;
 public class AzureVMCloud extends Cloud {
 
     public static final Logger LOGGER = Logger.getLogger(AzureVMCloud.class.getName());
+
+    /** Names of the stopped agents being started again, which can take minutes. */
+    static final Set<String> STARTING_AGENTS = ConcurrentHashMap.newKeySet();
     private static final int DEFAULT_SSH_CONNECT_RETRY_COUNT = 3;
     private static final int SHH_CONNECT_RETRY_INTERNAL_SECONDS = 20;
 
@@ -720,73 +727,7 @@ public class AzureVMCloud extends Cloud {
             return new ArrayList<>();
         }
 
-        // reuse existing nodes if available
-        LOGGER.log(Level.FINE, "Checking for node reuse options");
-        for (Computer agentComputer : Jenkins.get().getComputers()) {
-            if (numberOfAgents == 0) {
-                break;
-            }
-            if (agentComputer instanceof AzureVMComputer azureComputer && agentComputer.isOffline()) {
-                final AzureVMAgent agentNode = azureComputer.getNode();
-                if (agentNode != null && isNodeEligibleForReuse(agentNode, template)) {
-                    LOGGER.log(Level.FINE, "Agent computer eligible for reuse {0}", agentComputer.getName());
-
-                    try {
-                        if (AzureVMManagementServiceDelegate.virtualMachineExists(agentNode)) {
-                            numberOfAgents--;
-
-                            plannedNodes.add(new PlannedNode(agentNode.getNodeName(),
-                                    Computer.threadPoolForRemoting.submit(() -> {
-                                        final Object agentLock = getLockForAgent(agentNode);
-                                        try {
-                                            synchronized (agentLock) {
-                                                SlaveComputer computer = agentNode.getComputer();
-
-                                                if (computer != null && computer.isOnline()) {
-                                                    return agentNode;
-                                                }
-                                                LOGGER.log(Level.INFO, "Found existing node, starting VM {0}",
-                                                        agentNode.getNodeName());
-
-                                                try {
-                                                    getServiceDelegate().startVirtualMachine(agentNode);
-                                                    // set virtual machine details again
-                                                    getServiceDelegate().setVirtualMachineDetails(
-                                                            agentNode, template);
-                                                    Jenkins.get().addNode(agentNode);
-                                                    azureComputer.setTemporaryOfflineCause(null);
-                                                    if (agentNode.getAgentLaunchMethod().equalsIgnoreCase("SSH")) {
-                                                        retrySshConnect(azureComputer);
-                                                    } else { // Wait until node is online
-                                                        waitUntilJNLPNodeIsOnline(agentNode);
-                                                    }
-                                                    LOGGER.info(String.format("Remove suspended status for node: %s",
-                                                            agentNode.getNodeName()));
-                                                    azureComputer.setAcceptingTasks(true);
-                                                    agentNode.clearCleanUpAction();
-                                                    agentNode.setEligibleForReuse(false);
-                                                } catch (Exception e) {
-                                                    throw AzureCloudException.create(e);
-                                                }
-                                                template.retrieveTemplateProvisionStrategy().success();
-                                                return agentNode;
-                                            }
-                                        } finally {
-                                            releaseLockForAgent(agentNode);
-                                        }
-                                    }), template.getNoOfParallelJobs()));
-                        }
-                    } catch (Exception e) {
-                        // Couldn't bring the node back online.  Mark it as needing deletion
-                        LOGGER.log(Level.WARNING, String.format("Failed to reuse agent computer %s",
-                                agentComputer.getName()), e);
-                        azureComputer.setAcceptingTasks(false);
-                        agentNode.setCleanUpAction(CleanUpAction.DEFAULT,
-                                Messages._Shutdown_Agent_Failed_To_Revive());
-                    }
-                }
-            }
-        }
+        numberOfAgents = reuseStoppedAgents(template, numberOfAgents, plannedNodes);
 
         // provision new nodes if required
         if (numberOfAgents > 0) {
@@ -821,6 +762,122 @@ public class AzureVMCloud extends Cloud {
 
         LOGGER.log(Level.INFO, "{0} planned node(s)", plannedNodes.size());
         return plannedNodes;
+    }
+
+    /**
+     * Starts agents of the template that were stopped when idle, instead of creating new ones.
+     *
+     * @param template       the template
+     * @param numberOfAgents how many agents are wanted
+     * @param plannedNodes   where the started agents are added; they are added to Jenkins when started
+     * @return how many agents are still wanted
+     */
+    int reuseStoppedAgents(final AzureVMAgentTemplate template, int numberOfAgents,
+                           final List<PlannedNode> plannedNodes) {
+        return reuseStoppedAgents(template, numberOfAgents, plannedNodes, agent -> true);
+    }
+
+    /**
+     * Starts agents of the template that were stopped when idle, instead of creating new ones.
+     *
+     * @param template       the template
+     * @param numberOfAgents how many agents are wanted
+     * @param plannedNodes   where the started agents are added; they are added to Jenkins when started
+     * @param filter         which of the stopped agents with the labels of the template may be started
+     * @return how many agents are still wanted
+     */
+    int reuseStoppedAgents(final AzureVMAgentTemplate template, int numberOfAgents,
+                           final List<PlannedNode> plannedNodes, Predicate<AzureVMAgent> filter) {
+        // reuse existing nodes if available
+        LOGGER.log(Level.FINE, "Checking for node reuse options");
+        for (Computer agentComputer : computers()) {
+            if (numberOfAgents == 0) {
+                break;
+            }
+            if (agentComputer instanceof AzureVMComputer azureComputer && agentComputer.isOffline()) {
+                final AzureVMAgent agentNode = azureComputer.getNode();
+                // an agent a user took offline is kept offline; claiming the agent before looking for its VM
+                // keeps two provisioning runs from both counting it
+                if (agentNode != null && !azureComputer.isSetOfflineByUser()
+                        && isNodeEligibleForReuse(agentNode, template) && filter.test(agentNode)
+                        && STARTING_AGENTS.add(agentNode.getNodeName())) {
+                    LOGGER.log(Level.FINE, "Agent computer eligible for reuse {0}", agentComputer.getName());
+
+                    boolean submitted = false;
+                    try {
+                        if (AzureVMManagementServiceDelegate.virtualMachineExists(agentNode)) {
+                            plannedNodes.add(new PlannedNode(agentNode.getNodeName(),
+                                    Computer.threadPoolForRemoting.submit(() -> {
+                                        final Object agentLock = getLockForAgent(agentNode);
+                                        try {
+                                            synchronized (agentLock) {
+                                                SlaveComputer computer = agentNode.getComputer();
+
+                                                if (computer != null && computer.isOnline()) {
+                                                    return agentNode;
+                                                }
+                                                LOGGER.log(Level.INFO, "Found existing node, starting VM {0}",
+                                                        agentNode.getNodeName());
+
+                                                try {
+                                                    getServiceDelegate().startVirtualMachine(agentNode);
+                                                    // set virtual machine details again
+                                                    getServiceDelegate().setVirtualMachineDetails(
+                                                            agentNode, template);
+                                                    Jenkins.get().addNode(agentNode);
+                                                    azureComputer.setTemporaryOfflineCause(null);
+                                                    if (agentNode.getAgentLaunchMethod().equalsIgnoreCase("SSH")) {
+                                                        retrySshConnect(azureComputer);
+                                                    } else { // Wait until node is online
+                                                        waitUntilJNLPNodeIsOnline(agentNode);
+                                                    }
+                                                    LOGGER.info(String.format("Remove suspended status for node: %s",
+                                                            agentNode.getNodeName()));
+                                                    azureComputer.setAcceptingTasks(true);
+                                                    agentNode.clearCleanUpAction();
+                                                    agentNode.setEligibleForReuse(false);
+                                                } catch (Exception e) {
+                                                    // not started again, so that a new agent replaces it
+                                                    azureComputer.setAcceptingTasks(false);
+                                                    agentNode.setEligibleForReuse(false);
+                                                    agentNode.setCleanUpAction(CleanUpAction.DELETE,
+                                                            Messages._Shutdown_Agent_Failed_To_Revive());
+                                                    throw AzureCloudException.create(e);
+                                                }
+                                                template.retrieveTemplateProvisionStrategy().success();
+                                                return agentNode;
+                                            }
+                                        } finally {
+                                            releaseLockForAgent(agentNode);
+                                            STARTING_AGENTS.remove(agentNode.getNodeName());
+                                        }
+                                    }), template.getNoOfParallelJobs()));
+                            submitted = true;
+                            numberOfAgents--;
+                        }
+                    } catch (Exception e) {
+                        // Couldn't bring the node back online.  Mark it as needing deletion
+                        LOGGER.log(Level.WARNING, String.format("Failed to reuse agent computer %s",
+                                agentComputer.getName()), e);
+                        azureComputer.setAcceptingTasks(false);
+                        agentNode.setCleanUpAction(CleanUpAction.DELETE,
+                                Messages._Shutdown_Agent_Failed_To_Revive());
+                    } finally {
+                        if (!submitted) {
+                            STARTING_AGENTS.remove(agentNode.getNodeName());
+                        }
+                    }
+                }
+            }
+        }
+        return numberOfAgents;
+    }
+
+    /**
+     * @return the computers of Jenkins, among which are the stopped agents that can be started again
+     */
+    Collection<Computer> computers() {
+        return Arrays.asList(Jenkins.get().getComputers());
     }
 
     /**
@@ -1099,6 +1156,14 @@ public class AzureVMCloud extends Cloud {
         }
 
         return false;
+    }
+
+    /**
+     * @param agent an agent
+     * @return whether the stopped agent is being started again
+     */
+    static boolean isStarting(AzureVMAgent agent) {
+        return STARTING_AGENTS.contains(agent.getNodeName());
     }
 
     private Object getLockForAgent(AzureVMAgent agent) {

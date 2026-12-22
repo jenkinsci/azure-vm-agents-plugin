@@ -3,9 +3,14 @@ package com.microsoft.azure.vmagent.ui;
 import com.microsoft.azure.vmagent.AutoLogon;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
+import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
+import com.microsoft.azure.vmagent.AzureVMCloudOnceRetentionStrategy;
+import com.microsoft.azure.vmagent.AzureVMCloudPoolRetentionStrategy;
+import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
@@ -15,10 +20,12 @@ import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import hudson.util.FormValidation;
+import java.util.List;
 import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlForm;
+import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlSelect;
 import org.junit.jupiter.api.Test;
@@ -28,6 +35,9 @@ import org.jvnet.hudson.test.recipes.LocalData;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
@@ -287,6 +297,49 @@ class TemplateConfigFormTest {
         assertThat(cloud.getVmTemplates().size(), is(4));
         // the generated storage account name is kept
         assertThat(template(j, "basic-linux").getStorageAccountName(), is("storageaccount"));
+    }
+
+    @Test
+    @LocalData
+    void schedulesRoundTrip(JenkinsRule j) throws Exception {
+        AgentSchedule workingHours = new AgentSchedule(2, "08:00", "18:00");
+        workingHours.setDays("Mon-Fri");
+        workingHours.setTimeZone("Europe/London");
+        AgentSchedule always = new AgentSchedule(1, null, null);
+        for (AzureVMCloudBaseRetentionStrategy strategy : List.of(
+                new AzureVMCloudRetensionStrategy(30), new AzureVMCloudOnceRetentionStrategy(),
+                new AzureVMCloudPoolRetentionStrategy(24, 1))) {
+            strategy.setSchedules(List.of(workingHours, always));
+            template(j, "advanced-linux").setRetentionStrategy(strategy);
+
+            submit(j, "advanced-linux");
+
+            assertThat(template(j, "advanced-linux").getRetentionStrategy(), is(strategy));
+        }
+    }
+
+    @Test
+    @LocalData
+    void timeZoneOfAScheduleIsSuggestedAsTheUserTypes(JenkinsRule j) throws Exception {
+        AgentSchedule workingHours = new AgentSchedule(2, "08:00", "18:00");
+        workingHours.setTimeZone("Europe/London");
+        AzureVMCloudRetensionStrategy strategy = new AzureVMCloudRetensionStrategy(30);
+        strategy.setSchedules(List.of(workingHours));
+        template(j, "advanced-linux").setRetentionStrategy(strategy);
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-linux/");
+            HtmlInput timeZone = page.querySelector("input.auto-complete[name='_.timeZone']");
+            assertThat(timeZone.getValue(), is("Europe/London"));
+        }
+        AgentSchedule.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(AgentSchedule.DescriptorImpl.class);
+        assertThat(descriptor.doAutoCompleteTimeZone("london").getValues(), contains("Europe/London"));
+        assertThat(descriptor.doAutoCompleteTimeZone("new york").getValues(), contains("America/New_York"));
+        List<String> europe = descriptor.doAutoCompleteTimeZone("EUROPE/").getValues();
+        assertThat(europe, hasItems("Europe/London", "Europe/Paris"));
+        assertThat(europe.get(0), is("Europe/Amsterdam"));
+        assertThat(descriptor.doAutoCompleteTimeZone("utc").getValues().get(0), is("UTC"));
+        assertThat(descriptor.doAutoCompleteTimeZone("").getValues(), empty());
     }
 
     private static void submit(JenkinsRule j, String templateName) throws Exception {

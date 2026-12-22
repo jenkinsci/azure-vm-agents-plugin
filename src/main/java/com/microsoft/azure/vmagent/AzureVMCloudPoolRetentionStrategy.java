@@ -1,6 +1,7 @@
 package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.util.CleanUpAction;
+import com.microsoft.azure.vmagent.util.DynamicBufferCalculator;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -13,14 +14,12 @@ import hudson.model.Descriptor;
 import hudson.model.DescriptorVisibilityFilter;
 import hudson.slaves.Cloud;
 import hudson.slaves.AbstractCloudComputer;
+import hudson.slaves.OfflineCause;
 import hudson.slaves.RetentionStrategy;
-import jenkins.model.Jenkins;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 
-import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -34,6 +33,11 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
     private final int poolSize;
 
     private boolean singleUseAgents;
+
+    /**
+     * Minutes after which idle agents above the pool size are deleted, 0 to keep them while under the maximum.
+     */
+    private int idleTerminationMinutes;
 
     /**
      * Enable dynamic buffer sizing based on workload.
@@ -140,15 +144,26 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
             return 1;
         }
 
-        final int currentPoolSize
-                = ((AzureVMCloudPoolRetentionStrategy) currentTemplate.getRetentionStrategy()).getPoolSize();
+        final AzureVMCloudPoolRetentionStrategy currentStrategy =
+                (AzureVMCloudPoolRetentionStrategy) currentTemplate.getRetentionStrategy();
+        // the same size the maintenance task keeps, with the dynamic buffer, which needs to look at every agent
+        final int currentPoolSize;
+        if (currentStrategy.isDynamicBufferEnabled()) {
+            final DynamicBufferCalculator.BufferMetrics metrics =
+                    DynamicBufferCalculator.calculateBufferMetrics(agentNode.getCloudName(), currentTemplate);
+            currentPoolSize =
+                    currentStrategy.calculateEffectivePoolSize(metrics.busyMachines(), metrics.queuedItems());
+        } else {
+            currentPoolSize = currentStrategy.getScheduledPoolSize();
+        }
+        final long idleTerminationMillis = TimeUnit.MINUTES.toMillis(currentStrategy.getIdleTerminationMinutes());
         final int effectiveMaxVMs = currentTemplate.getEffectiveMaxVirtualMachinesLimit(
                 currentCloud.getMaxVirtualMachinesLimit());
 
         Computer.threadPoolForRemoting.submit(new Runnable() {
             @Override
             public void run() {
-                checkPoolSizeAndDelete(agentComputer, currentPoolSize, effectiveMaxVMs);
+                checkPoolSizeAndDelete(agentComputer, currentPoolSize, effectiveMaxVMs, idleTerminationMillis);
             }
         });
 
@@ -156,9 +171,13 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
     }
 
     private static void tryDeleteWhenIdle(final AzureVMComputer agentComputer) {
+        tryDeleteWhenIdle(agentComputer, IDLE_LIMIT_MILLIS);
+    }
+
+    private static void tryDeleteWhenIdle(final AzureVMComputer agentComputer, long idleLimitMillis) {
         final AzureVMAgent agentNode = agentComputer.getNode();
         if (agentComputer.isIdle() && agentNode != null) {
-            if (System.currentTimeMillis() - agentComputer.getIdleStartMilliseconds() > IDLE_LIMIT_MILLIS) {
+            if (System.currentTimeMillis() - agentComputer.getIdleStartMilliseconds() > idleLimitMillis) {
                 try {
                     agentNode.blockCleanUpAction();
                     agentNode.deprovision(Messages._Idle_Timeout_Delete());
@@ -188,38 +207,37 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
      * @param agentComputer The computer to potentially delete
      * @param poolSize The minimum pool size (agents maintained by pool task)
      * @param effectiveMaxVMs The effective maximum VMs (from template.getEffectiveMaxVirtualMachinesLimit)
+     * @param idleTerminationMillis how long agents above the pool size may be idle, 0 for no limit
      */
-    private static synchronized void checkPoolSizeAndDelete(
-            AzureVMComputer agentComputer, int poolSize, int effectiveMaxVMs) {
+    static synchronized void checkPoolSizeAndDelete(
+            AzureVMComputer agentComputer, int poolSize, int effectiveMaxVMs, long idleTerminationMillis) {
         AzureVMAgent templateAgentNode = agentComputer.getNode();
         if (templateAgentNode == null) {
             return;
         }
 
-        int count = 0;
-        List<Computer> computers = Arrays.asList(Jenkins.get().getComputers());
-        for (Computer computer : computers) {
-            if (computer instanceof AzureVMComputer) {
-                AzureVMAgent patternAgentNode = ((AzureVMComputer) computer).getNode();
-                if (patternAgentNode != null
-                        && TemplateUtil.checkSame(patternAgentNode.getTemplate(), templateAgentNode.getTemplate())) {
-                    count++;
-                }
-            }
+        // an agent a user took offline is kept for them, and does not count for the pool size
+        if (agentComputer.getOfflineCause() instanceof OfflineCause.UserCause) {
+            return;
         }
+        // the limits are those of the cloud of the agent
+        int count = countAgents(templateAgentNode.getCloudName(), templateAgentNode.getTemplate(), computer -> true);
+        int usable = countAgents(templateAgentNode.getCloudName(), templateAgentNode.getTemplate(),
+                AzureVMCloudBaseRetentionStrategy::isUsable);
 
-        // Use the effective max if it's set and greater than poolSize,
+        // Use the effective max if it's set and greater than poolSize, which every agent counts towards,
         // otherwise fall back to poolSize for backwards compatibility
-        int effectiveLimit = (effectiveMaxVMs < Integer.MAX_VALUE && effectiveMaxVMs > poolSize)
-                ? effectiveMaxVMs
-                : poolSize;
+        boolean maximum = effectiveMaxVMs < Integer.MAX_VALUE && effectiveMaxVMs > poolSize;
+        int effectiveLimit = maximum ? effectiveMaxVMs : poolSize;
 
-        if (count > effectiveLimit) {
+        if (maximum ? count > effectiveLimit : usable > effectiveLimit) {
             LOGGER.log(Level.INFO,
                     "Delete VM {0} for exceeding limit: count={1}, poolSize={2}, "
                             + "effectiveMaxVMs={3}, effectiveLimit={4}",
                     new Object[]{agentComputer, count, poolSize, effectiveMaxVMs, effectiveLimit});
             tryDeleteWhenIdle(agentComputer);
+        } else if (usable > poolSize && idleTerminationMillis > 0) {
+            tryDeleteWhenIdle(agentComputer, idleTerminationMillis);
         }
     }
 
@@ -229,6 +247,22 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
 
     public int getPoolSize() {
         return poolSize;
+    }
+
+    /**
+     * @return the pool size now: the configured one, or the minimum of an open schedule if that is larger.
+     */
+    public int getScheduledPoolSize() {
+        return Math.max(poolSize, getScheduledMinimumAgents());
+    }
+
+    public int getIdleTerminationMinutes() {
+        return idleTerminationMinutes;
+    }
+
+    @DataBoundSetter
+    public void setIdleTerminationMinutes(int idleTerminationMinutes) {
+        this.idleTerminationMinutes = Math.max(idleTerminationMinutes, 0);
     }
 
     public boolean isDynamicBufferEnabled() {
@@ -277,8 +311,9 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
      * @return The effective pool size (minimum idle machines to maintain)
      */
     public int calculateEffectivePoolSize(int busyMachines, int queueLength) {
+        int basePoolSize = getScheduledPoolSize();
         if (!dynamicBufferEnabled) {
-            return poolSize;
+            return basePoolSize;
         }
 
         // Calculate buffer based on percentage of busy machines
@@ -295,7 +330,7 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         calculatedBuffer = Math.min(calculatedBuffer, maximumBuffer);
 
         // The effective pool size is the base pool size plus the dynamic buffer
-        return poolSize + calculatedBuffer;
+        return basePoolSize + calculatedBuffer;
     }
 
     @Override
@@ -371,13 +406,15 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         return o instanceof AzureVMCloudPoolRetentionStrategy that && retentionMillis == that.retentionMillis
                 && poolSize == that.poolSize && singleUseAgents == that.singleUseAgents
                 && dynamicBufferEnabled == that.dynamicBufferEnabled && bufferPercentage == that.bufferPercentage
-                && minimumBuffer == that.minimumBuffer && maximumBuffer == that.maximumBuffer;
+                && minimumBuffer == that.minimumBuffer && maximumBuffer == that.maximumBuffer
+                && idleTerminationMinutes == that.idleTerminationMinutes
+                && getSchedules().equals(that.getSchedules());
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(retentionMillis, poolSize, singleUseAgents, dynamicBufferEnabled, bufferPercentage,
-                minimumBuffer, maximumBuffer);
+                minimumBuffer, maximumBuffer, idleTerminationMinutes, getSchedules());
     }
 
     @Extension
