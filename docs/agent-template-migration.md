@@ -124,7 +124,7 @@ template and the resource group of a cloud work the same way: `new` or `existing
 | `imageReference: galleryResourceGroup/gallerySubscriptionId/galleryImageSpecialized` | `image: gallery: resourceGroup/subscriptionId/specialized` |
 | `imageReference: id`                                                   | `image: managed: id`                                         |
 | `imageReference: uri`                                                  | `image: vhd: uri`                                            |
-| `storageAccountNameReferenceType: "new"`, `newStorageAccountName`     | `storageAccount: new: name` (optional, generated if left out)|
+| `storageAccountNameReferenceType: "new"`, `newStorageAccountName`, `useEntraIdForStorageAccount` | `storageAccount: new: name` (optional, generated if left out), `useEntraId` |
 | `storageAccountNameReferenceType: "existing"`, `existingStorageAccountName`, `useEntraIdForStorageAccount` | `storageAccount: existing: name`, `useEntraId` |
 | cloud `resourceGroupReferenceType: "new"`, `newResourceGroupName`     | cloud `resourceGroup: new: name`                             |
 | cloud `resourceGroupReferenceType: "existing"`, `existingResourceGroupName` | cloud `resourceGroup: existing: name`                  |

@@ -243,12 +243,17 @@ def is_ambiguous_template(template):
         template, ["newStorageAccountName", "existingStorageAccountName"])
 
 
+def is_blank(value):
+    """Like StringUtils.isBlank in the plugin."""
+    return value is None or str(value).strip() == ""
+
+
 def is_existing(mapping, type_key, new_key, existing_key):
     """Whether new or existing is selected; without the type, the plugin uses whichever name is set."""
     reference_type = mapping.get(type_key)
-    if reference_type in (None, ""):
-        return not mapping.get(new_key) and bool(mapping.get(existing_key))
-    return str(reference_type).lower() == "existing"
+    if is_blank(reference_type):
+        return is_blank(mapping.get(new_key)) and not is_blank(mapping.get(existing_key))
+    return str(reference_type).strip().lower() == "existing"
 
 
 def replace_settings(mapping, old_keys, new_key, value):
@@ -320,7 +325,11 @@ def restructure_template(template, new_map, log):
             replace_settings(template, IMAGE_SETTINGS, "image", build_image(template, new_map, log))
         changed = True
 
-    if any(key in template for key in STORAGE_SETTINGS):
+    if any(key in template for key in STORAGE_SETTINGS) and "storageAccount" in template:
+        log(f"{name}: has both storageAccount and old storage account settings, the old ones are dropped")
+        replace_settings(template, STORAGE_SETTINGS, "storageAccount", None)
+        changed = True
+    elif any(key in template for key in STORAGE_SETTINGS):
         storage = None
         if is_existing(template, "storageAccountNameReferenceType", "newStorageAccountName",
                        "existingStorageAccountName"):
@@ -330,9 +339,15 @@ def restructure_template(template, new_map, log):
                 existing["useEntraId"] = template["useEntraIdForStorageAccount"]
             storage = new_map()
             storage["existing"] = existing
-        elif template.get("newStorageAccountName"):
-            storage = new_map()
-            storage["new"] = {"name": template["newStorageAccountName"]}
+        else:
+            created = new_map()
+            if not is_blank(template.get("newStorageAccountName")):
+                created["name"] = template["newStorageAccountName"]
+            if template.get("useEntraIdForStorageAccount") not in (None, False):
+                created["useEntraId"] = template["useEntraIdForStorageAccount"]
+            if created:
+                storage = new_map()
+                storage["new"] = created
         # a new storage account with a generated name is the default
         replace_settings(template, STORAGE_SETTINGS, "storageAccount", storage)
         changed = True
@@ -361,7 +376,7 @@ def keep_old_defaults(template, new_map, log):
     if "maximumDeploymentSize" not in template:
         template["maximumDeploymentSize"] = 0
         log(f"{name}: maximumDeploymentSize now defaults to 10, set to 0 (no limit) as before")
-    if "retentionStrategy" not in template:
+    if template.get("retentionStrategy") in (None, ""):
         # without one, idle agents were kept
         idle = new_map()
         idle["idle"] = {"idleTerminationMinutes": 0}
@@ -373,6 +388,11 @@ def keep_old_defaults(template, new_map, log):
 def restructure_cloud(cloud, new_map, log):
     if not any(key in cloud for key in RESOURCE_GROUP_SETTINGS):
         return False
+    if "resourceGroup" in cloud:
+        log(f"{cloud.get('name', '<unnamed>')}: has both resourceGroup and old resource group settings, "
+            f"the old ones are dropped")
+        replace_settings(cloud, RESOURCE_GROUP_SETTINGS, "resourceGroup", None)
+        return True
     # without the type, whichever name is set decides
     if uses_variable(cloud, ["resourceGroupReferenceType"]) or cloud.get("resourceGroupReferenceType") in (None, "") \
             and uses_variable(cloud, ["newResourceGroupName", "existingResourceGroupName"]):
@@ -383,7 +403,7 @@ def restructure_cloud(cloud, new_map, log):
     if is_existing(cloud, "resourceGroupReferenceType", "newResourceGroupName", "existingResourceGroupName"):
         group = new_map()
         group["existing"] = {"name": cloud.get("existingResourceGroupName")}
-    elif cloud.get("newResourceGroupName"):
+    elif not is_blank(cloud.get("newResourceGroupName")):
         group = new_map()
         group["new"] = {"name": cloud["newResourceGroupName"]}
     replace_settings(cloud, RESOURCE_GROUP_SETTINGS, "resourceGroup", group)

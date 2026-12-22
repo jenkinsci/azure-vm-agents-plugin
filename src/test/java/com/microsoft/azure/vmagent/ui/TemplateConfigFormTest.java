@@ -31,6 +31,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
 
 /**
  * Saving the agent template form keeps the operating system specific settings.
@@ -110,6 +111,9 @@ class TemplateConfigFormTest {
             assertThat(os.isDisabled(), is(true));
             // built-in images are always launched over SSH
             assertThat(launcher.hasAttribute("hidden"), is(true));
+            // and install Java, so an empty init script is not warned about
+            assertThat(form.getAttribute("class"), containsString("azure-vm-template--built-in"));
+            assertThat(page.querySelector(".azure-vm-init-script-entry"), notNullValue());
 
             j.submit(form);
         }
@@ -245,6 +249,10 @@ class TemplateConfigFormTest {
 
         AzureVMAgentTemplate.DescriptorImpl template =
                 j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        // for every image, the form hides it for built-in images
+        assertThat(template.doCheckInitScript("").renderHtml(), containsString("Java"));
+        assertThat(template.doCheckInitScript("apt-get install -y openjdk-21-jre").renderHtml(),
+                not(containsString("Java")));
         assertThat(template.doCheckEphemeralOSDisk(true, Constants.DISK_UNMANAGED).kind,
                 is(FormValidation.Kind.ERROR));
         assertThat(template.doCheckEphemeralOSDisk(true, Constants.DISK_MANAGED).kind, is(FormValidation.Kind.OK));

@@ -9,7 +9,6 @@ import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import hudson.Extension;
 import hudson.RelativePath;
 import hudson.Util;
-import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import java.util.Objects;
 import java.util.logging.Level;
@@ -18,7 +17,6 @@ import jenkins.model.Jenkins;
 import org.apache.commons.lang3.StringUtils;
 import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
-import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.verb.POST;
 
@@ -33,8 +31,6 @@ public class ExistingStorageAccount extends AzureStorageAccount {
 
     private final String name;
 
-    private boolean useEntraId;
-
     @DataBoundConstructor
     public ExistingStorageAccount(String name) {
         this.name = Util.fixEmptyAndTrim(name);
@@ -45,30 +41,18 @@ public class ExistingStorageAccount extends AzureStorageAccount {
         return name;
     }
 
-    /**
-     * @return whether to access the storage account with the template's user assigned managed identity
-     */
-    public boolean isUseEntraId() {
-        return useEntraId;
-    }
-
-    @DataBoundSetter
-    public void setUseEntraId(boolean useEntraId) {
-        this.useEntraId = useEntraId;
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) {
             return true;
         }
-        return o instanceof ExistingStorageAccount that && useEntraId == that.useEntraId
+        return o instanceof ExistingStorageAccount that && isUseEntraId() == that.isUseEntraId()
                 && Objects.equals(name, that.name);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(name, useEntraId);
+        return Objects.hash(name, isUseEntraId());
     }
 
     @Extension(ordinal = 1)
@@ -106,18 +90,6 @@ public class ExistingStorageAccount extends AzureStorageAccount {
                 LOGGER.log(Level.WARNING, "Cannot list storage accounts: ", e);
             }
             return model;
-        }
-
-        @POST
-        public FormValidation doCheckUseEntraId(
-                @QueryParameter boolean value, @RelativePath("..") @QueryParameter boolean enableUAMI) {
-            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-                return FormValidation.ok();
-            }
-            if (value && !enableUAMI) {
-                return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
-            }
-            return FormValidation.ok();
         }
     }
 }

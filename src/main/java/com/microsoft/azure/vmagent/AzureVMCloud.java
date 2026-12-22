@@ -1357,6 +1357,15 @@ public class AzureVMCloud extends Cloud {
         }
 
         /**
+         * @return the deployment timeout as submitted, as binding the cloud turns one that is not valid into the
+         *     default; the default when it is left empty
+         */
+        static String submittedDeploymentTimeout(JSONObject form) {
+            String timeout = Util.fixEmptyAndTrim(form.optString("deploymentTimeout"));
+            return timeout == null ? String.valueOf(Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC) : timeout;
+        }
+
+        /**
          * Verifies the cloud as it is in the form, posted as when saving it.
          */
         @RequirePOST
@@ -1379,7 +1388,7 @@ public class AzureVMCloud extends Cloud {
                         .getInstance(azureClient, cloud.getAzureCredentialsId())
                         .verifyConfiguration(cloud.getResourceGroupName(),
                                 cloud.getResourceGroup() instanceof ExistingResourceGroup,
-                                String.valueOf(cloud.getDeploymentTimeout()));
+                                submittedDeploymentTimeout(form));
                 if (!validationResult.equalsIgnoreCase(Constants.OP_SUCCESS)) {
                     return FormValidation.error(validationResult);
                 }

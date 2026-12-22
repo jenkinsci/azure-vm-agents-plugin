@@ -31,12 +31,13 @@ public class NewStorageAccount extends AzureStorageAccount {
 
     @Override
     public boolean equals(Object o) {
-        return this == o || o instanceof NewStorageAccount that && Objects.equals(name, that.name);
+        return this == o || o instanceof NewStorageAccount that && isUseEntraId() == that.isUseEntraId()
+                && Objects.equals(name, that.name);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hashCode(name);
+        return Objects.hash(name, isUseEntraId());
     }
 
     @Extension(ordinal = 2)

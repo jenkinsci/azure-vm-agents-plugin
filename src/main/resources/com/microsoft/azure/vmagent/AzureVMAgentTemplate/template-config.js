@@ -63,6 +63,12 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     if (launcher) {
       launcher.hidden = builtIn;
     }
+    // built-in images install Java, so the warning about an empty init script does not apply to them
+    if (builtIn) {
+      form.classList.add("azure-vm-template--built-in");
+    } else {
+      form.classList.remove("azure-vm-template--built-in");
+    }
   }
 
   if (osSelect.disabled) {

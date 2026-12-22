@@ -498,13 +498,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         boolean existing = StringUtils.isBlank(storageAccountNameReferenceType)
                 ? StringUtils.isBlank(newStorageAccountName) && StringUtils.isNotBlank(existingStorageAccountName)
                 : Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(storageAccountNameReferenceType);
-        if (existing) {
-            ExistingStorageAccount account = new ExistingStorageAccount(existingStorageAccountName);
-            account.setUseEntraId(useEntraIdForStorageAccount);
-            return account;
-        }
         // a generated name is kept too, so renaming the template does not move it to another account
-        return new NewStorageAccount(newStorageAccountName);
+        AzureStorageAccount account = existing
+                ? new ExistingStorageAccount(existingStorageAccountName) : new NewStorageAccount(newStorageAccountName);
+        account.setUseEntraId(useEntraIdForStorageAccount);
+        return account;
     }
 
     @DataBoundSetter
@@ -514,7 +512,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 ? Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING : Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
         this.newStorageAccountName = existing || storageAccount == null ? null : storageAccount.getName();
         this.existingStorageAccountName = existing ? storageAccount.getName() : null;
-        this.useEntraIdForStorageAccount = existing && ((ExistingStorageAccount) storageAccount).isUseEntraId();
+        this.useEntraIdForStorageAccount = storageAccount != null && storageAccount.isUseEntraId();
         this.storageAccountName = getStorageAccountName(
                 storageAccountNameReferenceType, newStorageAccountName, existingStorageAccountName);
     }
@@ -1954,12 +1952,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
 
         @POST
-        public FormValidation doCheckInitScript(
-                @QueryParameter String value,
-                @QueryParameter String imageTopLevelType) {
-            if (Constants.IMAGE_TOP_LEVEL_BASIC.equals(imageTopLevelType)) {
-                return FormValidation.ok();
-            }
+        // the form hides the warning for built-in images, which install Java
+        public FormValidation doCheckInitScript(@QueryParameter String value) {
             if (StringUtils.isBlank(value)) {
                 return FormValidation.okWithMarkup(Messages.Azure_GC_InitScript_Warn_Msg());
             }

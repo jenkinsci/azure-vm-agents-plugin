@@ -212,7 +212,8 @@
   </f:section>
 
   <f:section title="${%Initialization_Configuration}" icon="symbol-power">
-    <f:entry title="${%Init_Script}" field="initScript" help="/plugin/azure-vm-agents/help-initScript.html">
+    <f:entry title="${%Init_Script}" field="initScript" class="azure-vm-init-script-entry"
+             help="/plugin/azure-vm-agents/help-initScript.html">
       <div class="azure-vm-init-script">
         <f:textarea/>
         <l:isAdmin>
