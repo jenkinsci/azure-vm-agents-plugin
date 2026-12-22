@@ -347,4 +347,15 @@ class ScaleSetServiceTest {
 
         assertThat(e.getMessage(), containsString("did not finish"));
     }
+
+    @Test
+    void aScriptThatDoesNotFinishIsGivenUpOnAtTheTimeout() {
+        when(azure.virtualMachineScaleSets().runCommandVMInstanceAsync(anyString(), anyString(), anyString(), any()))
+                .thenReturn(reactor.core.publisher.Mono.never());
+
+        AzureCloudException e = assertThrows(AzureCloudException.class, () -> new ScaleSetService(azure).runScript(
+                instance("3"), OperatingSystemTypes.LINUX, List.of("sleep 3600"), Duration.ofMillis(200)));
+
+        assertThat(e.getMessage(), containsString("Could not run the init script"));
+    }
 }

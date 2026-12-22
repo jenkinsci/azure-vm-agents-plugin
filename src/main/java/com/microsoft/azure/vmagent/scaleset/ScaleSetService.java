@@ -278,16 +278,19 @@ public class ScaleSetService {
     /**
      * Runs a script on the instance with Run Command, and waits for it to finish.
      *
+     * @param timeout how long to wait for the script, which could otherwise hold provisioning up for as long as Run
+     *     Command lets it run
      * @return the output of the script
      */
-    public String runScript(ScaleSetInstance instance, OperatingSystemTypes osType, List<String> script)
-            throws AzureCloudException {
+    public String runScript(ScaleSetInstance instance, OperatingSystemTypes osType, List<String> script,
+                            Duration timeout) throws AzureCloudException {
         RunCommandInput input = new RunCommandInput()
                 .withCommandId(osType == OperatingSystemTypes.WINDOWS ? "RunPowerShellScript" : "RunShellScript")
                 .withScript(script);
         try {
-            RunCommandResult result = azureClient.virtualMachineScaleSets().runCommandInVMInstance(
-                    instance.getResourceGroup(), instance.getScaleSetName(), instance.getInstanceId(), input);
+            RunCommandResult result = azureClient.virtualMachineScaleSets().runCommandVMInstanceAsync(
+                    instance.getResourceGroup(), instance.getScaleSetName(), instance.getInstanceId(), input)
+                    .block(timeout);
             StringBuilder output = new StringBuilder();
             if (result != null && result.value() != null) {
                 for (InstanceViewStatus status : result.value()) {

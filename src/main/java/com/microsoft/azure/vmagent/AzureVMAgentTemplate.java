@@ -2157,11 +2157,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.error(result);
             }
 
-            if (template.isUseEntraIdForStorageAccount() && StringUtils.isBlank(template.getUamiID())) {
-                return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
-            }
+            // the storage and identity settings aren't used for a scale set's agents
             if (template.getScaleSet() != null) {
                 return ScaleSetAgents.verifyForm(template, delegate, cloud.getResourceGroupName());
+            }
+            if (template.isUseEntraIdForStorageAccount() && StringUtils.isBlank(template.getUamiID())) {
+                return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
 
             final List<String> errors = delegate.getVerifier().verifyTemplate(

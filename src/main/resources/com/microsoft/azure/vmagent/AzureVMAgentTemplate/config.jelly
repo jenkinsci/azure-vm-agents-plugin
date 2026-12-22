@@ -33,6 +33,10 @@
       <f:number min="0"/>
     </f:entry>
 
+    <f:entry title="${%Maximum_Deployment_Size}" field="maximumDeploymentSize">
+      <f:number default="10"/>
+    </f:entry>
+
   </f:section>
 
   <f:section title="${%Scale_Set}" icon="symbol-duplicate" description="${%Scale_Set_description}">
@@ -95,10 +99,6 @@
 
     <f:entry title="${%Use_Uppercase_Computer_Name}" field="useUppercaseComputerName">
       <f:checkbox/>
-    </f:entry>
-
-    <f:entry title="${%Maximum_Deployment_Size}" field="maximumDeploymentSize">
-      <f:number default="10"/>
     </f:entry>
 
     <f:entry title="${%Custom_Tag}" field="tags">

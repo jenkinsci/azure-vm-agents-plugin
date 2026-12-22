@@ -487,10 +487,12 @@ class TemplateConfigFormTest {
 
         UniformScaleSet scaleSet = new UniformScaleSet("agents-vmss");
         scaleSet.setResourceGroup("vmss-rg");
+        scaleSet.setExecuteInitScriptAsRoot(false);
         template(j, "advanced-linux").setScaleSet(scaleSet);
         submit(j, "advanced-linux");
         AzureVMAgentTemplate after = template(j, "advanced-linux");
         assertThat(after.getScaleSet(), is(scaleSet));
+        assertThat(after.getScaleSet().isExecuteInitScriptAsRoot(), is(false));
         assertThat(after.getLauncher(), instanceOf(AzureInboundLauncher.class));
     }
 
@@ -505,7 +507,7 @@ class TemplateConfigFormTest {
             assertThat(launcher.hasAttribute("hidden"), is(true));
             assertThat(virtualMachine.hasAttribute("hidden"), is(false));
 
-            HtmlCheckBoxInput useScaleSet = page.querySelector(".azure-vm-scale-set input[type=checkbox]");
+            HtmlCheckBoxInput useScaleSet = page.querySelector(".azure-vm-scale-set input.optional-block-control");
             useScaleSet.click();
             wc.waitForBackgroundJavaScript(1000);
             assertThat(virtualMachine.hasAttribute("hidden"), is(true));

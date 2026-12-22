@@ -91,7 +91,7 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
 });
 
 function usesScaleSet(form) {
-  const checkbox = form.querySelector(".azure-vm-scale-set input[type=checkbox]");
+  const checkbox = form.querySelector(".azure-vm-scale-set input.optional-block-control");
   return checkbox != null && checkbox.checked;
 }
 
@@ -99,7 +99,7 @@ function usesScaleSet(form) {
  * Hides the settings that describe the virtual machines while the template uses a scale set, which describes
  * them instead.
  */
-Behaviour.specify(".azure-vm-scale-set input[type=checkbox]", "azure-vm-scale-set", 0, function (checkbox) {
+Behaviour.specify(".azure-vm-scale-set input.optional-block-control", "azure-vm-scale-set", 0, function (checkbox) {
   const form = checkbox.closest("form");
   if (!form) {
     return;

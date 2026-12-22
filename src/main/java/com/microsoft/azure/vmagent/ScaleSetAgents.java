@@ -63,6 +63,7 @@ final class ScaleSetAgents {
                                     ScaleSetInstance instance, ScaleSetService.InstanceDetails details)
             throws AzureCloudException, Descriptor.FormException, IOException {
         boolean ssh = isSsh(template);
+        UniformScaleSet scaleSet = template.getScaleSet();
         String sshConfig = ssh && template.getLauncher() != null
                 ? ((AzureSSHLauncher) template.getLauncher()).getSshConfig() : null;
         AzureVMAgent agent = new AzureVMAgent(
@@ -93,7 +94,8 @@ final class ScaleSetAgents {
                 CleanUpAction.DEFAULT,
                 null,
                 instance.getResourceGroup(),
-                template.getExecuteInitScriptAsRoot(),
+                // the template's operating system settings describe virtual machines, not the scale set
+                scaleSet == null || scaleSet.isExecuteInitScriptAsRoot(),
                 template.getDoNotUseMachineIfInitFails(),
                 false,
                 false,

@@ -33,6 +33,9 @@ public class UniformScaleSet extends AbstractDescribableImpl<UniformScaleSet> im
     /** The resource group of the scale set, null for the resource group of the cloud. */
     private String resourceGroup;
 
+    /** Whether SSH agents on Linux run the init script with sudo; null for the default, true. */
+    private Boolean executeInitScriptAsRoot;
+
     @DataBoundConstructor
     public UniformScaleSet(String name) {
         this.name = Util.fixEmptyAndTrim(name);
@@ -51,6 +54,18 @@ public class UniformScaleSet extends AbstractDescribableImpl<UniformScaleSet> im
     @DataBoundSetter
     public void setResourceGroup(String resourceGroup) {
         this.resourceGroup = Util.fixEmptyAndTrim(resourceGroup);
+    }
+
+    /**
+     * @return whether SSH agents on Linux run the init script as root. Inbound agents run it with Run Command, as root.
+     */
+    public boolean isExecuteInitScriptAsRoot() {
+        return !Boolean.FALSE.equals(executeInitScriptAsRoot);
+    }
+
+    @DataBoundSetter
+    public void setExecuteInitScriptAsRoot(boolean executeInitScriptAsRoot) {
+        this.executeInitScriptAsRoot = executeInitScriptAsRoot;
     }
 
     /**

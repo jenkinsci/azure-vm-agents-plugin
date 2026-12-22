@@ -6,4 +6,7 @@
   <f:entry title="${%Resource_Group}" field="resourceGroup">
     <f:textbox/>
   </f:entry>
+  <f:entry title="${%Execute_Init_Script_As_Root}" field="executeInitScriptAsRoot">
+    <f:checkbox default="true"/>
+  </f:entry>
 </j:jelly>

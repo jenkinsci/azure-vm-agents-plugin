@@ -184,6 +184,12 @@ class ScaleSetProvisionerTest {
         assertThat(agent.getLauncher(), instanceOf(JNLPLauncher.class));
         // stopping an idle agent is not supported, it is deleted instead
         assertThat(agent.isShutdownOnIdle(), is(false));
+        // the scale set says whether the init script runs as root, not the template's hidden OS settings
+        assertThat(agent.getExecuteInitScriptAsRoot(), is(true));
+        template.getScaleSet().setExecuteInitScriptAsRoot(false);
+        assertThat(ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
+                instance("5"), new ScaleSetService.InstanceDetails("10.0.0.8", OperatingSystemTypes.LINUX))
+                .getExecuteInitScriptAsRoot(), is(false));
         assertThat(agent.getTemplateName(), is("vmss"));
     }
 
@@ -205,8 +211,8 @@ class ScaleSetProvisionerTest {
         RunCommandResult result = mock(RunCommandResult.class);
         when(result.value()).thenReturn(List.of(new InstanceViewStatus().withCode("ProvisioningState/succeeded")
                 .withMessage("Enable succeeded: \n[stdout]\n" + stdout + "\n[stderr]\n")));
-        when(azure.virtualMachineScaleSets().runCommandInVMInstance(anyString(), anyString(), anyString(), any()))
-                .thenReturn(result);
+        when(azure.virtualMachineScaleSets().runCommandVMInstanceAsync(anyString(), anyString(), anyString(), any()))
+                .thenReturn(Mono.just(result));
     }
 
     @Test
@@ -232,7 +238,7 @@ class ScaleSetProvisionerTest {
         new ScaleSetProvisioner(cloud, template, registry).connect(agent, instance("4"), OperatingSystemTypes.LINUX);
 
         ArgumentCaptor<RunCommandInput> input = ArgumentCaptor.forClass(RunCommandInput.class);
-        verify(azure.virtualMachineScaleSets()).runCommandInVMInstance(eq("vmss-rg"), eq("agents"), eq("4"),
+        verify(azure.virtualMachineScaleSets()).runCommandVMInstanceAsync(eq("vmss-rg"), eq("agents"), eq("4"),
                 input.capture());
         assertThat(input.getValue().commandId(), is("RunShellScript"));
         String script = String.join("\n", input.getValue().script());
