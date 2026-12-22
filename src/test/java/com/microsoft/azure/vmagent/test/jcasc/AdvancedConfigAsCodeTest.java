@@ -92,7 +92,11 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.getOsType(), is("Windows"));
 
         List<DataDisk> dataDisks = template.getDataDisks();
-        assertThat(dataDisks.size(), is(2));
+        assertThat(dataDisks.size(), is(3));
+        assertThat(dataDisks.get(2).getSourceResourceId(),
+                is("/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/snapshots/cache"));
+        assertThat(dataDisks.get(2).getDiskSize(), is(0));
+        assertThat(dataDisks.get(2).isStandalone(), is(true));
         assertThat(dataDisks.get(1).getDiskType().getIops(), is(5000));
         assertThat(dataDisks.get(1).getDiskType().getThroughputMBps(), is(200));
         assertThat(dataDisks.get(1).hasPerformance(), is(true));

@@ -354,6 +354,20 @@ class DeploymentTemplateTest {
                             performanceDisk(64, new UltraDisk(), 5000, 200),
                             performanceDisk(128, new PremiumSSDv2(), 4000, null)));
                 })),
+                // a pre-filled cache disk from a snapshot, keeping its size, and a larger Premium SSD v2 copy of a
+                // disk with its own performance, both encrypted with the template's set
+                of("linux-disk-from-snapshot", all(image(ubuntu()), linux(), t -> {
+                    t.setAvailabilityType(new AvailabilityZone("3"));
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                    DataDisk cache = new DataDisk(0, "ReadOnly", "Premium_LRS");
+                    cache.setSourceResourceId(
+                            "/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/snapshots/cache");
+                    DataDisk tools = performanceDisk(256, new PremiumSSDv2(), 6000, 250);
+                    tools.setSourceResourceId(
+                            "/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/disks/tools");
+                    t.setDataDisks(List.of(new DataDisk(32, null, "Standard_LRS"), cache, tools));
+                })),
                 of("linux-ultra-disk", all(image(ubuntu()), linux(), t -> {
                     t.setAvailabilityType(new AvailabilityZone("1"));
                     t.setDataDisks(List.of(new DataDisk(64, "ReadOnly", "UltraSSD_LRS")));
@@ -739,6 +753,55 @@ class DeploymentTemplateTest {
         assertThat(problems.get(1), containsString("ConfidentialVmEncryptedWithCustomerKey"));
         assertThat(DeploymentTemplate.confidentialVMProblems(confidentialTemplate(
                 t -> t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY)))), is(empty()));
+    }
+
+    @Test
+    void rejectsDisksThatCopyASnapshotInAZoneChosenByAzure() {
+        DataDisk cache = new DataDisk(0, null, "Premium_LRS");
+        cache.setSourceResourceId("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache");
+        AzureCloudException e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.build(
+                templateWithDisk(cache, new AvailabilityZone(AvailabilityZone.AZURE_SELECTED)), diskInputs()));
+        assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void rejectsPremiumV2DisksThatCopyASnapshotOutsideAZone() {
+        DataDisk cache = new DataDisk(0, null, "PremiumV2_LRS");
+        cache.setSourceResourceId("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache");
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.build(templateWithDisk(cache, null), diskInputs()));
+        assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void rejectsASourceThatIsNotASnapshotOrDisk() {
+        DataDisk cache = new DataDisk(0, null, "Premium_LRS");
+        cache.setSourceResourceId("[concat('/subscriptions/', subscription().subscriptionId)]");
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.build(templateWithDisk(cache, null), diskInputs()));
+        assertThat(e.getMessage(), containsString("not the resource ID of a snapshot or managed disk"));
+    }
+
+    private static AzureVMAgentTemplate templateWithDisk(DataDisk disk, AvailabilityZone zone) {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        if (zone != null) {
+            template.setAvailabilityType(zone);
+        }
+        template.setDataDisks(List.of(disk));
+        cloud.setVmTemplates(List.of(template));
+        return template;
+    }
+
+    private static DeploymentTemplate.Inputs diskInputs() {
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+        return inputs;
     }
 
     @Test

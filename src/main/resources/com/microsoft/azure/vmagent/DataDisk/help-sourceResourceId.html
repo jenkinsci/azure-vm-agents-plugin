@@ -1,0 +1,20 @@
+<div>
+  The resource ID of a snapshot or managed disk for the disk to start as a copy of, such as
+  <code>/subscriptions/&lt;subscription&gt;/resourceGroups/&lt;group&gt;/providers/Microsoft.Compute/snapshots/&lt;name&gt;</code>.
+  Leave empty for an empty disk.
+  <p>
+  Use it to give agents a disk that is already filled, such as with Maven, Gradle or npm caches, Docker images or
+  tools, so builds don't have to download them first. Each agent gets its own copy, deleted with the agent; the
+  snapshot is left unchanged.
+  </p>
+  <p>
+  The snapshot or disk must be in the same region as the agents, and the cloud's credentials need to be able to read
+  it, such as with the Reader role on it. Set the disk size to 0 to keep its size, or to a larger size; it can't be
+  smaller.
+  </p>
+  <p>
+  The disk is created on its own and attached to the VM, as a VM can't create a data disk from a snapshot, so the
+  agents can't be in an availability zone chosen by Azure. Premium SSD v2 and Ultra disks copied from a snapshot
+  need the agents in a specific availability zone.
+  </p>
+</div>

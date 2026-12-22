@@ -36,6 +36,10 @@ jenkins:
                   ultraDisk:
                     iops: 5000
                     throughputMBps: 200
+              - sourceResourceId: "/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/snapshots/cache"
+                diskType:
+                  premiumSSD:
+                    diskCache: "ReadOnly"
             doNotUseMachineIfInitFails: true
             enableMSI: false
             enableUAMI: false

@@ -61,6 +61,13 @@ The template page is split into sections, which are also linked from the side pa
 * **Storage**: the storage account, disk type, OS disk and data disks.
   If you choose to create a new storage account but leave the name blank the plugin will generate a name for you.
   Managed disks are recommended.
+  A data disk can start as a copy of a snapshot or managed disk, such as one with Maven, Gradle or npm caches, Docker
+  images or tools already on it, so that builds don't download them first: enter its resource ID as the disk's source.
+  Each agent gets its own copy, deleted with the agent. The snapshot must be in the same region as the agents, and the
+  cloud's credentials need the [Reader](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/general#reader)
+  role on it (or its resource group). Set the disk size to 0 to keep the snapshot's size; a larger size grows the disk,
+  a smaller one fails. The copy is created as its own disk before the VM, so the agents can't use an availability zone
+  chosen by Azure, and Premium SSD v2 and Ultra copies need a specific zone.
 * **Networking**: virtual network, subnet and network security group.
   Select a network security group that allows SSH (22) from the controller to the agent, unless one is configured on the subnet.
 * **Managed identity**: system or user assigned managed identities for the VM.
@@ -299,6 +306,9 @@ The simplest permission to deploy will be 'Contributor' on the resource group th
 - **Managed Identity**: Used when a managed identity is configured for the template and required when using storage RBAC
   - [Managed Identity Operator](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/identity#managed-identity-operator)
     - On the Managed Identity resource
+- **Data disks copied from a snapshot or disk**:
+  - [Reader](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/general#reader)
+    - On the snapshot or disk
 - **Azure Compute Gallery**: 
   - [Reader](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/general#reader)
     - On the VM image definition
