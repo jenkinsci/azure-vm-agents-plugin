@@ -1,7 +1,10 @@
 package com.microsoft.azure.vmagent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -37,6 +40,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.microsoft.azure.vmagent.availability.AvailabilitySet;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.availability.AvailabilityZone;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.image.AzureImage;
@@ -62,6 +66,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +76,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.reflect.FieldUtils;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -392,6 +398,24 @@ class DeploymentTemplateTest {
                 "the deployment of " + testCase.name() + " changed, see " + file);
     }
 
+    @Test
+    void rejectsCredentialsThatAreNeitherAPasswordNorAKey() {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        cloud.setVmTemplates(List.of(template));
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.build(template, inputs));
+        assertThat(e.getMessage(), containsString("username with a password or an SSH key"));
+    }
+
     /**
      * Checks that every variable and parameter the template refers to is defined, and every parameter but the
      * count has a value.
@@ -425,6 +449,11 @@ class DeploymentTemplateTest {
         for (int i = 0; i < info.getVmCount(); i++) {
             secrets.add(JnlpAgentReceiver.SLAVE_SECRET.mac(info.getVmBaseName() + i));
         }
+        Base64.Encoder base64 = Base64.getEncoder();
+        // auto-logon passes the admin password like this
+        secrets.add(base64.encodeToString("Adm1n-Passw0rd!Password".getBytes(StandardCharsets.UTF_16LE)));
+        // and the agent service account its password like this
+        secrets.add(base64.encodeToString("Serv1ce-Passw0rd!".getBytes(StandardCharsets.UTF_8)));
         for (String secret : secrets) {
             assertFalse(template.contains(secret), "the template contains a secret");
         }

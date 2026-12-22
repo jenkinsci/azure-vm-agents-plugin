@@ -48,7 +48,7 @@ import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobServiceClient;
 import com.azure.storage.blob.BlobServiceClientBuilder;
 import com.azure.storage.blob.BlobUrlParts;
-import com.azure.storage.blob.models.BlobItem;
+import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.common.StorageSharedKeyCredential;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
@@ -1473,15 +1473,25 @@ public final class AzureVMManagementServiceDelegate {
                         credentialsId,
                         isUseEntraIdForStorageAccount
                 );
-        container.getBlobClient(blobName).delete();
+        container.getBlobClient(blobName).deleteIfExists();
         if (containerName.startsWith("jnk")) {
-            PagedIterable<BlobItem> blobs = container.listBlobs();
-            if (blobs.iterator().hasNext()) { // the container is not empty
+            removeContainerIfEmpty(container);
+        }
+    }
+
+    /**
+     * Removes the container of a deployment once its last disk is gone. The agents of a deployment can be removed at
+     * the same time, so another may have removed the container already, or be removing it.
+     */
+    static void removeContainerIfEmpty(BlobContainerClient container) {
+        try {
+            if (container.listBlobs().iterator().hasNext()) {
                 return;
             }
-            // the container is empty and we should delete it
-            LOGGER.log(Level.INFO, "removeStorageBlob: Removing empty container ", containerName);
-            container.delete();
+            LOGGER.log(Level.INFO, "removeStorageBlob: Removing empty container {0}", container.getBlobContainerName());
+            container.deleteIfExists();
+        } catch (BlobStorageException e) {
+            LOGGER.log(Level.FINE, "The container " + container.getBlobContainerName() + " is already being removed", e);
         }
     }
 

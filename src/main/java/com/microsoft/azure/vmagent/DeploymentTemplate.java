@@ -515,6 +515,9 @@ final class DeploymentTemplate {
             defineParameter("adminPassword", "secureString", inputs.adminPassword);
             osProfile.put("adminPassword", "[parameters('adminPassword')]");
         } else {
+            if (inputs.adminPublicKey == null) {
+                throw AzureCloudException.create("The VM credentials must be a username with a password or an SSH key");
+            }
             if (windows && template.isAutoLogonEnabled()) {
                 throw AzureCloudException.create("Auto-logon requires username/password credentials");
             }
