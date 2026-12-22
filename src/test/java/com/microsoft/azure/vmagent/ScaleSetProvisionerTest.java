@@ -145,6 +145,24 @@ class ScaleSetProvisionerTest {
     }
 
     @Test
+    void anExtraInstanceThatCannotBeDeletedIsCounted() throws Exception {
+        PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
+        PagedIterable<VirtualMachineScaleSetVM> after = instances("0", "1", "2");
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.just(new VirtualMachineScaleSetInner()));
+        VirtualMachineScaleSets collection = azure.virtualMachineScaleSets();
+        doThrow(new IllegalStateException("busy")).when(collection)
+                .deleteInstances("vmss-rg", "agents", List.of("2"), false);
+
+        new ScaleSetProvisioner(cloud, template, registry).scaleOut(1);
+
+        // only the instance asked for was counted
+        verify(cloud).adjustApproximateVirtualMachineCount(1, template);
+        assertThat(registered(), contains(instance("1"), instance("2")));
+    }
+
+    @Test
     void aFailedScaleOutDeletesTheInstancesItAdded() {
         PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
         PagedIterable<VirtualMachineScaleSetVM> after = instances("0", "1");

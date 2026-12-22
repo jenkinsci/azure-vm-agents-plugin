@@ -137,7 +137,10 @@ class ScaleSetProvisioner {
         // such as an instance Azure added back for one deleted while the scale set was scaled out
         for (ScaleSetInstance extra : added.subList(Math.min(count, added.size()), added.size())) {
             LOGGER.log(Level.INFO, "Deleting scale set instance {0}, which is more than was asked for", extra);
-            delete(extra);
+            if (!delete(extra)) {
+                // only the instances asked for were counted, and this one exists until the clean up deletes it
+                cloud.adjustApproximateVirtualMachineCount(1, template);
+            }
         }
         return added.subList(0, Math.min(count, added.size()));
     }
