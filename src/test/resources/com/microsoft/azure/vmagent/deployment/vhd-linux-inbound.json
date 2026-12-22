@@ -213,7 +213,7 @@
       "osDiskStorageAccountType" : "Standard_LRS",
       "osType" : "Linux",
       "resourceTag" : "<deployment tag>",
-      "startupScriptName" : "<deployment>init.ps1",
+      "startupScriptName" : "<deployment>init.sh",
       "startupScriptURI" : "https://agentstore.blob.core.windows.net/jenkinsarm/init-script",
       "storageAccountName" : "agentstore",
       "storageAccountType" : "Standard_LRS",

@@ -200,7 +200,7 @@
       "location" : "uksouth",
       "osDiskStorageAccountType" : "Standard_LRS",
       "resourceTag" : "<deployment tag>",
-      "startupScriptName" : "<deployment>init.ps1",
+      "startupScriptName" : "<deployment>init.sh",
       "startupScriptURI" : "https://agentstore.blob.core.windows.net/jenkinsarm/init-script",
       "subnetName" : "jenkinsarm-snet",
       "subnetRef" : "[concat(variables('vnetID'),'/subnets/',variables('subnetName'))]",

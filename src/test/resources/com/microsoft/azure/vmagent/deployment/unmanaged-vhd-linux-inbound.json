@@ -195,7 +195,7 @@
       "location" : "uksouth",
       "osType" : "Linux",
       "resourceTag" : "<deployment tag>",
-      "startupScriptName" : "<deployment>init.ps1",
+      "startupScriptName" : "<deployment>init.sh",
       "startupScriptURI" : "https://agentstore.blob.core.windows.net/jenkinsarm/init-script",
       "storageAccountContainerName" : "[concat('jnk',uniqueString(resourceGroup().id, deployment().name))]",
       "storageAccountName" : "agentstore",

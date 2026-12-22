@@ -255,7 +255,9 @@ public final class AzureVMManagementServiceDelegate {
                 if (inputs.jenkinsUrl == null) {
                     throw AzureCloudException.create("Jenkins URL must be set");
                 }
-                String scriptName = String.format("%s%s", deploymentName, "init.ps1");
+                // run with PowerShell on Windows and bash on Linux
+                String scriptName = deploymentName
+                        + (Constants.OS_TYPE_WINDOWS.equals(template.getOsType()) ? "init.ps1" : "init.sh");
                 String initScript;
                 if (DeploymentTemplate.preInstallsSsh(template)) {
                     initScript = loadScript(PRE_INSTALL_SSH_FILENAME);
