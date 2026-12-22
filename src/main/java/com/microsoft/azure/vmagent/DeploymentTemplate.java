@@ -818,6 +818,16 @@ final class DeploymentTemplate {
     }
 
     private void verifyDataDisks() throws AzureCloudException {
+        if (template.getDataDisks() != null) {
+            for (DataDisk dataDisk : template.getDataDisks()) {
+                // only a copy keeps the size of its source, with a size of 0: configuration as code isn't checked
+                // as the form is
+                if (dataDisk.getDiskSize() < 0 || dataDisk.getDiskSize() == 0 && !dataDisk.hasSource()) {
+                    throw AzureCloudException.create("The size of a data disk must be greater than 0 GB, or 0 for a"
+                            + " copy of a snapshot or disk to keep its size, not " + dataDisk.getDiskSize());
+                }
+            }
+        }
         if (!standaloneDataDisks().isEmpty() && AvailabilityZone.AZURE_SELECTED.equals(vmZone())) {
             // the disks are created before Azure picks the VM's zone, so they can't be put in it
             throw AzureCloudException.create("Data disks that set their IOPS or throughput, or copy a snapshot or"

@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -771,6 +772,23 @@ class DeploymentTemplateTest {
         AzureCloudException e = assertThrows(AzureCloudException.class,
                 () -> DeploymentTemplate.build(templateWithDisk(cache, null), diskInputs()));
         assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void rejectsADiskSizeThatIsNotPositiveUnlessACopyKeepsItsSourceSize() {
+        String snapshot = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache";
+        DataDisk copy = new DataDisk(-1, null, "Premium_LRS");
+        copy.setSourceResourceId(snapshot);
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.verifyDataDisks(templateWithDisk(copy, new AvailabilityZone("1"))));
+        assertThat(e.getMessage(), containsString("not -1"));
+        assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyDataDisks(
+                templateWithDisk(new DataDisk(0, null, "Premium_LRS"), null)));
+
+        DataDisk keepsItsSize = new DataDisk(0, null, "Premium_LRS");
+        keepsItsSize.setSourceResourceId(snapshot);
+        assertDoesNotThrow(() -> DeploymentTemplate.verifyDataDisks(
+                templateWithDisk(keepsItsSize, new AvailabilityZone("1"))));
     }
 
     @Test
