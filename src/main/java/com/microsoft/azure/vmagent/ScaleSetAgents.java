@@ -135,6 +135,7 @@ final class ScaleSetAgents {
      */
     static void cleanUp(Collection<AzureVMCloud> clouds, Set<String> nodeNames, ScaleSetInstanceRegistry registry,
                         long now) {
+        findInstancesOfAbandonedScaleOuts(clouds, registry);
         // by cloud, then by scale set
         Map<String, Map<List<String>, List<ScaleSetInstanceRegistry.Entry>>> entries = new HashMap<>();
         for (ScaleSetInstanceRegistry.Entry entry : registry.getEntries()) {
@@ -160,12 +161,35 @@ final class ScaleSetAgents {
         }
     }
 
+    /**
+     * Records the instances that scale outs added that were never seen to finish, such as when Jenkins stopped while
+     * they ran, so that those without an agent are deleted like any other.
+     */
+    private static void findInstancesOfAbandonedScaleOuts(Collection<AzureVMCloud> clouds,
+                                                          ScaleSetInstanceRegistry registry) {
+        for (ScaleSetInstanceRegistry.PendingScaleOut scaleOut : registry.getAbandonedScaleOuts()) {
+            for (AzureVMCloud cloud : clouds) {
+                if (!cloud.getCloudName().equals(scaleOut.getCloudName())) {
+                    continue;
+                }
+                try {
+                    registry.resolve(scaleOut, cloud.getServiceDelegate().getScaleSets().instancesAddedSince(
+                            scaleOut.getResourceGroup(), scaleOut.getScaleSetName(), scaleOut.getScaleSetId(),
+                            scaleOut.getBefore()));
+                } catch (RuntimeException e) {
+                    LOGGER.log(Level.WARNING, "Could not find the instances added to scale set "
+                            + scaleOut.getScaleSetName(), e);
+                }
+            }
+        }
+    }
+
     private static void cleanUp(ScaleSetService service, List<ScaleSetInstanceRegistry.Entry> scaleSetEntries,
                                 Set<String> nodeNames, ScaleSetInstanceRegistry registry, long now) {
         ScaleSetInstance first = scaleSetEntries.get(0).getInstance();
-        Set<String> existing;
+        Set<ScaleSetInstance> existing;
         try {
-            existing = service.instanceIds(first.getResourceGroup(), first.getScaleSetName());
+            existing = service.instances(first.getResourceGroup(), first.getScaleSetName());
         } catch (ManagementException e) {
             if (e.getResponse() == null || e.getResponse().getStatusCode() != HttpURLConnection.HTTP_NOT_FOUND) {
                 throw e;
@@ -175,7 +199,8 @@ final class ScaleSetAgents {
         }
         for (ScaleSetInstanceRegistry.Entry entry : scaleSetEntries) {
             ScaleSetInstance instance = entry.getInstance();
-            if (!existing.contains(instance.getInstanceId())) {
+            // an instance of another scale set created since under the same name is not the same instance
+            if (!existing.contains(instance)) {
                 LOGGER.log(Level.FINE, "Scale set instance {0} no longer exists", instance);
                 registry.unregister(instance);
             } else if (!entry.isKept() && !nodeNames.contains(instance.getAgentName())

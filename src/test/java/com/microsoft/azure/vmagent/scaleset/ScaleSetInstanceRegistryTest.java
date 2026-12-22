@@ -2,12 +2,14 @@ package com.microsoft.azure.vmagent.scaleset;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 
 import java.io.File;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -57,5 +59,43 @@ class ScaleSetInstanceRegistryTest {
         registry.unregister(new ScaleSetInstance("VMSS-RG", "Agents", "1"));
 
         assertThat(registry.getEntries(), empty());
+    }
+
+    @Test
+    void aScaleOutThatWasRunningWhenJenkinsStoppedIsAbandonedAfterARestart(JenkinsRule j, @TempDir File dir) {
+        File file = new File(dir, "instances.xml");
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(file);
+        ScaleSetInstanceRegistry.PendingScaleOut running = registry.startScaleOut("azure", "linux", "vmss-rg",
+                "agents", "set-1", Set.of("0"));
+        ScaleSetInstanceRegistry.PendingScaleOut finished = registry.startScaleOut("azure", "linux", "vmss-rg",
+                "agents", "set-1", Set.of("0", "1"));
+        registry.register("azure", "linux", List.of(SECOND), finished);
+        assertThat(registry.getAbandonedScaleOuts(), empty());
+
+        ScaleSetInstanceRegistry restarted = new ScaleSetInstanceRegistry(file);
+        List<ScaleSetInstanceRegistry.PendingScaleOut> abandoned = restarted.getAbandonedScaleOuts();
+        assertThat(abandoned.size(), is(1));
+        assertThat(abandoned.get(0).getBefore(), is(Set.of("0")));
+        assertThat(abandoned.get(0).getScaleSetId(), is("set-1"));
+
+        // the instances it added that are not known yet are recorded, so that the clean up deletes them
+        restarted.resolve(abandoned.get(0), List.of(FIRST, SECOND));
+        assertThat(restarted.getAbandonedScaleOuts(), empty());
+        assertThat(restarted.getEntries().stream().map(ScaleSetInstanceRegistry.Entry::getInstance).toList(),
+                containsInAnyOrder(FIRST, SECOND));
+        assertThat(restarted.countsByTemplate("azure"), is(Map.of("linux", 2)));
+        assertThat(new ScaleSetInstanceRegistry(file).getAbandonedScaleOuts(), empty());
+        assertThat(running.getCloudName(), is("azure"));
+    }
+
+    @Test
+    void aScaleOutWhoseInstancesCouldNotBeListedIsAbandoned(JenkinsRule j) {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        ScaleSetInstanceRegistry.PendingScaleOut scaleOut = registry.startScaleOut("azure", "linux", "vmss-rg",
+                "agents", null, Set.of());
+
+        registry.abandon(scaleOut);
+
+        assertThat(registry.getAbandonedScaleOuts(), contains(scaleOut));
     }
 }

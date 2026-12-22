@@ -17,6 +17,7 @@ import com.azure.resourcemanager.network.models.VirtualMachineScaleSetNetworkInt
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
+import hudson.Util;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -26,8 +27,10 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -76,8 +79,20 @@ public class ScaleSetService {
     public List<ScaleSetInstance> scaleOut(String resourceGroup, String name, int count, Duration timeout,
                                            Consumer<List<ScaleSetInstance>> onNewInstances)
             throws AzureCloudException {
-        Object lock = SCALE_OUT_LOCKS.computeIfAbsent(UniformScaleSet.key(resourceGroup, name), key -> new Object());
-        synchronized (lock) {
+        return scaleOut(resourceGroup, name, count, timeout, (scaleSetId, before) -> { }, onNewInstances);
+    }
+
+    /**
+     * @param onStarting given the unique ID of the scale set and the IDs of its instances just before its capacity
+     *                   is changed, so that the scale out can be recorded, and the instances it adds found again if
+     *                   Jenkins stops before they are known
+     * @see #scaleOut(String, String, int, Duration, Consumer)
+     */
+    public List<ScaleSetInstance> scaleOut(String resourceGroup, String name, int count, Duration timeout,
+                                           BiConsumer<String, Set<String>> onStarting,
+                                           Consumer<List<ScaleSetInstance>> onNewInstances)
+            throws AzureCloudException {
+        synchronized (scaleOutLock(resourceGroup, name)) {
             VirtualMachineScaleSet scaleSet;
             Set<String> before;
             try {
@@ -86,6 +101,8 @@ public class ScaleSetService {
             } catch (RuntimeException e) {
                 throw AzureCloudException.create("Could not read scale set " + name, e);
             }
+            String scaleSetId = uniqueId(scaleSet);
+            onStarting.accept(scaleSetId, before);
             RuntimeException failure = null;
             try {
                 // only the capacity is patched, as az vmss scale does, leaving the rest of the model alone
@@ -102,7 +119,8 @@ public class ScaleSetService {
             }
             List<ScaleSetInstance> added;
             try {
-                added = newInstances(resourceGroup, name, before, scaleSet.virtualMachines().list());
+                added = newInstances(subscriptionId(), scaleSetId, resourceGroup, name, before,
+                        scaleSet.virtualMachines().list());
             } catch (RuntimeException e) {
                 if (failure != null) {
                     e.addSuppressed(failure);
@@ -125,10 +143,16 @@ public class ScaleSetService {
      */
     static List<ScaleSetInstance> newInstances(String resourceGroup, String name, Set<String> before,
                                                Iterable<VirtualMachineScaleSetVM> after) {
+        return newInstances(null, null, resourceGroup, name, before, after);
+    }
+
+    private static List<ScaleSetInstance> newInstances(String subscriptionId, String scaleSetId, String resourceGroup,
+                                                       String name, Set<String> before,
+                                                       Iterable<VirtualMachineScaleSetVM> after) {
         List<ScaleSetInstance> added = new ArrayList<>();
         for (VirtualMachineScaleSetVM vm : after) {
             if (!before.contains(vm.instanceId()) && !isDeleting(vm)) {
-                added.add(new ScaleSetInstance(resourceGroup, name, vm.instanceId()));
+                added.add(new ScaleSetInstance(subscriptionId, scaleSetId, resourceGroup, name, vm.instanceId()));
             }
         }
         added.sort(Comparator.comparing((ScaleSetInstance instance) -> instance.getInstanceId().length())
@@ -150,11 +174,71 @@ public class ScaleSetService {
     }
 
     /**
-     * @return the IDs of the instances of the scale set, none if Azure has no such scale set
+     * @return the instances of the scale set, none if Azure has no such scale set
      */
-    public Set<String> instanceIds(String resourceGroup, String name) {
+    public Set<ScaleSetInstance> instances(String resourceGroup, String name) {
         VirtualMachineScaleSet scaleSet = azureClient.virtualMachineScaleSets().getByResourceGroup(resourceGroup, name);
-        return scaleSet == null ? Set.of() : instanceIds(scaleSet.virtualMachines().list());
+        if (scaleSet == null) {
+            return Set.of();
+        }
+        String scaleSetId = uniqueId(scaleSet);
+        Set<ScaleSetInstance> instances = new HashSet<>();
+        for (String id : instanceIds(scaleSet.virtualMachines().list())) {
+            instances.add(new ScaleSetInstance(subscriptionId(), scaleSetId, resourceGroup, name, id));
+        }
+        return instances;
+    }
+
+    /**
+     * Finds the instances a scale out added that was never seen to finish, such as when Jenkins stopped while it
+     * ran. Waits for any scale out of the scale set in this Jenkins, so that the instances it adds are not among them.
+     *
+     * @param scaleSetId the unique ID of the scale set when it was scaled out
+     * @param before     the IDs of its instances before
+     * @return the instances that are not among those before; none if the scale set no longer exists, or is another
+     *     one of the same name
+     */
+    public List<ScaleSetInstance> instancesAddedSince(String resourceGroup, String name,
+                                                      @CheckForNull String scaleSetId, Set<String> before) {
+        synchronized (scaleOutLock(resourceGroup, name)) {
+            VirtualMachineScaleSet scaleSet;
+            try {
+                scaleSet = azureClient.virtualMachineScaleSets().getByResourceGroup(resourceGroup, name);
+            } catch (ManagementException e) {
+                if (isNotFound(e)) {
+                    return List.of();
+                }
+                throw e;
+            }
+            if (scaleSet == null || !Objects.equals(scaleSetId, uniqueId(scaleSet))) {
+                return List.of();
+            }
+            return newInstances(subscriptionId(), scaleSetId, resourceGroup, name, before,
+                    scaleSet.virtualMachines().list());
+        }
+    }
+
+    private static Object scaleOutLock(String resourceGroup, String name) {
+        return SCALE_OUT_LOCKS.computeIfAbsent(UniformScaleSet.key(resourceGroup, name), key -> new Object());
+    }
+
+    @CheckForNull
+    private String subscriptionId() {
+        return Util.fixEmpty(azureClient.subscriptionId());
+    }
+
+    @CheckForNull
+    private static String uniqueId(VirtualMachineScaleSet scaleSet) {
+        return scaleSet.innerModel() == null ? null : Util.fixEmpty(scaleSet.innerModel().uniqueId());
+    }
+
+    /**
+     * @return whether the scale set is the one the instance was added to, and not another one created since under
+     *     the same name, whose instance IDs start again
+     */
+    private static boolean isScaleSetOf(VirtualMachineScaleSet scaleSet, ScaleSetInstance instance) {
+        String scaleSetId = instance.getScaleSetId();
+        return scaleSetId == null || scaleSetId.equals(uniqueId(scaleSet));
     }
 
     private VirtualMachineScaleSet getScaleSet(String resourceGroup, String name) {
@@ -173,7 +257,8 @@ public class ScaleSetService {
         try {
             VirtualMachineScaleSet scaleSet = azureClient.virtualMachineScaleSets()
                     .getByResourceGroup(instance.getResourceGroup(), instance.getScaleSetName());
-            return scaleSet == null ? null : scaleSet.virtualMachines().getInstance(instance.getInstanceId());
+            return scaleSet == null || !isScaleSetOf(scaleSet, instance)
+                    ? null : scaleSet.virtualMachines().getInstance(instance.getInstanceId());
         } catch (ManagementException e) {
             if (isNotFound(e)) {
                 return null;
@@ -189,6 +274,14 @@ public class ScaleSetService {
     public void deleteInstance(ScaleSetInstance instance) throws AzureCloudException {
         LOGGER.log(Level.INFO, "Deleting scale set instance {0}", instance);
         try {
+            if (instance.getScaleSetId() != null) {
+                VirtualMachineScaleSet scaleSet = azureClient.virtualMachineScaleSets()
+                        .getByResourceGroup(instance.getResourceGroup(), instance.getScaleSetName());
+                if (scaleSet == null || !isScaleSetOf(scaleSet, instance)) {
+                    LOGGER.log(Level.INFO, "Scale set instance {0} was deleted with its scale set", instance);
+                    return;
+                }
+            }
             azureClient.virtualMachineScaleSets().deleteInstances(instance.getResourceGroup(),
                     instance.getScaleSetName(), List.of(instance.getInstanceId()), false);
         } catch (ManagementException e) {

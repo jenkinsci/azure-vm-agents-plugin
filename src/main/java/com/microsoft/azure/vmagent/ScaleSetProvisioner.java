@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -64,14 +65,21 @@ class ScaleSetProvisioner {
      *                           their provisioning is reported to the cloud statistics here
      */
     void provision(int count, List<PlannedNode> plannedNodes, boolean isProvisionOutside) {
-        Future<List<ScaleSetInstance>> scaleOut = AzureVMCloud.getThreadPool().submit(() -> scaleOut(count));
+        // how many instances of a failed scale out still exist, and so stay counted
+        AtomicInteger remaining = new AtomicInteger();
+        Future<List<ScaleSetInstance>> scaleOut = AzureVMCloud.getThreadPool().submit(() -> scaleOut(count,
+                remaining));
         for (int i = 0; i < count; i++) {
             final int index = i;
             ProvisioningActivity.Id id = new ProvisioningActivity.Id(cloud.getCloudName(), template.getTemplateName());
             plannedNodes.add(new TrackedPlannedNode(id, template.getNoOfParallelJobs(),
-                    Computer.threadPoolForRemoting.submit(() -> provisionAgent(id, scaleOut, index,
+                    Computer.threadPoolForRemoting.submit(() -> provisionAgent(id, scaleOut, index, remaining,
                             isProvisionOutside))));
         }
+    }
+
+    List<ScaleSetInstance> scaleOut(int count) throws AzureCloudException {
+        return scaleOut(count, new AtomicInteger());
     }
 
     /**
@@ -80,26 +88,38 @@ class ScaleSetProvisioner {
      *
      * @return as many of the instances that were added as there are agents; any others were deleted
      */
-    List<ScaleSetInstance> scaleOut(int count) throws AzureCloudException {
+    List<ScaleSetInstance> scaleOut(int count, AtomicInteger remaining) throws AzureCloudException {
         UniformScaleSet scaleSet = template.getScaleSet();
         if (scaleSet == null || scaleSet.getName() == null) {
             throw AzureCloudException.create("Template " + template.getTemplateName() + " has no scale set");
         }
         String resourceGroup = scaleSet.resolveResourceGroup(cloud.getResourceGroupName());
         List<ScaleSetInstance> found = new ArrayList<>();
+        List<ScaleSetInstanceRegistry.PendingScaleOut> pending = new ArrayList<>();
         List<ScaleSetInstance> added;
         try {
             added = service().scaleOut(resourceGroup, scaleSet.getName(), count,
-                    Duration.ofSeconds(cloud.getDeploymentTimeout()), instances -> {
+                    Duration.ofSeconds(cloud.getDeploymentTimeout()),
+                    (scaleSetId, before) -> pending.add(registry.startScaleOut(cloud.getCloudName(),
+                            template.getTemplateName(), resourceGroup, scaleSet.getName(), scaleSetId, before)),
+                    instances -> {
                         found.addAll(instances);
-                        registry.register(cloud.getCloudName(), template.getTemplateName(), instances);
+                        registry.register(cloud.getCloudName(), template.getTemplateName(), instances,
+                                pending.isEmpty() ? null : pending.get(0));
                     });
         } catch (AzureCloudException e) {
             LOGGER.log(Level.WARNING, "Could not scale out scale set " + scaleSet.getName(), e);
+            int kept = 0;
             for (ScaleSetInstance instance : found) {
-                discard(instance);
+                if (!discard(instance)) {
+                    kept++;
+                }
             }
+            remaining.set(kept);
             throw e;
+        } finally {
+            // when the instances it added could not be listed, the clean up finds them later
+            pending.forEach(registry::abandon);
         }
         // such as an instance Azure added back for one deleted while the scale set was scaled out
         for (ScaleSetInstance extra : added.subList(Math.min(count, added.size()), added.size())) {
@@ -110,7 +130,7 @@ class ScaleSetProvisioner {
     }
 
     private Node provisionAgent(ProvisioningActivity.Id id, Future<List<ScaleSetInstance>> scaleOut, int index,
-                                boolean isProvisionOutside) throws AzureCloudException {
+                                AtomicInteger remaining, boolean isProvisionOutside) throws AzureCloudException {
         try {
             PoolLock.provisionLock(template); // only locks out maintaining the pool
             if (isProvisionOutside) {
@@ -125,7 +145,8 @@ class ScaleSetProvisioner {
                 }
                 instance = added.get(index);
             } catch (InterruptedException | ExecutionException | AzureCloudException e) {
-                failed(null, e, FailureStage.DEPLOYMENT);
+                // the agents of a failed scale out whose instances still exist leave them counted
+                failed(null, e, FailureStage.DEPLOYMENT, index < remaining.get());
                 throw AzureCloudException.create(e);
             }
 
@@ -145,6 +166,11 @@ class ScaleSetProvisioner {
                 // the clean up leaves the agent alone while it starts
                 agent.blockCleanUpAction();
                 try {
+                    if (Jenkins.get().getNode(agent.getNodeName()) != null) {
+                        // such as an agent of a scale set of the same name in another resource group
+                        throw AzureCloudException.create("There is already a node named " + agent.getNodeName()
+                                + "; scale sets used for agents need names of their own");
+                    }
                     Jenkins.get().addNode(agent);
                     connect(agent, instance, details.osType());
                 } finally {
@@ -208,42 +234,51 @@ class ScaleSetProvisioner {
      * deployments" setting, and updates the count of agents and the status of the template.
      */
     private void failed(ScaleSetInstance instance, Exception e, FailureStage stage) {
-        boolean kept = instance != null && template.isKeepFailedDeployments();
-        if (kept) {
-            LOGGER.log(Level.WARNING, "Keeping failed scale set instance {0}, delete it once done", instance);
-            registry.keep(instance);
-        } else if (instance != null) {
-            delete(instance);
-        }
-        // a kept instance still exists, and counts towards the limits until it is deleted
-        if (!kept) {
+        failed(instance, e, stage, false);
+    }
+
+    /**
+     * @param stillCounted whether an instance of the agent still exists without being given, so that it stays
+     *                     counted
+     */
+    private void failed(ScaleSetInstance instance, Exception e, FailureStage stage, boolean stillCounted) {
+        // an instance that is kept, or could not be deleted, still exists, and counts towards the limits until the
+        // clean up deletes it
+        boolean exists = stillCounted || instance != null && !discard(instance);
+        if (!exists) {
             cloud.adjustApproximateVirtualMachineCount(-1, template);
         }
         template.handleTemplateProvisioningFailure(e.getMessage(), stage);
     }
 
     /**
-     * Deletes an instance the scale out added that won't become an agent, or keeps it if the template keeps them.
+     * Deletes an instance that won't become an agent, or keeps it if the template keeps them.
+     *
+     * @return whether it was deleted
      */
-    private void discard(ScaleSetInstance instance) {
+    private boolean discard(ScaleSetInstance instance) {
         if (template.isKeepFailedDeployments()) {
             LOGGER.log(Level.WARNING, "Keeping failed scale set instance {0}, delete it once done", instance);
             registry.keep(instance);
-        } else {
-            delete(instance);
+            return false;
         }
+        return delete(instance);
     }
 
     /**
      * Deletes an instance; one that can't be deleted now stays recorded, for the clean up to delete later.
+     *
+     * @return whether it was deleted
      */
-    private void delete(ScaleSetInstance instance) {
+    private boolean delete(ScaleSetInstance instance) {
         try {
             service().deleteInstance(instance);
             registry.unregister(instance);
+            return true;
         } catch (AzureCloudException e) {
             LOGGER.log(Level.WARNING, "Could not delete scale set instance " + instance
                     + ", the clean up deletes it later", e);
+            return false;
         }
     }
 }

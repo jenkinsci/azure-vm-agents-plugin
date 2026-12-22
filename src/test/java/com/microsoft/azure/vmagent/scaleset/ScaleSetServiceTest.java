@@ -143,9 +143,9 @@ class ScaleSetServiceTest {
 
     @Test
     void instancesAddedByAFailedScaleOutAreStillRecorded() {
-        PagedIterable<VirtualMachineScaleSetVM> before = instances(vm("0"));
-        PagedIterable<VirtualMachineScaleSetVM> after = instances(vm("0"), vm("1"));
-        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        PagedIterable<VirtualMachineScaleSetVM> first = instances(vm("0"));
+        PagedIterable<VirtualMachineScaleSetVM> second = instances(vm("0"), vm("1"));
+        when(scaleSet.virtualMachines().list()).thenReturn(first, second);
         when(scaleSets.updateAsync(anyString(), anyString(), any()))
                 .thenReturn(Mono.error(new IllegalStateException("extension failed")));
         List<ScaleSetInstance> recorded = new ArrayList<>();
@@ -357,5 +357,48 @@ class ScaleSetServiceTest {
                 instance("3"), OperatingSystemTypes.LINUX, List.of("sleep 3600"), Duration.ofMillis(200)));
 
         assertThat(e.getMessage(), containsString("Could not run the init script"));
+    }
+
+    @Test
+    void theInstancesAScaleOutAddsCarryTheSubscriptionAndTheScaleSet() throws Exception {
+        when(azure.subscriptionId()).thenReturn("sub");
+        when(scaleSet.innerModel().uniqueId()).thenReturn("set-1");
+        PagedIterable<VirtualMachineScaleSetVM> first = instances(vm("0"));
+        PagedIterable<VirtualMachineScaleSetVM> second = instances(vm("0"), vm("1"));
+        when(scaleSet.virtualMachines().list()).thenReturn(first, second);
+        when(scaleSets.updateAsync(eq("vmss-rg"), eq("agents"), any()))
+                .thenReturn(Mono.just(new VirtualMachineScaleSetInner()));
+        List<String> started = new ArrayList<>();
+
+        List<ScaleSetInstance> added = new ScaleSetService(azure).scaleOut("vmss-rg", "agents", 1, TIMEOUT,
+                (scaleSetId, before) -> started.add(scaleSetId + " " + before), x -> { });
+
+        assertThat(started, contains("set-1 [0]"));
+        assertThat(added, contains(new ScaleSetInstance("sub", "set-1", "vmss-rg", "agents", "1")));
+        // the same instance ID in another subscription, or in a scale set created again, is another instance
+        assertThat(added.get(0).equals(new ScaleSetInstance("other", "set-1", "vmss-rg", "agents", "1")), is(false));
+        assertThat(added.get(0).equals(new ScaleSetInstance("sub", "set-2", "vmss-rg", "agents", "1")), is(false));
+    }
+
+    @Test
+    void anInstanceOfAScaleSetThatWasCreatedAgainIsNotDeleted() throws Exception {
+        when(scaleSet.innerModel().uniqueId()).thenReturn("set-2");
+
+        new ScaleSetService(azure).deleteInstance(new ScaleSetInstance(null, "set-1", "vmss-rg", "agents", "0"));
+
+        verify(azure.virtualMachineScaleSets(), never()).deleteInstances(anyString(), anyString(), any(), anyBoolean());
+    }
+
+    @Test
+    void theInstancesAddedSinceAScaleOutStartedAreFoundOnlyInTheSameScaleSet() {
+        when(scaleSet.innerModel().uniqueId()).thenReturn("set-1");
+        PagedIterable<VirtualMachineScaleSetVM> all = instances(vm("0"), vm("1"), vm("2"));
+        when(scaleSet.virtualMachines().list()).thenReturn(all);
+        ScaleSetService service = new ScaleSetService(azure);
+
+        assertThat(service.instancesAddedSince("vmss-rg", "agents", "set-1", Set.of("0")),
+                contains(new ScaleSetInstance(null, "set-1", "vmss-rg", "agents", "1"),
+                        new ScaleSetInstance(null, "set-1", "vmss-rg", "agents", "2")));
+        assertThat(service.instancesAddedSince("vmss-rg", "agents", "set-0", Set.of("0")), empty());
     }
 }

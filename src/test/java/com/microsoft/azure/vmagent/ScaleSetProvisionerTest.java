@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -35,6 +36,7 @@ import com.azure.resourcemanager.compute.models.RunCommandResult;
 import com.azure.resourcemanager.compute.models.Sku;
 import com.azure.resourcemanager.compute.models.VirtualMachineScaleSet;
 import com.azure.resourcemanager.compute.models.VirtualMachineScaleSetVM;
+import com.azure.resourcemanager.compute.models.VirtualMachineScaleSets;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
@@ -50,6 +52,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import jenkins.slaves.JnlpAgentReceiver;
 import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
 import org.junit.jupiter.api.BeforeEach;
@@ -134,6 +138,8 @@ class ScaleSetProvisionerTest {
         verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("3"), false);
         assertThat(registered(), contains(instance("1"), instance("2")));
         assertThat(registry.countsByTemplate("azure").get("vmss"), is(2));
+        // the scale out is no longer pending
+        assertThat(registry.getAbandonedScaleOuts(), empty());
     }
 
     @Test
@@ -167,6 +173,41 @@ class ScaleSetProvisionerTest {
                 .deleteInstances(anyString(), anyString(), any(), anyBoolean());
         assertThat(registered(), contains(instance("1")));
         assertThat(registry.getEntries().get(0).isKept(), is(true));
+    }
+
+    @Test
+    void theInstancesOfAFailedScaleOutThatStillExistStayCounted() {
+        PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
+        PagedIterable<VirtualMachineScaleSetVM> after = instances("0", "1", "2");
+        when(scaleSet.virtualMachines().list()).thenReturn(before, after);
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.error(new IllegalStateException("extension failed")));
+        VirtualMachineScaleSets collection = azure.virtualMachineScaleSets();
+        doThrow(new IllegalStateException("busy")).when(collection)
+                .deleteInstances("vmss-rg", "agents", List.of("2"), false);
+        AtomicInteger remaining = new AtomicInteger();
+
+        assertThrows(AzureCloudException.class,
+                () -> new ScaleSetProvisioner(cloud, template, registry).scaleOut(3, remaining));
+
+        // 1 was deleted, 2 could not be, and is left for the clean up
+        assertThat(remaining.get(), is(1));
+        assertThat(registered(), contains(instance("2")));
+        assertThat(registry.getAbandonedScaleOuts(), empty());
+    }
+
+    @Test
+    void aScaleOutWhoseInstancesCouldNotBeListedIsLeftForTheCleanUp() {
+        PagedIterable<VirtualMachineScaleSetVM> before = instances("0");
+        when(scaleSet.virtualMachines().list()).thenReturn(before).thenThrow(new IllegalStateException("throttled"));
+        when(scaleSets.updateAsync(anyString(), anyString(), any()))
+                .thenReturn(Mono.just(new VirtualMachineScaleSetInner()));
+
+        assertThrows(AzureCloudException.class,
+                () -> new ScaleSetProvisioner(cloud, template, registry).scaleOut(1));
+
+        assertThat(registry.getAbandonedScaleOuts().size(), is(1));
+        assertThat(registry.getAbandonedScaleOuts().get(0).getBefore(), is(Set.of("0")));
     }
 
     @Test

@@ -6,9 +6,12 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -35,6 +38,9 @@ public final class ScaleSetInstanceRegistry {
     private final transient XmlFile file;
 
     private final List<Entry> entries = new ArrayList<>();
+
+    /** Scale outs that have started and whose instances are not registered yet. */
+    private List<PendingScaleOut> pendingScaleOuts = new ArrayList<>();
 
     /**
      * @param file where the instances are kept, null to only keep them in memory
@@ -64,12 +70,79 @@ public final class ScaleSetInstanceRegistry {
      * Records instances the plugin added to a scale set for a template.
      */
     public synchronized void register(String cloudName, String templateName, Collection<ScaleSetInstance> added) {
+        register(cloudName, templateName, added, null);
+    }
+
+    /**
+     * Records the instances a scale out added, and that it finished.
+     */
+    public synchronized void register(String cloudName, String templateName, Collection<ScaleSetInstance> added,
+                                      @CheckForNull PendingScaleOut scaleOut) {
         long now = System.currentTimeMillis();
         for (ScaleSetInstance scaleSetInstance : added) {
             entries.removeIf(entry -> entry.instance.equals(scaleSetInstance));
             entries.add(new Entry(cloudName, templateName, scaleSetInstance, now));
         }
+        if (scaleOut != null) {
+            pendingScaleOuts().remove(scaleOut);
+        }
         save();
+    }
+
+    /**
+     * Records that a scale out is starting, before the capacity of the scale set changes, so that the instances it
+     * adds can be found and deleted even if Jenkins stops before they are known.
+     *
+     * @param scaleSetId the unique ID of the scale set
+     * @param before     the IDs of its instances before the scale out
+     */
+    public synchronized PendingScaleOut startScaleOut(String cloudName, String templateName, String resourceGroup,
+                                                      String scaleSetName, @CheckForNull String scaleSetId,
+                                                      Set<String> before) {
+        PendingScaleOut scaleOut = new PendingScaleOut(cloudName, templateName, resourceGroup, scaleSetName,
+                scaleSetId, before, System.currentTimeMillis());
+        pendingScaleOuts().add(scaleOut);
+        save();
+        return scaleOut;
+    }
+
+    /**
+     * Gives up on a scale out whose instances could not be found, leaving it for the clean up.
+     */
+    public synchronized void abandon(PendingScaleOut scaleOut) {
+        scaleOut.running = false;
+    }
+
+    /**
+     * @return the scale outs that are not running: abandoned, or left when Jenkins stopped
+     */
+    public synchronized List<PendingScaleOut> getAbandonedScaleOuts() {
+        return pendingScaleOuts().stream().filter(scaleOut -> !scaleOut.running).toList();
+    }
+
+    /**
+     * Records the instances an abandoned scale out added that are not recorded already, as added when it started,
+     * so that the clean up deletes those without an agent; and forgets the scale out.
+     */
+    public synchronized void resolve(PendingScaleOut scaleOut, Collection<ScaleSetInstance> added) {
+        for (ScaleSetInstance scaleSetInstance : added) {
+            if (entries.stream().noneMatch(entry -> entry.instance.equals(scaleSetInstance))) {
+                LOGGER.log(Level.INFO, "Found scale set instance {0}, added while Jenkins was not watching",
+                        scaleSetInstance);
+                entries.add(new Entry(scaleOut.cloudName, scaleOut.templateName, scaleSetInstance,
+                        scaleOut.started));
+            }
+        }
+        pendingScaleOuts().remove(scaleOut);
+        save();
+    }
+
+    private List<PendingScaleOut> pendingScaleOuts() {
+        // null when read from a file written before scale outs were recorded
+        if (pendingScaleOuts == null) {
+            pendingScaleOuts = new ArrayList<>();
+        }
+        return pendingScaleOuts;
     }
 
     /**
@@ -119,6 +192,55 @@ public final class ScaleSetInstanceRegistry {
             file.write(this);
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "Could not save the scale set instances the plugin added", e);
+        }
+    }
+
+    /**
+     * A scale out that started; running until it finishes or is abandoned, and not running when read back after
+     * Jenkins restarted.
+     */
+    public static final class PendingScaleOut {
+        private final String cloudName;
+        private final String templateName;
+        private final String resourceGroup;
+        private final String scaleSetName;
+        @CheckForNull
+        private final String scaleSetId;
+        private final Set<String> before;
+        private final long started;
+        private transient boolean running;
+
+        PendingScaleOut(String cloudName, String templateName, String resourceGroup, String scaleSetName,
+                        @CheckForNull String scaleSetId, Set<String> before, long started) {
+            this.cloudName = cloudName;
+            this.templateName = templateName;
+            this.resourceGroup = resourceGroup;
+            this.scaleSetName = scaleSetName;
+            this.scaleSetId = scaleSetId;
+            this.before = new TreeSet<>(before);
+            this.started = started;
+            this.running = true;
+        }
+
+        public String getCloudName() {
+            return cloudName;
+        }
+
+        public String getResourceGroup() {
+            return resourceGroup;
+        }
+
+        public String getScaleSetName() {
+            return scaleSetName;
+        }
+
+        @CheckForNull
+        public String getScaleSetId() {
+            return scaleSetId;
+        }
+
+        public Set<String> getBefore() {
+            return Collections.unmodifiableSet(before);
         }
     }
 

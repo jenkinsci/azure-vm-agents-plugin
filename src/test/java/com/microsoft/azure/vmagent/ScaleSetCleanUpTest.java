@@ -1,6 +1,7 @@
 package com.microsoft.azure.vmagent;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
@@ -235,5 +236,40 @@ class ScaleSetCleanUpTest {
                 is(Map.of("linux", 3, "vmss", 2)));
         assertThat(ScaleSetAgents.withInstanceCounts("azure", Map.of("vmss", 1), registry),
                 is(Map.of("vmss", 3)));
+    }
+
+    @Test
+    void theInstancesOfAScaleOutJenkinsStoppedDuringAreFoundAndDeleted() {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        registry.abandon(registry.startScaleOut("azure", "vmss", "vmss-rg", "agents", null, Set.of("0")));
+        // 0 was there before, 1 was added by the scale out, 2 by one that finished
+        registry.register("azure", "vmss", List.of(instance("2")));
+        instancesInAzure("0", "1", "2");
+
+        ScaleSetAgents.cleanUp(List.of(cloud), Set.of("agents_2"), registry, System.currentTimeMillis()
+                + ScaleSetAgents.ORPHAN_GRACE_MILLIS + 1);
+
+        verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("1"), false);
+        verify(azure.virtualMachineScaleSets(), never()).deleteInstances(eq("vmss-rg"), eq("agents"),
+                eq(List.of("0")), anyBoolean());
+        verify(azure.virtualMachineScaleSets(), never()).deleteInstances(eq("vmss-rg"), eq("agents"),
+                eq(List.of("2")), anyBoolean());
+        assertThat(registry.getAbandonedScaleOuts(), empty());
+        assertThat(registered(registry), contains(instance("2")));
+    }
+
+    @Test
+    void theInstancesOfAScaleSetThatWasCreatedAgainAreForgottenNotDeleted() {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        registry.register("azure", "vmss", List.of(new ScaleSetInstance(null, "set-1", "vmss-rg", "agents", "0")));
+        when(scaleSet.innerModel().uniqueId()).thenReturn("set-2");
+        instancesInAzure("0");
+
+        ScaleSetAgents.cleanUp(List.of(cloud), Set.of(), registry, System.currentTimeMillis()
+                + ScaleSetAgents.ORPHAN_GRACE_MILLIS + 1);
+
+        verify(azure.virtualMachineScaleSets(), never()).deleteInstances(anyString(), anyString(), any(),
+                anyBoolean());
+        assertThat(registry.getEntries(), empty());
     }
 }

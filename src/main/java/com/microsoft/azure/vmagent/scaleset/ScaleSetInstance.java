@@ -1,5 +1,6 @@
 package com.microsoft.azure.vmagent.scaleset;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import java.io.Serial;
 import java.io.Serializable;
@@ -19,10 +20,38 @@ public final class ScaleSetInstance implements Serializable {
 
     private final String instanceId;
 
+    /** The subscription of the scale set, as the same resource group and name can be in more than one. */
+    @CheckForNull
+    private final String subscriptionId;
+
+    /**
+     * The unique ID Azure gave the scale set, so that an instance of a scale set deleted and created again under the
+     * same name, whose instance IDs start again, is not taken for one the plugin added.
+     */
+    @CheckForNull
+    private final String scaleSetId;
+
     public ScaleSetInstance(@NonNull String resourceGroup, @NonNull String scaleSetName, @NonNull String instanceId) {
+        this(null, null, resourceGroup, scaleSetName, instanceId);
+    }
+
+    public ScaleSetInstance(@CheckForNull String subscriptionId, @CheckForNull String scaleSetId,
+                            @NonNull String resourceGroup, @NonNull String scaleSetName, @NonNull String instanceId) {
+        this.subscriptionId = subscriptionId;
+        this.scaleSetId = scaleSetId;
         this.resourceGroup = resourceGroup;
         this.scaleSetName = scaleSetName;
         this.instanceId = instanceId;
+    }
+
+    @CheckForNull
+    public String getSubscriptionId() {
+        return subscriptionId;
+    }
+
+    @CheckForNull
+    public String getScaleSetId() {
+        return scaleSetId;
     }
 
     public String getResourceGroup() {
@@ -59,12 +88,13 @@ public final class ScaleSetInstance implements Serializable {
     @Override
     public boolean equals(Object o) {
         return o instanceof ScaleSetInstance other && scaleSetKey().equals(other.scaleSetKey())
-                && instanceId.equals(other.instanceId);
+                && instanceId.equals(other.instanceId) && Objects.equals(subscriptionId, other.subscriptionId)
+                && Objects.equals(scaleSetId, other.scaleSetId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(scaleSetKey(), instanceId);
+        return Objects.hash(scaleSetKey(), instanceId, subscriptionId, scaleSetId);
     }
 
     @Override
