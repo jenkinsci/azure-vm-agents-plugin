@@ -158,9 +158,9 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
             if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
                 return FormValidation.ok();
             }
-            // an inline script, or one from a URL
-            if (Util.fixEmpty(value) != null && Util.fixEmptyAndTrim(script) == null
-                    && Util.fixEmptyAndTrim(url) == null) {
+            // an empty inline script, or a URL source without its URL; a source another plugin adds has fields of
+            // its own, which aren't sent
+            if (Util.fixEmpty(value) != null && (script != null && script.isBlank() || url != null && url.isBlank())) {
                 return FormValidation.error(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript());
             }
             return FormValidation.ok();

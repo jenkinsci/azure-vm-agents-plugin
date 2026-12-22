@@ -3,6 +3,7 @@ package com.microsoft.azure.vmagent.initscript;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.util.InitScriptSamples;
 import hudson.Extension;
+import hudson.Util;
 import hudson.util.FormValidation;
 import java.io.IOException;
 import java.util.Objects;
@@ -41,12 +42,14 @@ public class InlineInitScript extends InitScriptSource {
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof InlineInitScript other && Objects.equals(script, other.script);
+        // whitespace around the script, such as a final newline, doesn't make it another script
+        return o instanceof InlineInitScript other
+                && Objects.equals(Util.fixEmptyAndTrim(script), Util.fixEmptyAndTrim(other.script));
     }
 
     @Override
     public int hashCode() {
-        return Objects.hashCode(script);
+        return Objects.hashCode(Util.fixEmptyAndTrim(script));
     }
 
     @Extension(ordinal = 2)

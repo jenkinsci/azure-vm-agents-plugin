@@ -8,12 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.CredentialsScope;
+import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.sun.net.httpserver.HttpServer;
+import hudson.ProxyConfiguration;
 import hudson.util.FormValidation;
 import hudson.util.Secret;
 import java.io.IOException;
@@ -187,6 +189,40 @@ class InitScriptFetcherTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void aRedirectToAnInvalidUrlDoesNotShowItsToken(JenkinsRule j) throws Exception {
+        HttpServer server = server(new byte[0]);
+        server.createContext("/old.sh", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:1/in valid.sh?sig=s3cret");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        try {
+            IOException e = assertThrows(IOException.class, () -> InitScriptFetcher.fetch(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/old.sh", null));
+
+            for (Throwable t = e; t != null; t = t.getCause()) {
+                assertThat(String.valueOf(t.getMessage()), not(containsString("s3cret")));
+            }
+        } finally {
+            server.stop(0);
+        }
+        assertThat(InitScriptFetcher.withoutSecrets("bad URI https://me:pw@host/a b?sig=s3cret&x=1 here"),
+                is("bad URI https://host/a b?... here"));
+    }
+
+    @Test
+    void credentialsAreNotSentThroughAProxyThatJavaLogsInTo(JenkinsRule j) throws Exception {
+        SystemCredentialsProvider.getInstance().getCredentials().add(
+                new StringCredentialsImpl(CredentialsScope.GLOBAL, "token", null, Secret.fromString("s3cret")));
+        j.jenkins.setProxy(new ProxyConfiguration("proxy.example.com", 3128, "proxy-user", "proxy-password"));
+
+        IOException e = assertThrows(IOException.class,
+                () -> InitScriptFetcher.fetch("https://example.com/init.sh", "token"));
+
+        assertThat(e.getMessage(), containsString("proxy has a user name and password"));
     }
 
     @Test

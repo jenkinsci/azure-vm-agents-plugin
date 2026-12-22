@@ -475,7 +475,8 @@ public final class AzureVMManagementServiceDelegate {
     public String uploadCustomScript(
             AzureVMAgentTemplate template,
             String targetScriptName) throws AzureCloudException {
-        return uploadCustomScript(template, targetScriptName, template.getInlineInitScript());
+        // the script its agents get, fetched if it's from a URL
+        return uploadCustomScript(template, targetScriptName, InitScriptFetcher.forAgent(template));
     }
 
     /**

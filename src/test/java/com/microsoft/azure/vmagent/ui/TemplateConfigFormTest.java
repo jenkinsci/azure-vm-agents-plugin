@@ -317,6 +317,9 @@ class TemplateConfigFormTest {
                 is(FormValidation.Kind.OK));
         assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", null, "https://example.com/a.ps1").kind,
                 is(FormValidation.Kind.OK));
+        // a source another plugin adds, whose fields are its own
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", null, null).kind,
+                is(FormValidation.Kind.OK));
 
         InlineInitScript.DescriptorImpl inline = j.jenkins.getDescriptorByType(InlineInitScript.DescriptorImpl.class);
         // for every image, the form hides it for built-in images

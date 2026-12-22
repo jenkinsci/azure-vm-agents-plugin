@@ -69,13 +69,22 @@ public final class InitScriptFetcher {
                 .connectTimeout(TIMEOUT)
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
+        if (credentials != null && client.authenticator().isPresent()) {
+            // Java doesn't send an Authorization header of the request's own when the client logs in to the proxy
+            throw new IOException("Could not fetch the initialization script from " + url + " with credentials:"
+                    + " Jenkins's HTTP proxy has a user name and password, and Java then doesn't send other"
+                    + " credentials");
+        }
+        HttpRequest request = request(uri, credentials);
         try {
             HttpResponse<InputStream> response;
             try {
-                response = client.send(request(uri, credentials), HttpResponse.BodyHandlers.ofInputStream());
-            } catch (IOException e) {
-                // such as a connection failure, whose message can be empty and doesn't name the URL
-                throw new IOException("Could not fetch the initialization script from " + url + ": " + e, e);
+                response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            } catch (IOException | IllegalArgumentException e) {
+                // such as a connection failure, whose message can be empty and doesn't name the URL; or a redirect
+                // to a URL that isn't valid, which the message may show with a token, so it isn't kept as the cause
+                throw new IOException("Could not fetch the initialization script from " + url + ": "
+                        + withoutSecrets(e.toString()));
             }
             try (InputStream body = response.body()) {
                 if (response.statusCode() != HTTP_OK) {
@@ -98,6 +107,13 @@ public final class InitScriptFetcher {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted fetching the initialization script from " + url, e);
         }
+    }
+
+    /**
+     * @return the message, with the queries and user information of the URLs in it left out
+     */
+    static String withoutSecrets(String message) {
+        return message.replaceAll("://[^/@\\s]*@", "://").replaceAll("\\?[^\\s\"'<>]*", "?...");
     }
 
     /**
