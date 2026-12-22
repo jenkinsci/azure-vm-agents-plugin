@@ -107,6 +107,15 @@ class TemplateUtilTest {
     }
 
     @Test
+    void enablingBootDiagnosticsIsNotTheSame(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate stored = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        AzureVMAgentTemplate saved = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        saved.setBootDiagnostics(true);
+
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+    }
+
+    @Test
     void aDifferentImageIsNotTheSame(@SuppressWarnings("unused") JenkinsRule j) {
         assertThat(TemplateUtil.checkSame(template(new GalleryImage("rg", "images", "definition")),
                 template(new GalleryImage("rg", "other", "definition"))), is(false));

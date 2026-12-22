@@ -218,6 +218,7 @@
           <installDocker>false</installDocker>
           <installQemu>false</installQemu>
           <trustedLaunch>false</trustedLaunch>
+          <bootDiagnostics>true</bootDiagnostics>
           <osType>Linux</osType>
           <launcher class="com.microsoft.azure.vmagent.launcher.AzureInboundLauncher"/>
           <initScript></initScript>

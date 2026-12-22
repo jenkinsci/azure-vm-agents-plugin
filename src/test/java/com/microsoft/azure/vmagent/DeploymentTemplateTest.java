@@ -295,6 +295,7 @@ class DeploymentTemplateTest {
                     t.setTags(List.of(new AzureTagPair("team", "ci")));
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
                 })),
+                of("linux-boot-diagnostics", all(image(ubuntu()), linux(), t -> t.setBootDiagnostics(true))),
                 of("linux-ephemeral-nvme", all(image(ubuntu()), linux(), t -> {
                     EphemeralOSDisk disk = new EphemeralOSDisk();
                     disk.setPlacement("NvmeDisk");

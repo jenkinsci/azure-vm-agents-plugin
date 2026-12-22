@@ -134,6 +134,7 @@ class TemplateConfigFormTest {
         assertThat(after.getOperatingSystem(), is(before.getOperatingSystem()));
         assertThat(after.getExecuteInitScriptAsRoot(), is(false));
         assertThat(after.getLicenseType(), is("RHEL_BYOS"));
+        assertThat(after.isBootDiagnostics(), is(true));
     }
 
     @Test
