@@ -4,6 +4,7 @@ import com.azure.resourcemanager.compute.models.CachingTypes;
 import hudson.util.ListBoxModel;
 import org.apache.commons.lang3.StringUtils;
 import org.kohsuke.stapler.DataBoundSetter;
+import org.kohsuke.stapler.verb.POST;
 
 /**
  * A type of disk that can be cached on the host.
@@ -29,6 +30,8 @@ public abstract class CachedDataDiskType extends DataDiskType {
      */
     public abstract static class CachedDataDiskTypeDescriptor extends DataDiskTypeDescriptor {
 
+        @POST
+        @SuppressWarnings("lgtm[jenkins/no-permission-check]") // a fixed list
         public ListBoxModel doFillDiskCacheItems() {
             ListBoxModel model = new ListBoxModel();
             model.add(CachingTypes.NONE.toString());

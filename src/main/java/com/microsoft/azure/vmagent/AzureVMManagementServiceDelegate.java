@@ -188,6 +188,7 @@ public final class AzureVMManagementServiceDelegate {
             if (!resolveImage(template, inputs)) {
                 return null;
             }
+            DeploymentTemplate.verifyDataDisks(template);
 
             // If the custom script extension starts the agents, upload the init script to the storage account
             if (DeploymentTemplate.usesCustomScriptExtension(template)) {

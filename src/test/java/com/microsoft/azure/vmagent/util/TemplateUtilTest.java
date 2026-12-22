@@ -4,10 +4,13 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.DataDisk;
+import com.microsoft.azure.vmagent.disktype.UltraDisk;
 import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.image.GalleryImage;
 import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -46,6 +49,30 @@ class TemplateUtilTest {
         saved.setPublicIPPrefix("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Network/publicIPPrefixes/ci");
 
         assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+    }
+
+    @Test
+    void differentDataDisksAreNotTheSame(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate stored = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        stored.setDataDisks(List.of(ultraDisk(5000)));
+        AzureVMAgentTemplate saved = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        saved.setDataDisks(List.of(ultraDisk(5000)));
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
+
+        saved.setDataDisks(List.of(ultraDisk(8000)));
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+        saved.setDataDisks(List.of());
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+        stored.setDataDisks(null);
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
+    }
+
+    private static DataDisk ultraDisk(int iops) {
+        DataDisk disk = new DataDisk(64);
+        UltraDisk type = new UltraDisk();
+        type.setIops(iops);
+        disk.setDiskType(type);
+        return disk;
     }
 
     @Test

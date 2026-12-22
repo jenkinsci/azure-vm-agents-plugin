@@ -26,7 +26,7 @@ public abstract class PerformanceDataDiskType extends DataDiskType {
 
     @DataBoundSetter
     public void setIops(Integer iops) {
-        this.iops = iops == null || iops <= 0 ? null : iops;
+        this.iops = positive(iops, "IOPS");
     }
 
     @Override
@@ -37,7 +37,19 @@ public abstract class PerformanceDataDiskType extends DataDiskType {
 
     @DataBoundSetter
     public void setThroughputMBps(Integer throughputMBps) {
-        this.throughputMBps = throughputMBps == null || throughputMBps <= 0 ? null : throughputMBps;
+        this.throughputMBps = positive(throughputMBps, "throughput");
+    }
+
+    /**
+     * Configuration as code doesn't check its values as the form does, so a value that isn't positive is refused
+     * rather than taken as the default.
+     */
+    private static Integer positive(@CheckForNull Integer value, String name) {
+        if (value != null && value <= 0) {
+            throw new IllegalArgumentException("The " + name + " of a disk must be greater than 0, or not set for the"
+                    + " default, not " + value);
+        }
+        return value;
     }
 
     /**

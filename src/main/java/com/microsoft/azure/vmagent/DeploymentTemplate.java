@@ -689,17 +689,31 @@ final class DeploymentTemplate {
     }
 
     /**
-     * The data disks that set their performance, created on their own and attached to the VM: Azure only sets the
-     * IOPS and throughput of a disk a VM creates for scale sets. They are deleted with the VM.
+     * Refuses the data disks a deployment of the template can't create, before anything is uploaded for it.
+     *
+     * @param template the template
+     * @throws AzureCloudException when the template's data disks can't be created
      */
-    private List<ObjectNode> dataDiskResources() throws AzureCloudException {
-        List<ObjectNode> disks = new ArrayList<>();
+    static void verifyDataDisks(AzureVMAgentTemplate template) throws AzureCloudException {
+        new DeploymentTemplate(template, new Inputs()).verifyDataDisks();
+    }
+
+    private void verifyDataDisks() throws AzureCloudException {
         if (!performanceDataDisks().isEmpty() && template.getAvailabilityType() instanceof AvailabilityZone selected
                 && AvailabilityZone.AZURE_SELECTED.equals(selected.getZone())) {
             // the disks are created before Azure picks the VM's zone, so they can't be put in it
             throw AzureCloudException.create("Data disks that set their IOPS or throughput need the template to use"
                     + " a specific availability zone, not one chosen by Azure");
         }
+    }
+
+    /**
+     * The data disks that set their performance, created on their own and attached to the VM: Azure only sets the
+     * IOPS and throughput of a disk a VM creates for scale sets. They are deleted with the VM.
+     */
+    private List<ObjectNode> dataDiskResources() throws AzureCloudException {
+        List<ObjectNode> disks = new ArrayList<>();
+        verifyDataDisks();
         for (int i : performanceDataDisks()) {
             DataDisk dataDisk = template.getDataDisks().get(i);
             ObjectNode disk = resource("Microsoft.Compute/disks", DISK_API_VERSION, "[" + dataDiskName(i) + "]",

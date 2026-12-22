@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.microsoft.azure.vmagent.disktype.PerformanceDataDiskType;
 import com.microsoft.azure.vmagent.disktype.PremiumSSD;
@@ -53,7 +54,7 @@ class DataDiskTest {
         assertThat(ultra.hasPerformance(), is(false));
         type.setThroughputMBps(200);
         assertThat(ultra.hasPerformance(), is(true));
-        type.setThroughputMBps(0);
+        type.setThroughputMBps(null);
         assertThat(ultra.getDiskType().getThroughputMBps(), nullValue());
 
         DataDisk v2 = new DataDisk(64);
@@ -72,6 +73,11 @@ class DataDiskTest {
         assertThat(descriptor.doCheckIops("0").kind, is(FormValidation.Kind.ERROR));
         assertThat(descriptor.doCheckThroughputMBps("lots").kind, is(FormValidation.Kind.ERROR));
         assertThat(descriptor, instanceOf(PerformanceDataDiskType.PerformanceDataDiskTypeDescriptor.class));
+        // and when they are set without the form, such as by configuration as code
+        UltraDisk type = new UltraDisk();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> type.setIops(-5000));
+        assertThat(e.getMessage(), containsString("IOPS"));
+        assertThrows(IllegalArgumentException.class, () -> type.setThroughputMBps(0));
     }
 
     @Test

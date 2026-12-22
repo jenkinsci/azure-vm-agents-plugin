@@ -346,6 +346,23 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         return vms;
     }
 
+    /**
+     * Whether a resource belongs to a VM: its name is the VM's name, or starts with it followed by the resource's
+     * kind, such as {@code NIC}, {@code IPName} or {@code _DataDisk1}. VM names end with their index in their
+     * deployment, so the VM {@code agent1} doesn't own the resources of {@code agent10}.
+     *
+     * @param vmName the name of the VM
+     * @param resourceName the name of the resource
+     * @return whether the resource belongs to the VM
+     */
+    static boolean isResourceOf(String vmName, String resourceName) {
+        if (resourceName == null
+                || !resourceName.toLowerCase(Locale.ROOT).startsWith(vmName.toLowerCase(Locale.ROOT))) {
+            return false;
+        }
+        return resourceName.length() == vmName.length() || !Character.isDigit(resourceName.charAt(vmName.length()));
+    }
+
     public void cleanLeakedResources(
             AzureVMCloud cloud,
             String resourceGroup,
@@ -415,7 +432,7 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                 }
                 boolean shouldSkipDeletion = false;
                 for (String validVM : validVMs) {
-                    if (resource.name().contains(validVM)) {
+                    if (isResourceOf(validVM, resource.name())) {
                         shouldSkipDeletion = true;
                         break;
                     }

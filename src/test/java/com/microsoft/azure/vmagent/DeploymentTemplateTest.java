@@ -444,6 +444,9 @@ class DeploymentTemplateTest {
         AzureCloudException e = assertThrows(AzureCloudException.class,
                 () -> DeploymentTemplate.build(template, inputs));
         assertThat(e.getMessage(), containsString("specific availability zone"));
+        // and before anything is uploaded for the deployment
+        e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyDataDisks(template));
+        assertThat(e.getMessage(), containsString("specific availability zone"));
     }
 
     @Test

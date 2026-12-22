@@ -7,6 +7,7 @@ import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.util.FormValidation;
 import java.io.Serializable;
+import java.util.Objects;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
@@ -88,6 +89,16 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
      */
     public String getDeployedDiskCache() {
         return getDiskType().getDiskCache();
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof DataDisk other && diskSize == other.diskSize && getDiskType().equals(other.getDiskType());
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(diskSize, getDiskType());
     }
 
     @Extension
