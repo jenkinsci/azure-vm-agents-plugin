@@ -64,9 +64,9 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     setClass("azure-vm-operating-system--built-in", builtIn);
     // settings for the inbound launch method, which built-in images do not use
     setClass("azure-vm-operating-system--inbound", !builtIn && isInbound());
-    // built-in images are always launched over SSH
+    // built-in images are always launched over SSH, but a scale set has its own image
     if (launcher) {
-      launcher.hidden = builtIn;
+      launcher.hidden = builtIn && !usesScaleSet(form);
     }
     // built-in images install Java, so the warning about an empty init script does not apply to them
     if (builtIn) {
@@ -86,6 +86,33 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     launcherSelect.addEventListener("change", sync);
   }
   image.addEventListener("azure-vm-built-in-image-rendered", sync);
+  form.addEventListener("azure-vm-scale-set-changed", sync);
+  sync();
+});
+
+function usesScaleSet(form) {
+  const checkbox = form.querySelector(".azure-vm-scale-set input[type=checkbox]");
+  return checkbox != null && checkbox.checked;
+}
+
+/*
+ * Hides the settings that describe the virtual machines while the template uses a scale set, which describes
+ * them instead.
+ */
+Behaviour.specify(".azure-vm-scale-set input[type=checkbox]", "azure-vm-scale-set", 0, function (checkbox) {
+  const form = checkbox.closest("form");
+  if (!form) {
+    return;
+  }
+
+  function sync() {
+    form.querySelectorAll(".azure-vm-not-for-scale-set").forEach((section) => {
+      section.hidden = checkbox.checked;
+    });
+    form.dispatchEvent(new Event("azure-vm-scale-set-changed"));
+  }
+
+  checkbox.addEventListener("change", sync);
   sync();
 });
 
