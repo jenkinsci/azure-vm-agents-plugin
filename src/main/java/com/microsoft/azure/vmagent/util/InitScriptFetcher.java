@@ -4,6 +4,7 @@ import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import hudson.ProxyConfiguration;
@@ -14,6 +15,9 @@ import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import hudson.security.ACL;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -22,6 +26,10 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.plaincredentials.StringCredentials;
 
@@ -60,16 +68,56 @@ public final class InitScriptFetcher {
                     throw new IOException("Fetching the initialization script from " + url + " returned HTTP "
                             + response.statusCode());
                 }
-                byte[] script = body.readNBytes(MAX_SIZE + 1);
+                byte[] script = readBody(body, TIMEOUT);
                 if (script.length > MAX_SIZE) {
                     throw new IOException("The initialization script at " + url + " is larger than "
                             + MAX_SIZE + " bytes");
                 }
-                return new String(script, StandardCharsets.UTF_8);
+                return decode(script, url);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted fetching the initialization script from " + url, e);
+        }
+    }
+
+    /**
+     * Reads up to one byte more than {@link #MAX_SIZE}, within the timeout: the request's timeout only covers the
+     * response headers, so a server that stalls while sending the body would otherwise hold provisioning up.
+     */
+    static byte[] readBody(InputStream body, Duration timeout) throws IOException {
+        Future<byte[]> read = AzureVMCloud.getThreadPool().submit(() -> body.readNBytes(MAX_SIZE + 1));
+        try {
+            return read.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            read.cancel(true);
+            body.close();
+            throw new IOException("Timed out reading the initialization script", e);
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof IOException io ? io : new IOException(e.getCause());
+        } catch (InterruptedException e) {
+            read.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted reading the initialization script", e);
+        }
+    }
+
+    /**
+     * @return the script as UTF-8 text, without a byte order mark
+     * @throws IOException if it isn't UTF-8, such as a PowerShell script saved as UTF-16, which would reach the agent
+     *     garbled
+     */
+    static String decode(byte[] script, String url) throws IOException {
+        try {
+            String text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(script))
+                    .toString();
+            return text.startsWith("\uFEFF") ? text.substring(1) : text;
+        } catch (CharacterCodingException e) {
+            throw new IOException("The initialization script at " + url + " isn't UTF-8 text: save it as UTF-8",
+                    e);
         }
     }
 

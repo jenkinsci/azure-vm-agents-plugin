@@ -38,7 +38,6 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
-import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.util.*;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
@@ -253,7 +252,8 @@ public final class AzureVMManagementServiceDelegate {
                     .withParameters(deployment.parameters().toString())
                     .withMode(DeploymentMode.INCREMENTAL)
                     .beginCreate();
-            return new AzureVMDeploymentInfo(deploymentName, vmBaseName, numberOfAgents);
+            return new AzureVMDeploymentInfo(deploymentName, vmBaseName, numberOfAgents,
+                    template.getInitScriptUrl() == null ? null : agentInitScript);
         } catch (RuntimeException | InvalidPassphraseException | SshException e) {
             LOGGER.log(Level.SEVERE,
             String.format("Unable to deploy %d %s",
@@ -611,6 +611,19 @@ public final class AzureVMManagementServiceDelegate {
             String deploymentName,
             AzureVMAgentTemplate template,
             OperatingSystemTypes osType) throws AzureCloudException {
+        return parseResponse(id, vmname, deploymentName, template, osType, null);
+    }
+
+    /**
+     * @param fetchedInitScript the init script fetched from the template's URL for the deployment, null to fetch it
+     */
+    public AzureVMAgent parseResponse(
+            ProvisioningActivity.Id id,
+            String vmname,
+            String deploymentName,
+            AzureVMAgentTemplate template,
+            OperatingSystemTypes osType,
+            @CheckForNull String fetchedInitScript) throws AzureCloudException {
 
         try {
             LOGGER.log(Level.INFO, "Deployment response: \n"
@@ -656,8 +669,8 @@ public final class AzureVMManagementServiceDelegate {
                     deploymentName,
                     template.getRetentionStrategy(),
                     // only SSH agents run their init script after deployment: inbound agents ran theirs already
-                    template.getLauncher() instanceof AzureSSHLauncher
-                            ? InitScriptFetcher.forAgent(template)
+                    Constants.LAUNCH_METHOD_SSH.equalsIgnoreCase((String) properties.get("agentLaunchMethod"))
+                            ? (fetchedInitScript != null ? fetchedInitScript : InitScriptFetcher.forAgent(template))
                             : (String) properties.get("initScript"),
                     (String) properties.get("terminateScript"),
                     azureCloud.getAzureCredentialsId(),

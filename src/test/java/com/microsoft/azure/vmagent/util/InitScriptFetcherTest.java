@@ -99,4 +99,29 @@ class InitScriptFetcherTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void aBodyThatStallsIsGivenUpOn() throws Exception {
+        java.io.PipedOutputStream writer = new java.io.PipedOutputStream();
+        java.io.PipedInputStream stalled = new java.io.PipedInputStream(writer);
+        writer.write("echo partial".getBytes(StandardCharsets.UTF_8));
+
+        IOException e = assertThrows(IOException.class,
+                () -> InitScriptFetcher.readBody(stalled, java.time.Duration.ofMillis(200)));
+
+        assertThat(e.getMessage(), containsString("Timed out"));
+        writer.close();
+    }
+
+    @Test
+    void aScriptThatIsNotUtf8IsRefused() throws Exception {
+        byte[] utf16 = "\uFEFFWrite-Output 'hi'".getBytes(StandardCharsets.UTF_16LE);
+
+        IOException e = assertThrows(IOException.class,
+                () -> InitScriptFetcher.decode(utf16, "https://example.com/init.ps1"));
+
+        assertThat(e.getMessage(), containsString("isn't UTF-8"));
+        // a UTF-8 byte order mark is dropped
+        assertThat(InitScriptFetcher.decode("\uFEFFecho hi".getBytes(StandardCharsets.UTF_8), "url"), is("echo hi"));
+    }
 }
