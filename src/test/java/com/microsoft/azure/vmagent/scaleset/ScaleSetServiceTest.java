@@ -144,6 +144,19 @@ class ScaleSetServiceTest {
     }
 
     @Test
+    void anInstanceGivenTheIdOfOneDeletedMeanwhileIsNew() {
+        VirtualMachineScaleSetVM deleted = vm("1");
+        when(deleted.innerModel().vmId()).thenReturn("vm-a");
+        VirtualMachineScaleSetVM replacement = vm("1");
+        when(replacement.innerModel().vmId()).thenReturn("vm-b");
+        Set<String> before = Set.of(ScaleSetService.vmId(deleted));
+
+        assertThat(ScaleSetService.newInstances("vmss-rg", "agents", before, List.of(replacement)),
+                contains(instance("1")));
+        assertThat(ScaleSetService.newInstances("vmss-rg", "agents", before, List.of(deleted)), empty());
+    }
+
+    @Test
     void instancesAddedByAFailedScaleOutAreStillRecorded() {
         PagedIterable<VirtualMachineScaleSetVM> first = instances(vm("0"));
         PagedIterable<VirtualMachineScaleSetVM> second = instances(vm("0"), vm("1"));

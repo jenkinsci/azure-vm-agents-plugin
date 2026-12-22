@@ -94,7 +94,7 @@ public final class ScaleSetInstanceRegistry {
      * adds can be found and deleted even if Jenkins stops before they are known.
      *
      * @param scaleSetId the unique ID of the scale set
-     * @param before     the IDs of its instances before the scale out
+     * @param before     the VM IDs of its instances before the scale out
      * @param keep       whether the instances it adds are kept if it fails, for the template's "keep failed
      *                   deployments" setting; recorded now, as it may be found to have failed after a restart
      */

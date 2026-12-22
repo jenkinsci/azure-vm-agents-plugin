@@ -64,8 +64,9 @@ public class ScaleSetService {
     /**
      * Adds instances to the scale set by increasing its capacity, and finds the instances that were added.
      *
-     * <p>Scale outs of the same scale set run one at a time, and the instances are found by comparing the instance
-     * IDs before and after, so two never claim the same instance. More instances than asked for can be found, for
+     * <p>Scale outs of the same scale set run one at a time, and the instances are found by comparing the IDs of the
+     * instances' VMs before and after, so two never claim the same instance: Azure can give a new instance the
+     * instance ID of one deleted meanwhile, but not its VM ID. More instances than asked for can be found, for
      * example when an instance was deleted while scaling out, which Azure then replaces.
      *
      * @param resourceGroup  the resource group of the scale set
@@ -84,7 +85,7 @@ public class ScaleSetService {
     }
 
     /**
-     * @param onStarting given the unique ID of the scale set and the IDs of its instances just before its capacity
+     * @param onStarting given the unique ID of the scale set and the VM IDs of its instances just before its capacity
      *                   is changed, so that the scale out can be recorded, and the instances it adds found again if
      *                   Jenkins stops before they are known
      * @see #scaleOut(String, String, int, Duration, Consumer)
@@ -100,7 +101,7 @@ public class ScaleSetService {
             Set<String> before;
             try {
                 scaleSet = getScaleSet(resourceGroup, name);
-                before = instanceIds(scaleSet.virtualMachines().list());
+                before = vmIds(scaleSet.virtualMachines().list());
             } catch (RuntimeException e) {
                 throw AzureCloudException.create("Could not read scale set " + name, e);
             }
@@ -156,7 +157,7 @@ public class ScaleSetService {
                                                        Iterable<VirtualMachineScaleSetVM> after) {
         List<ScaleSetInstance> added = new ArrayList<>();
         for (VirtualMachineScaleSetVM vm : after) {
-            if (!before.contains(vm.instanceId()) && !isDeleting(vm)) {
+            if (!before.contains(vmId(vm)) && !isDeleting(vm)) {
                 added.add(new ScaleSetInstance(subscriptionId, scaleSetId, resourceGroup, name, vm.instanceId()));
             }
         }
@@ -168,6 +169,27 @@ public class ScaleSetService {
     private static boolean isDeleting(VirtualMachineScaleSetVM vm) {
         VirtualMachineScaleSetVMInner inner = vm.innerModel();
         return inner != null && DELETING.equalsIgnoreCase(inner.provisioningState());
+    }
+
+    /**
+     * @return the IDs of the instances' VMs, see {@link #vmId}
+     */
+    private static Set<String> vmIds(Iterable<VirtualMachineScaleSetVM> vms) {
+        Set<String> ids = new HashSet<>();
+        for (VirtualMachineScaleSetVM vm : vms) {
+            ids.add(vmId(vm));
+        }
+        return ids;
+    }
+
+    /**
+     * @return the unique ID of the instance's VM, which, unlike its instance ID, is never given to another instance;
+     *     its instance ID if Azure gave none
+     */
+    static String vmId(VirtualMachineScaleSetVM vm) {
+        VirtualMachineScaleSetVMInner inner = vm.innerModel();
+        String vmId = inner == null ? null : inner.vmId();
+        return vmId != null ? vmId : vm.instanceId();
     }
 
     private static Set<String> instanceIds(Iterable<VirtualMachineScaleSetVM> vms) {
@@ -200,7 +222,7 @@ public class ScaleSetService {
      * them.
      *
      * @param scaleSetId the unique ID of the scale set when it was scaled out
-     * @param before     the IDs of its instances before
+     * @param before     the VM IDs of its instances before
      * @return the instances that are not among those before; none if the scale set no longer exists, or is another
      *     one of the same name; null while Azure, or this Jenkins, is still changing the scale set, which may add
      *     more of them
