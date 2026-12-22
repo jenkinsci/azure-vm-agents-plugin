@@ -172,15 +172,15 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
      * builds finish. Without that an agent with several executors that is never fully idle was never replaced.
      * An agent a user took offline is kept for them, as the cleanup task does.
      *
-     * @return whether the agent is past the retention time
+     * @return whether the agent is past the retention time, and is to be deleted once idle
      */
     boolean retireIfRetentionTimeReached(AzureVMComputer agentComputer) {
         AzureVMAgent agentNode = agentComputer.getNode();
-        if (agentNode == null || retentionMillis == 0
+        if (agentNode == null || retentionMillis == 0 || agentComputer.isSetOfflineByUser()
                 || System.currentTimeMillis() - agentNode.getCreationTime() <= retentionMillis) {
             return false;
         }
-        if (!agentNode.isRetired() && !agentComputer.isSetOfflineByUser()) {
+        if (!agentNode.isRetired()) {
             LOGGER.log(Level.INFO, "Agent {0} is past the pool retention time, deleting it when idle",
                     agentComputer.getName());
             agentComputer.setAcceptingTasks(false);

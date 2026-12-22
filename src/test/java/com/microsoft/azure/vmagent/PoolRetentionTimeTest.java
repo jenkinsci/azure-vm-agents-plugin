@@ -52,7 +52,7 @@ class PoolRetentionTimeTest {
         AzureVMComputer computer = busyComputer(25);
         when(computer.isSetOfflineByUser()).thenReturn(true);
 
-        new AzureVMCloudPoolRetentionStrategy(24, 1).retireIfRetentionTimeReached(computer);
+        assertThat(new AzureVMCloudPoolRetentionStrategy(24, 1).retireIfRetentionTimeReached(computer), is(false));
 
         verify(computer, never()).setAcceptingTasks(false);
         verify(computer.getNode(), never()).retire(any());
