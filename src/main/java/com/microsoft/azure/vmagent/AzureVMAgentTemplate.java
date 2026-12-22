@@ -364,6 +364,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean usePrivateIP;
 
+    /**
+     * The resource ID of a public IP prefix the public IP addresses of the agents come from; null for any.
+     */
+    private String publicIPPrefix;
+
     private boolean spotInstance;
 
     private boolean acceleratedNetworking;
@@ -1284,6 +1289,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.usePrivateIP = usePrivateIP;
     }
 
+    @CheckForNull
+    public String getPublicIPPrefix() {
+        return publicIPPrefix;
+    }
+
+    @DataBoundSetter
+    public void setPublicIPPrefix(String publicIPPrefix) {
+        this.publicIPPrefix = Util.fixEmptyAndTrim(publicIPPrefix);
+    }
+
     public boolean getUsePrivateIP() {
         return usePrivateIP;
     }
@@ -1885,6 +1900,17 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             model.add(DiskSkuTypes.STANDARD_SSD_LRS.toString());
             model.add(DiskSkuTypes.PREMIUM_LRS.toString());
             return model;
+        }
+
+        @POST
+        public FormValidation doCheckPublicIPPrefix(@QueryParameter String value) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER) || Util.fixEmptyAndTrim(value) == null
+                    || value.trim().matches(
+                            "(?i)/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/"
+                                    + "publicIPPrefixes/[^/]+")) {
+                return FormValidation.ok();
+            }
+            return FormValidation.error(Messages.Public_IP_Prefix_Invalid());
         }
 
         @POST

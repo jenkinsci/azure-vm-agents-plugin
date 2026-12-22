@@ -162,6 +162,10 @@
       <f:checkbox default="false"/>
     </f:entry>
 
+    <f:entry title="${%Public_IP_Prefix}" field="publicIPPrefix">
+      <f:textbox placeholder="/subscriptions/…/resourceGroups/…/providers/Microsoft.Network/publicIPPrefixes/…"/>
+    </f:entry>
+
     <f:entry title="${%Enable_Accelerated_Networking}" field="acceleratedNetworking">
       <f:checkbox/>
     </f:entry>
