@@ -38,6 +38,7 @@ public final class TemplateUtil {
                 && a.isEnableUAMI() == b.isEnableUAMI()
                 && same(a.getUamiID(), b.getUamiID())
                 && same(a.getVirtualNetworkName(), b.getVirtualNetworkName())
+                && same(a.getPublicIPPrefix(), b.getPublicIPPrefix())
                 && same(a.getVirtualNetworkResourceGroupName(), b.getVirtualNetworkResourceGroupName())
                 && same(a.getSubnetName(), b.getSubnetName())
                 && a.getUsePrivateIP() == b.getUsePrivateIP()
