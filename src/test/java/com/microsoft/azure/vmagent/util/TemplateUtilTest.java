@@ -101,4 +101,17 @@ class TemplateUtilTest {
         assertThat(TemplateUtil.checkSame(template(new BuiltInImage(Constants.UBUNTU_2404_LTS)),
                 template(new BuiltInImage(Constants.WINDOWS_SERVER_2022))), is(false));
     }
+
+    @Test
+    void diskEncryptionSetsAreTheSameWhateverTheCaseOfTheirIds(@SuppressWarnings("unused") JenkinsRule j) {
+        String id = "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents";
+        AzureVMAgentTemplate stored = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        stored.setDiskEncryptionSetId(id);
+        AzureVMAgentTemplate saved = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        saved.setDiskEncryptionSetId(id.toLowerCase(java.util.Locale.ROOT));
+
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
+        saved.setDiskEncryptionSetId(id.replace("agents", "other"));
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+    }
 }

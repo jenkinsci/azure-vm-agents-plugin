@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 import com.azure.resourcemanager.AzureResourceManager;
 import com.azure.resourcemanager.compute.models.GalleryImageVersion;
 import com.azure.resourcemanager.compute.models.GalleryImageVersionStorageProfile;
+import com.azure.resourcemanager.compute.models.DataDiskImage;
 import com.azure.resourcemanager.compute.models.GalleryDataDiskImage;
 import com.azure.resourcemanager.compute.models.ImageDataDisk;
 import com.azure.resourcemanager.compute.models.PurchasePlan;
@@ -207,6 +208,15 @@ class DeploymentTemplateTest {
         return image;
     }
 
+    private static Consumer<AzureResourceManager> marketplaceDataDisk() {
+        return azure -> {
+            VirtualMachineImage image = mock(VirtualMachineImage.class);
+            when(image.dataDiskImages()).thenReturn(Map.of(0, mock(DataDiskImage.class)));
+            when(azure.virtualMachineImages().getImage(anyString(), anyString(), anyString(), anyString(),
+                    anyString())).thenReturn(image);
+        };
+    }
+
     private static Consumer<AzureResourceManager> imagePlan() {
         return azure -> {
             VirtualMachineImage image = mock(VirtualMachineImage.class);
@@ -307,6 +317,12 @@ class DeploymentTemplateTest {
                     ultra.setIops(5000);
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"), ultra));
                 })),
+                // a marketplace image's own data disks get the set too, and the template's go after them
+                of("marketplace-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
+                }), marketplaceDataDisk()),
                 of("linux-network", all(image(ubuntu()), linux(), t -> {
                     t.setVirtualNetworkName("vnet");
                     t.setVirtualNetworkResourceGroupName("network-rg");

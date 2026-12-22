@@ -42,7 +42,8 @@ final class DeploymentTemplate {
 
     private static final String VM_API_VERSION = "2024-11-01";
     private static final String DISK_API_VERSION = "2024-03-02";
-    private static final String IMAGE_API_VERSION = "2018-10-01";
+    // diskEncryptionSet on the OS disk of an image needs 2019-07-01 or later
+    private static final String IMAGE_API_VERSION = "2024-03-01";
     private static final String EXTENSION_API_VERSION = "2020-06-01";
     private static final String NETWORK_INTERFACE_API_VERSION = "2022-07-01";
     private static final String VIRTUAL_NETWORK_API_VERSION = "2019-04-01";

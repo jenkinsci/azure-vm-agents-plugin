@@ -290,6 +290,10 @@ public final class AzureVMManagementServiceDelegate {
                 );
                 if (image != null) {
                     inputs.plan = image.plan();
+                    // like a custom image's, so that they get the disk encryption set and are deleted with the VM
+                    if (image.dataDiskImages() != null) {
+                        inputs.imageDataDiskLuns.addAll(image.dataDiskImages().keySet());
+                    }
                 } else {
                     LOGGER.log(Level.SEVERE, "Failed to find the image with publisher:{0} offer:{1} sku:{2} " +
                             "version:{3} when trying to add purchase plan to ARM template", new Object[]{
