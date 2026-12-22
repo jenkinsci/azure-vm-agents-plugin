@@ -147,6 +147,12 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     /** Whether the agent has accepted its maximum number of builds, so that it is deleted rather than reused. */
     private boolean retired;
 
+    /**
+     * Whether the init script of the agent's scale set instance is running, which checks that the agent can take
+     * builds; still set when the agent is loaded if a restart cut the script short.
+     */
+    private boolean initializing;
+
     /** Whether the launcher reported its last failure to launch the agent to the template itself. */
     private transient volatile boolean launchFailureReported;
 
@@ -462,6 +468,14 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
             // deletes idle agents; a retired one is still deleted
             setCleanUpAction(eligibleForReuse ? CleanUpAction.SHUTDOWN : CleanUpAction.DEFAULT);
         }
+        // the init script's result was never checked, so the agent takes no builds and is deleted
+        if (initializing) {
+            initializing = false;
+            retired = true;
+            eligibleForReuse = false;
+            setCleanUpAction(CleanUpAction.DELETE);
+            setCleanUpReason(Messages._Agent_Initialization_Interrupted());
+        }
         return super.readResolve();
     }
 
@@ -525,6 +539,21 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         uses++;
         saveQuietly();
         return uses;
+    }
+
+    public boolean isInitializing() {
+        return initializing;
+    }
+
+    /**
+     * Saves the agent when it is in Jenkins, so that an agent whose init script a restart cut short is deleted.
+     */
+    public void setInitializing(boolean initializing) {
+        this.initializing = initializing;
+        Jenkins jenkins = Jenkins.getInstanceOrNull();
+        if (jenkins != null && jenkins.getNode(getNodeName()) == this) {
+            saveQuietly();
+        }
     }
 
     /**

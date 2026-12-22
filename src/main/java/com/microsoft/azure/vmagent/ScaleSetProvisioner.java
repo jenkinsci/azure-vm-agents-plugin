@@ -194,9 +194,12 @@ class ScaleSetProvisioner {
                 AzureVMCloud.PROVISIONING_AGENTS.add(agent.getNodeName());
                 guarded = true;
                 agent.blockCleanUpAction();
+                // saved with the node: an agent whose init script a restart cuts short is deleted
+                agent.setInitializing(!ScaleSetAgents.isSsh(template));
                 Jenkins.get().addNode(agent);
                 added = true;
                 connect(agent, instance, details.osType(), initScript);
+                agent.setInitializing(false);
                 agent.clearCleanUpAction();
             } catch (Exception e) {
                 LOGGER.log(Level.SEVERE, "Failure in post-provisioning for " + agent.getNodeName(), e);
