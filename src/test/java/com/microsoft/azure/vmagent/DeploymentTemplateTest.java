@@ -769,9 +769,19 @@ class DeploymentTemplateTest {
     void rejectsPremiumV2DisksThatCopyASnapshotOutsideAZone() {
         DataDisk cache = new DataDisk(0, null, "PremiumV2_LRS");
         cache.setSourceResourceId("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache");
+        // before anything is uploaded for the deployment
         AzureCloudException e = assertThrows(AzureCloudException.class,
-                () -> DeploymentTemplate.build(templateWithDisk(cache, null), diskInputs()));
+                () -> DeploymentTemplate.verifyDataDisks(templateWithDisk(cache, null)));
         assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void rejectsADiskSourceThatIsNotTheIdOfASnapshotOrDiskBeforeDeploying() {
+        DataDisk cache = new DataDisk(0, null, "Premium_LRS");
+        cache.setSourceResourceId("[concat('/subscriptions/', parameters('x'))]");
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.verifyDataDisks(templateWithDisk(cache, new AvailabilityZone("1"))));
+        assertThat(e.getMessage(), containsString("not the resource ID"));
     }
 
     @Test

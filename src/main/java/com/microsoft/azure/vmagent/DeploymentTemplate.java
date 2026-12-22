@@ -826,12 +826,30 @@ final class DeploymentTemplate {
                     throw AzureCloudException.create("The size of a data disk must be greater than 0 GB, or 0 for a"
                             + " copy of a snapshot or disk to keep its size, not " + dataDisk.getDiskSize());
                 }
+                if (dataDisk.hasSource()) {
+                    verifySource(dataDisk);
+                }
             }
         }
         if (!standaloneDataDisks().isEmpty() && AvailabilityZone.AZURE_SELECTED.equals(vmZone())) {
             // the disks are created before Azure picks the VM's zone, so they can't be put in it
             throw AzureCloudException.create("Data disks that set their IOPS or throughput, or copy a snapshot or"
                     + " disk, need the template to use a specific availability zone, not one chosen by Azure");
+        }
+    }
+
+    private void verifySource(DataDisk dataDisk) throws AzureCloudException {
+        String source = dataDisk.getSourceResourceId();
+        if (!DataDisk.isSourceResourceId(source)) {
+            // also keeps the ID from being read as a template expression
+            throw AzureCloudException.create(String.format("The source of a data disk, %s, is not the resource ID of"
+                    + " a snapshot or managed disk", source));
+        }
+        if (dataDisk.isUncached() && vmZone() == null) {
+            // Azure copies a snapshot to a disk outside a zone in the background, and the VM can't attach it until
+            // the copy is done
+            throw AzureCloudException.create("Premium SSD v2 and Ultra data disks that copy a snapshot or disk need"
+                    + " the template to use a specific availability zone");
         }
     }
 
@@ -861,7 +879,7 @@ final class DeploymentTemplate {
             ObjectNode diskProperties = disk.putObject("properties");
             ObjectNode creationData = diskProperties.putObject("creationData");
             if (dataDisk.hasSource()) {
-                putSource(creationData, dataDisk, vmZone);
+                putSource(creationData, dataDisk);
             } else {
                 creationData.put("createOption", DiskCreateOptionTypes.EMPTY.toString());
             }
@@ -886,22 +904,9 @@ final class DeploymentTemplate {
         return disks;
     }
 
-    private static void putSource(ObjectNode creationData, DataDisk dataDisk, String vmZone)
-            throws AzureCloudException {
-        String source = dataDisk.getSourceResourceId();
-        if (!DataDisk.isSourceResourceId(source)) {
-            // also keeps the ID from being read as a template expression
-            throw AzureCloudException.create(String.format("The source of a data disk, %s, is not the resource ID of"
-                    + " a snapshot or managed disk", source));
-        }
-        if (dataDisk.isUncached() && vmZone == null) {
-            // Azure copies a snapshot to a disk outside a zone in the background, and the VM can't attach it until
-            // the copy is done
-            throw AzureCloudException.create("Premium SSD v2 and Ultra data disks that copy a snapshot or disk need"
-                    + " the template to use a specific availability zone");
-        }
+    private static void putSource(ObjectNode creationData, DataDisk dataDisk) {
         creationData.put("createOption", DiskCreateOption.COPY.toString());
-        creationData.put("sourceResourceId", source);
+        creationData.put("sourceResourceId", dataDisk.getSourceResourceId());
     }
 
     private void putSecurityProfile(ObjectNode vmProperties) {
