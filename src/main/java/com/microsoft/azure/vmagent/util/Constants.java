@@ -73,12 +73,6 @@ public final class Constants {
 
     public static final String VERIFIED_FAILED = "failed";
 
-    /**
-     * Managed disks.
-     */
-    public static final String DISK_MANAGED = "managed";
-
-    public static final String DISK_UNMANAGED = "unmanaged";
 
     /**
      * OS Types.

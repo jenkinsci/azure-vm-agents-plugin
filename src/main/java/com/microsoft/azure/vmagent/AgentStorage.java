@@ -12,7 +12,6 @@ import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobServiceClient;
 import com.azure.storage.blob.BlobServiceClientBuilder;
 import com.azure.storage.blob.BlobUrlParts;
-import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.common.StorageSharedKeyCredential;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -31,17 +30,11 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * The storage accounts of agent templates, which hold the init scripts that the custom script extension runs and the
- * unmanaged disks of agents.
+ * The storage accounts of agent templates, which hold the init scripts that the custom script extension runs.
  */
 public final class AgentStorage {
 
     private static final Logger LOGGER = Logger.getLogger(AgentStorage.class.getName());
-
-    /**
-     * Containers whose names start with this belong to one deployment, and are removed once they are empty.
-     */
-    private static final String DEPLOYMENT_CONTAINER_PREFIX = "jnk";
 
     private final AzureResourceManager azureClient;
 
@@ -118,8 +111,7 @@ public final class AgentStorage {
     }
 
     /**
-     * Removes a blob, such as an init script or an unmanaged disk, and the container of its deployment once that's
-     * empty.
+     * Removes a blob, such as the init script of a deployment.
      */
     public void removeBlob(URI blobUri, String resourceGroupName, boolean useEntraId) throws Exception {
         BlobUrlParts parts = BlobUrlParts.parse(blobUri.toURL());
@@ -129,26 +121,6 @@ public final class AgentStorage {
         BlobContainerClient container = container(resourceGroupName, parts.getAccountName(), containerName,
                 useEntraId);
         container.getBlobClient(parts.getBlobName()).deleteIfExists();
-        if (containerName.startsWith(DEPLOYMENT_CONTAINER_PREFIX)) {
-            removeContainerIfEmpty(container);
-        }
-    }
-
-    /**
-     * Removes the container of a deployment once its last disk is gone. The agents of a deployment can be removed at
-     * the same time, so another may have removed the container already, or be removing it.
-     */
-    static void removeContainerIfEmpty(BlobContainerClient container) {
-        try {
-            if (container.listBlobs().iterator().hasNext()) {
-                return;
-            }
-            LOGGER.log(Level.INFO, "Removing empty container {0}", container.getBlobContainerName());
-            container.deleteIfExists();
-        } catch (BlobStorageException e) {
-            LOGGER.log(Level.FINE, "The container " + container.getBlobContainerName() + " is already being removed",
-                    e);
-        }
     }
 
     /**
@@ -195,16 +167,5 @@ public final class AgentStorage {
                     account.name(), endpoint), e);
             throw AzureCloudException.create(e);
         }
-    }
-
-    /**
-     * The part of the storage account's blob endpoint after its name, such as {@code .blob.core.windows.net/}, or
-     * {@code .blob.core.chinacloudapi.cn/} in Azure China.
-     */
-    static String blobEndpointSuffix(StorageAccount account) {
-        String endpoint = account.endPoints().primary().blob().toLowerCase(Locale.ROOT);
-        int start = endpoint.indexOf(Constants.BLOB);
-        String suffix = "." + (start >= 0 ? endpoint.substring(start) : endpoint);
-        return suffix.endsWith("/") ? suffix : suffix + "/";
     }
 }

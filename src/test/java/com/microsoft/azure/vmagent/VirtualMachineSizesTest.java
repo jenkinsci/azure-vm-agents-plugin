@@ -3,7 +3,6 @@ package com.microsoft.azure.vmagent;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doNothing;
@@ -65,17 +64,15 @@ class VirtualMachineSizesTest {
     }
 
     @Test
-    void terminatesAFailedVirtualMachineWithTheTemplatesStorageAuthentication() throws Exception {
+    void terminatesAFailedVirtualMachineInTheTemplatesResourceGroup() throws Exception {
         AzureVMManagementServiceDelegate delegate = spy(AzureVMManagementServiceDelegate.getInstance(
                 mock(AzureResourceManager.class), "terminate-entra-id"));
-        doNothing().when(delegate).terminateVirtualMachine(anyString(), anyString(), anyBoolean());
+        doNothing().when(delegate).terminateVirtualMachine(anyString(), anyString());
         AzureVMAgentTemplate template = mock(AzureVMAgentTemplate.class);
         when(template.getResourceGroupName()).thenReturn("agents-rg");
-        when(template.isUseEntraIdForStorageAccount()).thenReturn(true);
-        when(template.getUsePrivateIP()).thenReturn(false);
 
         delegate.terminateVirtualMachine("agent-1", template);
 
-        verify(delegate).terminateVirtualMachine("agent-1", "agents-rg", true);
+        verify(delegate).terminateVirtualMachine("agent-1", "agents-rg");
     }
 }

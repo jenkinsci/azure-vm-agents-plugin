@@ -31,7 +31,7 @@ operating system are now only shown for that operating system.
 * An empty initialization script offers sample scripts, the same ones as in `docs/init-scripts`.
 * More settings are checked while you fill in the form: domain join without a domain or credentials,
   auto-logon with SSH key admin credentials, the agent service account without an initialization script,
-  ephemeral OS disks with unmanaged disks, Entra storage authentication without a user assigned managed identity,
+  Entra storage authentication without a user assigned managed identity,
   and a cloud without Azure credentials. The inbound launch method warns when the Jenkins URL or the inbound
   agent TCP port is not set.
 * The number of executors and the VM limit only accept numbers, and "OS disk storage account type" is now
@@ -69,6 +69,18 @@ These settings now apply to built-in images too.
 * Windows Server 2016 reaches the end of extended support on 12 January 2027 and is no longer offered for new
   templates. Templates that use it keep working, and show it as no longer supported: choose another image.
 * `AzureVMTemplateBuilder` now defaults to Ubuntu 26.04 instead of Windows Server 2016.
+
+### Unmanaged disks removed
+
+Azure retired unmanaged disks, so deployments that use them fail. Every template now uses managed disks:
+
+* Templates set to unmanaged disks, and older templates without a disk type, now use managed disks. Choose the OS
+  disk type, which defaults to the storage account type.
+* The "Disk type" setting is gone, along with `diskType` in Configuration as Code and `withDiskType` in
+  `AzureVMTemplateBuilder`. The migration script drops `diskType`.
+* VHD images are made into a managed image for each deployment, as they already were with managed disks.
+* The storage account now only holds the init scripts that the custom script extension runs, so templates that
+  are launched over SSH no longer create one.
 
 ### Configuration as Code: breaking change
 
@@ -144,7 +156,6 @@ A cloud needs `name` and `azureCredentialsId`. A template needs `templateName`, 
 | `image: ...: version`        | `latest`                                                   |                                      |
 | `storageAccount`             | `new`, with a name generated from the resource group and template, which is then kept and exported, so renaming the template keeps its account | the same |
 | `storageAccountType`         | `Standard_LRS`                                             | none                                 |
-| `diskType`                   | `managed`                                                  | none                                 |
 | `availabilityType`           | `none`                                                     | none                                 |
 | `noOfParallelJobs`           | `1`                                                        | `1`                                  |
 | `usageMode`                  | `NORMAL`                                                   | none                                 |

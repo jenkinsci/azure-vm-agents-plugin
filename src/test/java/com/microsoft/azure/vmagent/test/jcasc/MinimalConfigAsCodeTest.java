@@ -51,7 +51,6 @@ class MinimalConfigAsCodeTest {
         assertThat(template.getAvailabilityType(), instanceOf(NoAvailabilityRequired.class));
         assertThat(template.getStorageAccount(), instanceOf(NewStorageAccount.class));
         assertThat(template.getStorageAccountType(), is("Standard_LRS"));
-        assertThat(template.getDiskType(), is(Constants.DISK_MANAGED));
         assertThat(template.getNoOfParallelJobs(), is(1));
         assertThat(template.getUsageMode(), is(Node.Mode.NORMAL));
         assertThat(template.getJavaPath(), is("java"));

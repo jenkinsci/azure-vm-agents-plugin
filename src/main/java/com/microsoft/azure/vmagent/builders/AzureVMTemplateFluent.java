@@ -28,7 +28,6 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
 
     private String storageAccountNameReferenceType;
 
-    private String diskType;
 
     private String osDiskStorageAccountType;
 
@@ -69,7 +68,6 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
         virtualMachineSize = "Standard_A0";
         storageAccountType = "Standard_LRS";
         storageAccountNameReferenceType = "new";
-        diskType = Constants.DISK_MANAGED;
         osDiskSize = 0;
         maxVirtualMachinesLimit = 0;
         // no limit, as before templates defaulted to 10
@@ -133,11 +131,6 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
     public T withExistingStorageAccount(String storageAccountName) {
         this.storageAccountNameReferenceType = "existing";
         this.existingStorageAccountName = storageAccountName;
-        return (T) this;
-    }
-
-    public T withDiskType(String diskType) {
-        this.diskType = diskType;
         return (T) this;
     }
 
@@ -269,10 +262,6 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
 
     public String getStorageAccountNameReferenceType() {
         return storageAccountNameReferenceType;
-    }
-
-    public String getDiskType() {
-        return diskType;
     }
 
     public String getOSDiskStorageAccountType() {

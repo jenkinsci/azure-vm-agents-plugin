@@ -29,7 +29,6 @@ import com.azure.resourcemanager.compute.models.VirtualMachineImage;
 import com.azure.resourcemanager.compute.models.VirtualMachineSize;
 import com.azure.resourcemanager.network.models.PublicIpAddress;
 import com.azure.resourcemanager.resources.models.DeploymentMode;
-import com.azure.resourcemanager.storage.models.StorageAccount;
 import com.azure.resourcemanager.storage.models.StorageAccountKey;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
@@ -153,7 +152,6 @@ public final class AzureVMManagementServiceDelegate {
                     template.getTemplateName(), deploymentName, (String) properties.get("osType"), numberOfAgents, template.getUseUppercaseComputerName());
             final String locationName = AzureUtil.getLocationNameByLabel(template.getLocation());
             final String storageAccountName = template.getStorageAccountName();
-            final String storageAccountType = template.getStorageAccountType();
 
             if (
                     Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW.equals(template.getResourceGroupReferenceType()) &&
@@ -176,12 +174,6 @@ public final class AzureVMManagementServiceDelegate {
                 createAzureResourceGroup(azureClient, locationName, resourceGroupName, cloudName, tags);
             }
 
-            //For blob endpoint url in arm template, it's different based on different environments
-            //So create StorageAccount and get suffix
-            storage.createIfMissing(storageAccountName, storageAccountType, locationName, resourceGroupName,
-                    template.getTemplateName(), tags);
-            StorageAccount storageAccount = storage.get(resourceGroupName, storageAccountName);
-
             DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
             inputs.vmBaseName = vmBaseName;
             inputs.count = numberOfAgents;
@@ -189,7 +181,6 @@ public final class AzureVMManagementServiceDelegate {
             inputs.deploymentTag = deploymentRegistrar.getDeploymentTag().get();
             inputs.cloudName = cloudName;
             inputs.tags = tags;
-            inputs.blobEndpointSuffix = AgentStorage.blobEndpointSuffix(storageAccount);
             inputs.jenkinsUrl = fixEmpty(Jenkins.get().getRootUrl());
             for (int i = 0; i < numberOfAgents; i++) {
                 inputs.agentSecrets.add(JnlpAgentReceiver.SLAVE_SECRET.mac(String.format("%s%d", vmBaseName, i)));
@@ -876,11 +867,7 @@ public final class AzureVMManagementServiceDelegate {
     public static void terminateVirtualMachine(AzureVMAgent agent) throws AzureCloudException {
         AzureVMManagementServiceDelegate delegate = agent.getServiceDelegate();
         if (delegate != null) {
-            delegate.terminateVirtualMachine(
-                    agent.getNodeName(),
-                    agent.getResourceGroupName(),
-                    agent.getTemplate().isUseEntraIdForStorageAccount()
-            );
+            delegate.terminateVirtualMachine(agent.getNodeName(), agent.getResourceGroupName());
         }
     }
 
@@ -894,44 +881,24 @@ public final class AzureVMManagementServiceDelegate {
      * Terminates a virtual machine of the template, such as one that failed to provision.
      */
     public void terminateVirtualMachine(String vmName, AzureVMAgentTemplate template) throws AzureCloudException {
-        terminateVirtualMachine(vmName, template.getResourceGroupName(), template.isUseEntraIdForStorageAccount());
+        terminateVirtualMachine(vmName, template.getResourceGroupName());
     }
 
-    public void terminateVirtualMachine(
-            final String vmName,
-            final String resourceGroupName,
-            boolean isUseEntraIdForStorageAccount) throws AzureCloudException {
+    public void terminateVirtualMachine(final String vmName, final String resourceGroupName)
+            throws AzureCloudException {
         try {
             if (virtualMachineExists(vmName, resourceGroupName)) {
-                List<URI> diskUrisToRemove = new ArrayList<>();
-                List<String> diskIdToRemove = new ArrayList<>();
-                if (!azureClient.virtualMachines().getByResourceGroup(resourceGroupName, vmName).isManagedDiskEnabled()) {
-                    // Mark OS disk for removal
-                    diskUrisToRemove.add(new URI(
-                            azureClient.virtualMachines()
-                                    .getByResourceGroup(resourceGroupName, vmName)
-                                    .osUnmanagedDiskVhdUri()));
-                } else {
-                    diskIdToRemove.add(azureClient.virtualMachines().getByResourceGroup(resourceGroupName, vmName).osDiskId());
-                }
+                String osDiskId = azureClient.virtualMachines().getByResourceGroup(resourceGroupName, vmName)
+                        .osDiskId();
 
-                // Remove the VM
                 LOGGER.log(Level.INFO, "Removing virtual machine {0}", vmName);
                 azureClient.virtualMachines().deleteByResourceGroup(resourceGroupName, vmName);
 
-                // Now remove the disks
-                for (URI diskUri : diskUrisToRemove) {
-                    storage.removeBlob(diskUri, resourceGroupName, isUseEntraIdForStorageAccount);
-                }
-                for (String id : diskIdToRemove) {
-                    LOGGER.log(Level.INFO, "Removing managed disk with id: {0}", id);
-                    azureClient.disks().deleteById(id);
-                }
+                LOGGER.log(Level.INFO, "Removing managed disk with id: {0}", osDiskId);
+                azureClient.disks().deleteById(osDiskId);
 
-                //If used managed Disk with custom vhd, we need to delete the temporary image.
-                if (!diskIdToRemove.isEmpty()) {
-                    removeImage(azureClient, vmName, resourceGroupName);
-                }
+                // A VHD image is made into a managed image for each deployment, which goes with the VM
+                removeImage(azureClient, vmName, resourceGroupName);
             }
         } catch (Exception e) {
             LOGGER.log(Level.WARNING, "Exception while deleting VM", e);

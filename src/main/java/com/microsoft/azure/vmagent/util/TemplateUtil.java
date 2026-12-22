@@ -25,7 +25,6 @@ public final class TemplateUtil {
                 && same(a.getStorageAccountNameReferenceType(), b.getStorageAccountNameReferenceType())
                 && same(a.getNewStorageAccountName(), b.getNewStorageAccountName())
                 && same(a.getExistingStorageAccountName(), b.getExistingStorageAccountName())
-                && same(a.getDiskType(), b.getDiskType())
                 && a.getOsDiskSize() == b.getOsDiskSize()
                 && sameImage(a, b)
                 && same(a.getCredentialsId(), b.getCredentialsId())

@@ -74,7 +74,6 @@ final class DeploymentTemplate {
         String cloudName;
         /** The cloud's tags, then the template's. */
         List<AzureTagPair> tags = new ArrayList<>();
-        String blobEndpointSuffix;
         /** The purchase plan of the image, from the marketplace or the tags of a managed or gallery image. */
         @CheckForNull
         PurchasePlan plan;
@@ -132,9 +131,7 @@ final class DeploymentTemplate {
         /** A managed image or a gallery image version, by id. */
         IMAGE_ID,
         /** A generalized VHD, made into a managed image by the deployment. */
-        VHD_TO_MANAGED_IMAGE,
-        /** A generalized VHD, copied to an unmanaged disk. */
-        VHD
+        VHD_TO_MANAGED_IMAGE
     }
 
     private final AzureVMAgentTemplate template;
@@ -143,7 +140,6 @@ final class DeploymentTemplate {
     private final boolean windows;
     private final boolean inboundAgent;
     private final boolean customScriptExtension;
-    private final boolean managedDisk;
     private final boolean specializedImage;
     private final ImageSource imageSource;
 
@@ -160,15 +156,14 @@ final class DeploymentTemplate {
         this.windows = isWindows(properties);
         this.inboundAgent = Constants.LAUNCH_METHOD_JNLP.equals(properties.get("agentLaunchMethod"));
         this.customScriptExtension = usesCustomScriptExtension(template, properties);
-        this.managedDisk = Constants.DISK_MANAGED.equals(template.getDiskType());
         this.specializedImage = template.getImageReference() != null
                 && template.getImageReference().getGalleryImageSpecialized();
 
         boolean basic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
         ImageReferenceType type = template.getImageReference().getType();
         if (!basic && type == ImageReferenceType.CUSTOM) {
-            imageSource = managedDisk ? ImageSource.VHD_TO_MANAGED_IMAGE : ImageSource.VHD;
-        } else if (managedDisk && (type == ImageReferenceType.CUSTOM_IMAGE || type == ImageReferenceType.GALLERY)) {
+            imageSource = ImageSource.VHD_TO_MANAGED_IMAGE;
+        } else if (type == ImageReferenceType.CUSTOM_IMAGE || type == ImageReferenceType.GALLERY) {
             imageSource = ImageSource.IMAGE_ID;
         } else {
             imageSource = ImageSource.MARKETPLACE;
@@ -270,10 +265,6 @@ final class DeploymentTemplate {
                 ? storageAccountName : "[concat('jnk',uniqueString(resourceGroup().id))]");
         variables.put("storageAccountType", StringUtils.defaultIfBlank(template.getStorageAccountType(),
                 "Standard_LRS"));
-        variables.put("storageAccountContainerName",
-                "[concat('jnk',uniqueString(resourceGroup().id, deployment().name))]");
-        variables.put("blobEndpointSuffix", StringUtils.defaultIfBlank(inputs.blobEndpointSuffix,
-                ".blob.core.windows.net/"));
 
         for (String name : List.of("imageId", "imagePublisher", "imageOffer", "imageSku", "imageVersion", "osType")) {
             putIfNotBlank(name, (String) properties.get(name));
@@ -601,26 +592,12 @@ final class DeploymentTemplate {
             case IMAGE_ID -> storageProfile.putObject("imageReference").put("id", "[variables('imageId')]");
             case VHD_TO_MANAGED_IMAGE -> storageProfile.putObject("imageReference")
                     .put("id", "[resourceId('Microsoft.Compute/images', " + IMAGE_NAME + ")]");
-            case VHD -> {
-                // the OS disk is copied from the image below
-            }
             default -> throw new IllegalStateException("Unknown image source " + imageSource);
         }
 
         ObjectNode osDisk = storageProfile.putObject("osDisk");
         osDisk.put("createOption", "FromImage");
-        if (managedDisk) {
-            osDisk.putObject("managedDisk").put("storageAccountType", "[variables('osDiskStorageAccountType')]");
-        } else {
-            osDisk.put("name", VM_NAME);
-            osDisk.putObject("vhd").put("uri", "[concat('https://', variables('storageAccountName'), "
-                    + "variables('blobEndpointSuffix'), variables('storageAccountContainerName'), '/', "
-                    + "variables('vmName'), copyIndex(), 'OSDisk.vhd')]");
-            if (imageSource == ImageSource.VHD) {
-                osDisk.put("osType", "[variables('osType')]");
-                osDisk.putObject("image").put("uri", "[variables('image')]");
-            }
-        }
+        osDisk.putObject("managedDisk").put("storageAccountType", "[variables('osDiskStorageAccountType')]");
         if (template.isEphemeralOSDisk()) {
             osDisk.put("caching", "ReadOnly");
             osDisk.putObject("diffDiskSettings").put("option", "Local");
@@ -628,11 +605,9 @@ final class DeploymentTemplate {
         if (template.getOsDiskSize() > 0) {
             osDisk.put("diskSizeGB", template.getOsDiskSize());
         }
-        if (managedDisk) {
-            ArrayNode dataDisks = dataDisks();
-            if (!dataDisks.isEmpty()) {
-                storageProfile.set("dataDisks", dataDisks);
-            }
+        ArrayNode dataDisks = dataDisks();
+        if (!dataDisks.isEmpty()) {
+            storageProfile.set("dataDisks", dataDisks);
         }
         return storageProfile;
     }

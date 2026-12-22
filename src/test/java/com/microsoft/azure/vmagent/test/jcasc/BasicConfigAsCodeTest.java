@@ -51,7 +51,6 @@ class BasicConfigAsCodeTest {
         assertThat(template.getLauncher(), instanceOf(AzureSSHLauncher.class));
         assertThat(template.getBuiltInImage(), is("Ubuntu 16.14 LTS"));
         assertThat(template.getCredentialsId(), is("admin-cred"));
-        assertThat(template.getDiskType(), is("managed"));
         assertThat(template.getDoNotUseMachineIfInitFails(), is(true));
         assertThat(template.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
         assertThat(template.getOsType(), is("Linux"));

@@ -352,6 +352,11 @@ def restructure_template(template, new_map, log):
         replace_settings(template, STORAGE_SETTINGS, "storageAccount", storage)
         changed = True
 
+    if "diskType" in template:
+        if template.pop("diskType") != "managed":
+            log(f"{name}: unmanaged disks are retired by Azure, the template now uses managed disks")
+        changed = True
+
     retention = template.get("retentionStrategy")
     if isinstance(retention, dict):
         for old, new in RETENTION_SYMBOLS.items():

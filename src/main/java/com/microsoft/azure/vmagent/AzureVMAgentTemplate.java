@@ -255,7 +255,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private transient String storageAccountName;
 
-    private String diskType;
+    /** Read from configurations from before unmanaged disks were removed, and ignored: every disk is managed. */
+    @SuppressWarnings("unused")
+    private transient String diskType;
 
     private boolean ephemeralOSDisk;
 
@@ -424,7 +426,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.availabilityType = new NoAvailabilityRequired();
         this.storageAccountType = SkuName.STANDARD_LRS.toString();
         this.storageAccountNameReferenceType = Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
-        this.diskType = Constants.DISK_MANAGED;
         this.noOfParallelJobs = 1;
         this.usageMode = Node.Mode.NORMAL;
         this.launcher = new AzureSSHLauncher();
@@ -537,11 +538,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     public void setStorageAccountType(String storageAccountType) {
         this.storageAccountType = StringUtils.isBlank(storageAccountType)
                 ? SkuName.STANDARD_LRS.toString() : storageAccountType;
-    }
-
-    @DataBoundSetter
-    public void setDiskType(String diskType) {
-        this.diskType = StringUtils.isBlank(diskType) ? Constants.DISK_MANAGED : diskType;
     }
 
     @DataBoundSetter
@@ -934,10 +930,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         storageAccountName = getStorageAccountName(
                 storageAccountNameReferenceType, newStorageAccountName, existingStorageAccountName);
 
-        if (StringUtils.isBlank(diskType)) {
-            diskType = Constants.DISK_UNMANAGED;
-        }
-
         if (retentionStrategy == null) {
             retentionStrategy = new AzureVMCloudRetensionStrategy(0);
         }
@@ -1096,10 +1088,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return newName;
         }
         return existingName;
-    }
-
-    public String getDiskType() {
-        return diskType;
     }
 
     public boolean isEphemeralOSDisk() {
@@ -1891,10 +1879,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
 
         @POST
-        public FormValidation doCheckStorageAccountType(
-                @QueryParameter String value,
-                @QueryParameter String diskType) {
-            if (Constants.DISK_MANAGED.equals(diskType) && SkuName.PREMIUM_LRS.toString().equals(value)) {
+        public FormValidation doCheckStorageAccountType(@QueryParameter String value) {
+            if (SkuName.PREMIUM_LRS.toString().equals(value)) {
                 return FormValidation.warning(Messages.Azure_GC_Template_StorageAccountType());
             }
             return FormValidation.ok();
@@ -1914,17 +1900,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             AzureVMCloud cloud = getAzureCloud(cloudName);
             if (cloud != null && StringUtils.isBlank(cloud.getAzureCredentialsId())) {
                 return FormValidation.warning(Messages.AzureVMAgentTemplate_NoAzureCredentials());
-            }
-            return FormValidation.ok();
-        }
-
-        @POST
-        public FormValidation doCheckEphemeralOSDisk(@QueryParameter boolean value, @QueryParameter String diskType) {
-            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-                return FormValidation.ok();
-            }
-            if (value && Constants.DISK_UNMANAGED.equals(diskType)) {
-                return FormValidation.error(Messages.AzureVMAgentTemplate_EphemeralNeedsManagedDisk());
             }
             return FormValidation.ok();
         }
@@ -1956,14 +1931,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.okWithMarkup(Messages.Azure_GC_InitScript_Warn_Msg());
             }
             return FormValidation.ok();
-        }
-
-        @POST
-        public ListBoxModel doFillDiskTypeItems() {
-            ListBoxModel model = new ListBoxModel();
-            model.add(Messages.AzureVMAgentTemplate_ManagedDisk(), Constants.DISK_MANAGED);
-            model.add(Messages.AzureVMAgentTemplate_UnmanagedDisk(), Constants.DISK_UNMANAGED);
-            return model;
         }
 
         /**

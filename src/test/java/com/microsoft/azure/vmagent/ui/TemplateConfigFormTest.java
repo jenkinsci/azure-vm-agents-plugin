@@ -263,9 +263,6 @@ class TemplateConfigFormTest {
         assertThat(template.doCheckInitScript("").renderHtml(), containsString("Java"));
         assertThat(template.doCheckInitScript("apt-get install -y openjdk-21-jre").renderHtml(),
                 not(containsString("Java")));
-        assertThat(template.doCheckEphemeralOSDisk(true, Constants.DISK_UNMANAGED).kind,
-                is(FormValidation.Kind.ERROR));
-        assertThat(template.doCheckEphemeralOSDisk(true, Constants.DISK_MANAGED).kind, is(FormValidation.Kind.OK));
         ExistingStorageAccount.DescriptorImpl storage =
                 j.jenkins.getDescriptorByType(ExistingStorageAccount.DescriptorImpl.class);
         assertThat(storage.doCheckUseEntraId(true, false).kind, is(FormValidation.Kind.ERROR));

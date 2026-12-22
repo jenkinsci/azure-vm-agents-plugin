@@ -158,9 +158,6 @@ class DeploymentTemplateTest {
         return t -> t.setLauncher(new AzureInboundLauncher());
     }
 
-    private static Consumer<AzureVMAgentTemplate> unmanaged() {
-        return t -> t.setDiskType(Constants.DISK_UNMANAGED);
-    }
 
     private static Consumer<AzureVMAgentTemplate> password() {
         // the credentials are only set by the constructor
@@ -262,14 +259,6 @@ class DeploymentTemplateTest {
                         linux())),
                 of("vhd-linux-inbound", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")),
                         linux(), inbound())),
-                // unmanaged disks
-                of("unmanaged-marketplace-linux", all(image(ubuntu()), linux(), unmanaged())),
-                of("unmanaged-marketplace-linux-inbound", all(image(ubuntu()), linux(), unmanaged(), inbound())),
-                of("unmanaged-vhd-linux", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")),
-                        linux(), unmanaged())),
-                of("unmanaged-vhd-linux-inbound", all(
-                        image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")), linux(), unmanaged(),
-                        inbound())),
                 // virtual machine options
                 of("linux-options", all(image(ubuntu()), linux(), t -> {
                     t.setSpotInstance(true);

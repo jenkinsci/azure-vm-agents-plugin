@@ -33,7 +33,6 @@ jenkins:
               - diskSize: 10
                 diskCache: "ReadWrite"
                 storageAccountType: "Premium_LRS"
-            diskType: "managed"
             doNotUseMachineIfInitFails: true
             enableMSI: true
             enableUAMI: false

@@ -112,10 +112,6 @@
     <f:dropdownDescriptorSelector title="${%Storage_Account_Name}" field="storageAccount"
                                   default="${descriptor.defaultStorageAccount}"/>
 
-    <f:entry title="${%Disk_Type}" field="diskType" help="/plugin/azure-vm-agents/help-diskType.html">
-      <f:select/>
-    </f:entry>
-
     <f:entry title="${%OS_Disk_Type}" field="osDiskStorageAccountType"
              description="${%OS_Disk_Type_description}">
       <f:select/>
