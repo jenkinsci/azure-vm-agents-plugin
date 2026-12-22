@@ -48,6 +48,21 @@ class PoolRetentionTimeTest {
     }
 
     @Test
+    void busyAgentOfAChangedTemplateIsRetired() {
+        AzureVMComputer computer = busyComputer(1);
+
+        AzureVMCloudPoolRetentionStrategy.retireForChangedTemplate(computer);
+
+        verify(computer).setAcceptingTasks(false);
+        verify(computer.getNode()).retire(any());
+
+        AzureVMComputer takenOffline = busyComputer(1);
+        when(takenOffline.isSetOfflineByUser()).thenReturn(true);
+        AzureVMCloudPoolRetentionStrategy.retireForChangedTemplate(takenOffline);
+        verify(takenOffline.getNode(), never()).retire(any());
+    }
+
+    @Test
     void agentAUserTookOfflineIsKeptForThem() {
         AzureVMComputer computer = busyComputer(25);
         when(computer.isSetOfflineByUser()).thenReturn(true);
