@@ -76,6 +76,22 @@ class AgentStateAfterRestartTest {
     }
 
     @Test
+    void anAgentRestartedWhileItsVMStartsIsStoppedAgain(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        agent.getTemplate().setShutdownOnIdle(true);
+        agent.setEligibleForReuse(true);
+
+        // in the order the reuse of a stopped agent does it: kept from clean up while its VM starts
+        agent.blockCleanUpAction();
+        agent.setEligibleForReuse(false);
+        assertThat(agent.isCleanUpBlocked(), is(true));
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.SHUTDOWN));
+        assertThat(AzureVMCloudBaseRetentionStrategy.needsShutdownAfterRestart(reloaded), is(true));
+    }
+
+    @Test
     void startedAgentIsNoLongerReusableAfterARestart(JenkinsRule j) throws Exception {
         AzureVMAgent agent = agent(j);
         agent.setCleanUpAction(CleanUpAction.SHUTDOWN, Messages._Idle_Timeout_Shutdown());
@@ -120,7 +136,8 @@ class AgentStateAfterRestartTest {
         // what deleting an idle pool agent or an evicted spot agent does
         agent.retire(Messages._Idle_Timeout_Delete());
         agent.blockCleanUpAction();
-        agent.setEligibleForReuse(true);
+        // saved while blocked, as the node may be by anything else that saves it
+        j.jenkins.updateNode(agent);
 
         AzureVMAgent reloaded = restart(j);
 
