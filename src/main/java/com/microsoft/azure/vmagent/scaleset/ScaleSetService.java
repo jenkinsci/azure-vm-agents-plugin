@@ -31,6 +31,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -298,6 +300,14 @@ public class ScaleSetService {
         }
     }
 
+    /** Printed by the start script, followed by the init script's exit code. */
+    static final String EXIT_MARKER = "jenkins-init-script-exit=";
+
+    private static final Pattern EXIT_CODE = Pattern.compile(Pattern.quote(EXIT_MARKER) + "(-?\\d+)");
+
+    /** How much of the output of a failed init script goes in the error. */
+    private static final int OUTPUT_LINES = 20;
+
     /**
      * The script that Run Command runs to start an inbound agent: it writes the template's init script to a file
      * and runs it with the Jenkins URL, the agent's name and its secret as arguments, as the custom script extension
@@ -315,13 +325,44 @@ public class ScaleSetService {
                     "$script = Join-Path $env:TEMP 'jenkins-agent-init.ps1'",
                     "[System.IO.File]::WriteAllBytes($script, [System.Convert]::FromBase64String('" + encoded + "'))",
                     "& powershell.exe -ExecutionPolicy Unrestricted -File $script " + powerShellQuote(jenkinsUrl)
-                            + " " + powerShellQuote(agentName) + " " + powerShellQuote(secret));
+                            + " " + powerShellQuote(agentName) + " " + powerShellQuote(secret),
+                    "Write-Output ('" + EXIT_MARKER + "' + $LASTEXITCODE)");
         }
         return List.of(
                 "set -e",
                 "script=$(mktemp /tmp/jenkins-agent-init.XXXXXX)",
                 "echo '" + encoded + "' | base64 -d > \"$script\"",
-                "bash \"$script\" " + shellQuote(jenkinsUrl) + " " + shellQuote(agentName) + " " + shellQuote(secret));
+                "rc=0",
+                "bash \"$script\" " + shellQuote(jenkinsUrl) + " " + shellQuote(agentName) + " " + shellQuote(secret)
+                        + " || rc=$?",
+                "echo " + EXIT_MARKER + "$rc");
+    }
+
+    /**
+     * Checks that the init script run by {@link #inboundStartScript} succeeded. Run Command reports success whatever
+     * the script's exit code, so the start script prints it last, where it is always in the output Run Command
+     * returns.
+     *
+     * @param output what Run Command returned
+     * @param secret the agent's secret, hidden in the error in case the script printed it
+     * @throws AzureCloudException if the script failed, or didn't report its exit code
+     */
+    public static void checkInitScript(String output, String secret) throws AzureCloudException {
+        String text = output == null ? "" : output;
+        Matcher matcher = EXIT_CODE.matcher(text);
+        String exitCode = null;
+        while (matcher.find()) {
+            exitCode = matcher.group(1);
+        }
+        if ("0".equals(exitCode)) {
+            return;
+        }
+        String visible = secret == null || secret.isEmpty() ? text : text.replace(secret, "****");
+        List<String> lines = visible.lines().toList();
+        String tail = String.join("\n", lines.subList(Math.max(0, lines.size() - OUTPUT_LINES), lines.size()));
+        throw AzureCloudException.create((exitCode == null
+                ? "The init script did not finish"
+                : "The init script failed with exit code " + exitCode) + ". Its output ended with:\n" + tail);
     }
 
     private static String shellQuote(String value) {

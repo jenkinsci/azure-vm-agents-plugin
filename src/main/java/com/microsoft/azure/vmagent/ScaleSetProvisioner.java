@@ -195,7 +195,10 @@ class ScaleSetProvisioner {
         String secret = JnlpAgentReceiver.SLAVE_SECRET.mac(agent.getNodeName());
         String output = service().runScript(instance, osType, ScaleSetService.inboundStartScript(osType,
                 InitScriptFetcher.templateScript(template), jenkinsUrl, agent.getNodeName(), secret));
-        LOGGER.log(Level.FINE, "The init script of {0} ran:\n{1}", new Object[]{agent.getNodeName(), output});
+        LOGGER.log(Level.FINE, "The init script of {0} ran:\n{1}",
+                new Object[]{agent.getNodeName(), output.replace(secret, "****")});
+        // fail now rather than wait for an agent that a failed script didn't start
+        ScaleSetService.checkInitScript(output, secret);
         cloud.waitUntilJNLPNodeIsOnline(agent);
     }
 

@@ -303,8 +303,9 @@ class ScaleSetServiceTest {
                 "https://jenkins.example.com/", "agents_3", "abc123");
 
         assertThat(decodedScript(script), is(init));
-        assertThat(script.get(script.size() - 1),
-                is("bash \"$script\" 'https://jenkins.example.com/' 'agents_3' 'abc123'"));
+        assertThat(script.get(script.size() - 2),
+                is("bash \"$script\" 'https://jenkins.example.com/' 'agents_3' 'abc123' || rc=$?"));
+        assertThat(script.get(script.size() - 1), is("echo jenkins-init-script-exit=$rc"));
     }
 
     @Test
@@ -315,7 +316,35 @@ class ScaleSetServiceTest {
                 "https://jenkins.example.com/", "it's", "abc123");
 
         assertThat(decodedScript(script), is(init));
-        assertThat(script.get(script.size() - 1), is("& powershell.exe -ExecutionPolicy Unrestricted -File $script "
+        assertThat(script.get(script.size() - 2), is("& powershell.exe -ExecutionPolicy Unrestricted -File $script "
                 + "'https://jenkins.example.com/' 'it''s' 'abc123'"));
+        assertThat(script.get(script.size() - 1), is("Write-Output ('jenkins-init-script-exit=' + $LASTEXITCODE)"));
+    }
+
+    @Test
+    void anInitScriptThatExitedWithZeroSucceeded() throws AzureCloudException {
+        ScaleSetService.checkInitScript("ProvisioningState/succeeded: Enable succeeded: \n[stdout]\nstarted\n"
+                + "jenkins-init-script-exit=0\n\n[stderr]\n", "abc123");
+    }
+
+    @Test
+    void anInitScriptThatFailedIsReportedWithItsOutputAndWithoutTheSecret() {
+        AzureCloudException e = assertThrows(AzureCloudException.class, () -> ScaleSetService.checkInitScript(
+                "ProvisioningState/succeeded: Enable succeeded: \n[stdout]\n+ echo abc123\nabc123\n"
+                        + "jenkins-init-script-exit=22\n\n[stderr]\ncurl: (22) The requested URL returned error: 404\n",
+                "abc123"));
+
+        assertThat(e.getMessage(), containsString("failed with exit code 22"));
+        assertThat(e.getMessage(), containsString("curl: (22) The requested URL returned error: 404"));
+        assertThat(e.getMessage(), containsString("+ echo ****"));
+        assertThat(e.getMessage().contains("abc123"), is(false));
+    }
+
+    @Test
+    void anInitScriptThatDidNotReportItsExitCodeFailed() {
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> ScaleSetService.checkInitScript("ProvisioningState/succeeded: Enable succeeded: \n", "abc123"));
+
+        assertThat(e.getMessage(), containsString("did not finish"));
     }
 }

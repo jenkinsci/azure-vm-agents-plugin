@@ -28,8 +28,10 @@ import com.azure.resourcemanager.compute.ComputeManager;
 import com.azure.resourcemanager.compute.fluent.ComputeManagementClient;
 import com.azure.resourcemanager.compute.fluent.VirtualMachineScaleSetsClient;
 import com.azure.resourcemanager.compute.fluent.models.VirtualMachineScaleSetInner;
+import com.azure.resourcemanager.compute.models.InstanceViewStatus;
 import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
 import com.azure.resourcemanager.compute.models.RunCommandInput;
+import com.azure.resourcemanager.compute.models.RunCommandResult;
 import com.azure.resourcemanager.compute.models.Sku;
 import com.azure.resourcemanager.compute.models.VirtualMachineScaleSet;
 import com.azure.resourcemanager.compute.models.VirtualMachineScaleSetVM;
@@ -199,11 +201,33 @@ class ScaleSetProvisionerTest {
         assertThat(agent.getInitScript(), is("echo started"));
     }
 
+    private void runCommandOutputs(String stdout) {
+        RunCommandResult result = mock(RunCommandResult.class);
+        when(result.value()).thenReturn(List.of(new InstanceViewStatus().withCode("ProvisioningState/succeeded")
+                .withMessage("Enable succeeded: \n[stdout]\n" + stdout + "\n[stderr]\n")));
+        when(azure.virtualMachineScaleSets().runCommandInVMInstance(anyString(), anyString(), anyString(), any()))
+                .thenReturn(result);
+    }
+
+    @Test
+    void inboundAgentsAreNotWaitedForWhenTheirInitScriptFails() throws Exception {
+        AzureVMAgent agent = ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
+                instance("4"), new ScaleSetService.InstanceDetails("10.0.0.7", OperatingSystemTypes.LINUX));
+        runCommandOutputs("jenkins-init-script-exit=1");
+
+        AzureCloudException e = assertThrows(AzureCloudException.class, () -> new ScaleSetProvisioner(cloud, template,
+                registry).connect(agent, instance("4"), OperatingSystemTypes.LINUX));
+
+        assertThat(e.getMessage(), containsString("failed with exit code 1"));
+        verify(cloud, never()).waitUntilJNLPNodeIsOnline(any());
+    }
+
     @Test
     void inboundAgentsAreStartedWithRunCommandWithTheirSecret() throws Exception {
         AzureVMAgent agent = ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
                 instance("4"), new ScaleSetService.InstanceDetails("10.0.0.7", OperatingSystemTypes.LINUX));
         doNothing().when(cloud).waitUntilJNLPNodeIsOnline(any());
+        runCommandOutputs("started\njenkins-init-script-exit=0");
 
         new ScaleSetProvisioner(cloud, template, registry).connect(agent, instance("4"), OperatingSystemTypes.LINUX);
 
