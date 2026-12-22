@@ -1954,6 +1954,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         @POST
         // the form hides the warning for built-in images, which install Java
         public FormValidation doCheckInitScript(@QueryParameter String value) {
+            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
+                return FormValidation.ok();
+            }
             if (StringUtils.isBlank(value)) {
                 return FormValidation.okWithMarkup(Messages.Azure_GC_InitScript_Warn_Msg());
             }
