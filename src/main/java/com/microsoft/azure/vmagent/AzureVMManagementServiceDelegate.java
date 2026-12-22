@@ -1553,8 +1553,9 @@ public final class AzureVMManagementServiceDelegate {
      * @param vmName            Name of the VM.
      * @param resourceGroupName Resource group of the VM.
      * @return If the virtual machine exists
+     * @throws AzureCloudException if Azure could not be asked, rather than saying it doesn't exist
      */
-    private boolean virtualMachineExists(
+    boolean virtualMachineExists(
             String vmName,
             String resourceGroupName) throws AzureCloudException {
         LOGGER.log(Level.INFO, "Checking VM exists for {0}", vmName);
