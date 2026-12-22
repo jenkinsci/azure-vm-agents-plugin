@@ -3,6 +3,7 @@ package com.microsoft.azure.vmagent;
 import com.azure.resourcemanager.compute.models.DiskSkuTypes;
 import com.microsoft.azure.vmagent.disktype.DataDiskType;
 import com.microsoft.azure.vmagent.disktype.PerformanceDataDiskType;
+import com.microsoft.azure.vmagent.disktype.ZoneRedundantDataDiskType;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
 import hudson.model.Describable;
@@ -138,6 +139,14 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
      */
     public boolean isStandalone() {
         return hasPerformance() || hasSource();
+    }
+
+    /**
+     * @return whether the disk is kept in one availability zone, and so must be in the zone of a zonal VM; a
+     *     zone-redundant disk is regional and attaches to a VM in any zone
+     */
+    public boolean isZonal() {
+        return !(getDiskType() instanceof ZoneRedundantDataDiskType type && type.isZoneRedundant());
     }
 
     /**

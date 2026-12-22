@@ -766,6 +766,29 @@ class DeploymentTemplateTest {
     }
 
     @Test
+    void aZoneRedundantCopyOfASnapshotIsRegional() throws Exception {
+        DataDisk cache = new DataDisk(0, null, "Premium_ZRS");
+        cache.setSourceResourceId("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache");
+
+        ObjectNode disk = diskResource(DeploymentTemplate.build(
+                templateWithDisk(cache, new AvailabilityZone("1")), inputs()));
+        assertThat(disk.path("sku").path("name").asText(), is("Premium_ZRS"));
+        // Azure refuses zones for a zone-redundant disk, which attaches to a VM in any zone
+        assertThat(disk.has("zones"), is(false));
+        assertDoesNotThrow(() -> DeploymentTemplate.verifyDataDisks(
+                templateWithDisk(cache, new AvailabilityZone(AvailabilityZone.AZURE_SELECTED))));
+    }
+
+    private static ObjectNode diskResource(DeploymentTemplate.Deployment deployment) {
+        for (JsonNode resource : deployment.template().path("resources")) {
+            if ("Microsoft.Compute/disks".equals(resource.path("type").asText())) {
+                return (ObjectNode) resource;
+            }
+        }
+        throw new AssertionError("no disk resource");
+    }
+
+    @Test
     void rejectsPremiumV2DisksThatCopyASnapshotOutsideAZone() {
         DataDisk cache = new DataDisk(0, null, "PremiumV2_LRS");
         cache.setSourceResourceId("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache");

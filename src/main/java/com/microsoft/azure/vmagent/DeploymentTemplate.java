@@ -831,7 +831,8 @@ final class DeploymentTemplate {
                 }
             }
         }
-        if (!standaloneDataDisks().isEmpty() && AvailabilityZone.AZURE_SELECTED.equals(vmZone())) {
+        if (AvailabilityZone.AZURE_SELECTED.equals(vmZone())
+                && standaloneDataDisks().stream().anyMatch(i -> template.getDataDisks().get(i).isZonal())) {
             // the disks are created before Azure picks the VM's zone, so they can't be put in it
             throw AzureCloudException.create("Data disks that set their IOPS or throughput, or copy a snapshot or"
                     + " disk, need the template to use a specific availability zone, not one chosen by Azure");
@@ -872,8 +873,8 @@ final class DeploymentTemplate {
             ObjectNode disk = resource("Microsoft.Compute/disks", DISK_API_VERSION, "[" + dataDiskName(i) + "]",
                     true);
             disk.putObject("sku").put("name", dataDisk.getDiskType().getSku());
-            // a zonal VM can only attach disks in its zone
-            if (vmZone != null) {
+            // a zonal VM can only attach disks in its zone, or regional zone-redundant ones, which have no zones
+            if (vmZone != null && dataDisk.isZonal()) {
                 disk.putArray("zones").add(vmZone);
             }
             ObjectNode diskProperties = disk.putObject("properties");
