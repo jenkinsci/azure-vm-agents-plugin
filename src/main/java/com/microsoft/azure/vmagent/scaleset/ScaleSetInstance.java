@@ -14,6 +14,9 @@ public final class ScaleSetInstance implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /** How much of the ID of the instance's VM is in the name of its agent. */
+    private static final int VM_ID_LENGTH = 8;
+
     private final String resourceGroup;
 
     private final String scaleSetName;
@@ -86,11 +89,19 @@ public final class ScaleSetInstance implements Serializable {
     }
 
     /**
-     * @return the name of the agent on the instance, which is also the name Azure gives the instance: the name of
-     *     the scale set, an underscore and the instance ID
+     * @return the name Azure gives the instance: the name of the scale set, an underscore and the instance ID
+     */
+    public String getInstanceName() {
+        return scaleSetName + "_" + instanceId;
+    }
+
+    /**
+     * @return the name of the agent on the instance: the instance's name, and the start of the ID of its VM, so that
+     *     an agent of a VM given the instance ID of a deleted one has a name, and an inbound secret, of its own
      */
     public String getAgentName() {
-        return scaleSetName + "_" + instanceId;
+        return vmId == null ? getInstanceName()
+                : getInstanceName() + "-" + vmId.substring(0, Math.min(VM_ID_LENGTH, vmId.length()));
     }
 
     /**
@@ -118,6 +129,6 @@ public final class ScaleSetInstance implements Serializable {
 
     @Override
     public String toString() {
-        return resourceGroup + "/" + getAgentName();
+        return resourceGroup + "/" + getInstanceName();
     }
 }

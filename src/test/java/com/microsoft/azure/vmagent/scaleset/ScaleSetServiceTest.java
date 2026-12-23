@@ -177,6 +177,11 @@ class ScaleSetServiceTest {
                 anyBoolean());
 
         ScaleSetInstance current = new ScaleSetInstance(null, null, "vmss-rg", "agents", "1", "vm-b");
+        // whose agent has a name, and so an inbound secret, of its own
+        assertThat(new ScaleSetInstance(null, null, "vmss-rg", "agents", "1",
+                "3f2a9c1b-4d5e-6f70-8192-a3b4c5d6e7f8").getAgentName(), is("agents_1-3f2a9c1b"));
+        assertThat(current.getAgentName(), is("agents_1-vm-b"));
+        assertThat(deleted.getAgentName(), is("agents_1-vm-a"));
         assertThat(service.exists(current), is(true));
         service.deleteInstance(current);
         verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("1"), false);
