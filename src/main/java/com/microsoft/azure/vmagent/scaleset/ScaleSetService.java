@@ -211,7 +211,8 @@ public class ScaleSetService {
      * @return whether the VM is the instance's, rather than one Azure gave its instance ID to after it was deleted
      */
     static boolean isVmOf(VirtualMachineScaleSetVM vm, ScaleSetInstance instance) {
-        return instance.getVmId() == null || instance.getVmId().equals(recordedVmId(vm));
+        String vmId = instance.getVmId();
+        return vmId == null || vmId.equals(recordedVmId(vm));
     }
 
     /**
