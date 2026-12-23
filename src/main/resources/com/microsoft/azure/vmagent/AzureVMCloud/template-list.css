@@ -139,3 +139,43 @@
     aspect-ratio: 1;
   }
 }
+
+/* the operating system before the name, in place of the icon's own column on narrow screens */
+.azure-vm-template-card__os {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .azure-vm-template-card {
+    gap: 0.625rem;
+  }
+
+  .azure-vm-template-card__icon {
+    display: none;
+  }
+
+  .azure-vm-template-card__os {
+    display: inline-flex;
+    margin-right: -0.25rem;
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+
+  /* in the top corner, so that only the title makes room for them */
+  .azure-vm-template-card {
+    position: relative;
+  }
+
+  .azure-vm-template-card__title {
+    padding-right: 4.5rem;
+  }
+
+  .azure-vm-template-card__controls {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+  }
+}

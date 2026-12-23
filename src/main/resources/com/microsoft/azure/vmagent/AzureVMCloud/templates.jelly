@@ -50,6 +50,10 @@
                 </div>
                 <div class="azure-vm-template-card__inner">
                   <div class="azure-vm-template-card__title">
+                    <span class="azure-vm-template-card__os">
+                      <l:icon src="${windows ? 'symbol-logo-windows' : 'symbol-logo-tux'} plugin-ionicons-api"
+                              tooltip="${template.osType}"/>
+                    </span>
                     <a href="${templateUrl}">${template.templateName}</a>
                     <j:choose>
                       <j:when test="${template.templateDisabled}">
