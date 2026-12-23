@@ -28,7 +28,7 @@ operating system are now only shown for that operating system.
   waiting for the back-off.
 * The list of agent templates shows each template as a card, with its description, labels, operating system, image,
   VM size, location and status, and why it is failing when it is.
-* The templates can be reordered from the list, by dragging them or from their menus. Agents come from the first
+* The templates can be reordered from the list, by dragging them. Agents come from the first
   template that has the job's label and can provision, so the order says which templates are fallbacks.
 * "Verify template" has its own section at the end of the page.
 * An empty initialization script offers sample scripts, the same ones as in `docs/init-scripts`.

@@ -96,23 +96,6 @@
                   <l:isAdmin>
                     <l:overflowButton clazz="jenkins-button--tertiary">
                       <dd:custom>
-                        <button type="button" class="jenkins-dropdown__item" data-azure-vm-move="up"
-                                data-template="${template.templateName}">
-                          <div class="jenkins-dropdown__item__icon">
-                            <l:icon src="symbol-arrow-up-outline plugin-ionicons-api"/>
-                          </div>
-                          ${%Move up}
-                        </button>
-                        <button type="button" class="jenkins-dropdown__item" data-azure-vm-move="down"
-                                data-template="${template.templateName}">
-                          <div class="jenkins-dropdown__item__icon">
-                            <l:icon src="symbol-arrow-down-outline plugin-ionicons-api"/>
-                          </div>
-                          ${%Move down}
-                        </button>
-                      </dd:custom>
-                      <dd:separator/>
-                      <dd:custom>
                         <l:confirmationLink class="jenkins-dropdown__item jenkins-!-destructive-color"
                                             href="${templateUrl}doDelete"
                                             title="${%Delete agent template}"
