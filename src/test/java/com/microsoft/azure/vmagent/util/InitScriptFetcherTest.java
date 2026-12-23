@@ -178,6 +178,21 @@ class InitScriptFetcherTest {
     }
 
     @Test
+    void theClientIsShutDownOnceTheScriptIsFetched(JenkinsRule j) throws Exception {
+        HttpServer server = server("echo hello".getBytes(StandardCharsets.UTF_8));
+        java.net.http.HttpClient client = InitScriptFetcher.client();
+        try (var fetcher = org.mockito.Mockito.mockStatic(InitScriptFetcher.class,
+                org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            fetcher.when(InitScriptFetcher::client).thenReturn(client);
+            assertThat(InitScriptFetcher.fetch("http://127.0.0.1:" + server.getAddress().getPort() + "/init.sh",
+                    null), is("echo hello"));
+        } finally {
+            server.stop(0);
+        }
+        assertThat(client.awaitTermination(java.time.Duration.ofSeconds(5)), is(true));
+    }
+
+    @Test
     void redirectsAreFollowed(JenkinsRule j) throws Exception {
         HttpServer server = server("echo moved".getBytes(StandardCharsets.UTF_8));
         server.createContext("/old.sh", exchange -> {

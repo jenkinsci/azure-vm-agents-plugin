@@ -73,7 +73,15 @@ public final class InitScriptFetcher {
                     + " Jenkins's HTTP proxy has a user name and password, and Java then doesn't send other"
                     + " credentials");
         }
-        HttpRequest request = request(uri, credentials);
+        try {
+            return fetch(client, request(uri, credentials), url);
+        } finally {
+            // all of the response has been read, or given up on: its threads and connections are not needed
+            client.shutdownNow();
+        }
+    }
+
+    private static String fetch(HttpClient client, HttpRequest request, String url) throws IOException {
         try {
             HttpResponse<InputStream> response;
             try {
