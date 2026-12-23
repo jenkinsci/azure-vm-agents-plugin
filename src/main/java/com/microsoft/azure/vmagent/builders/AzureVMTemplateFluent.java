@@ -126,7 +126,8 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
     }
 
     public T withStorageAccount(AzureStorageAccount storageAccount) {
-        this.storageAccount = storageAccount;
+        // a copy, so that changing it does not change the template it came from
+        this.storageAccount = storageAccount == null ? null : storageAccount.copy();
         return (T) this;
     }
 

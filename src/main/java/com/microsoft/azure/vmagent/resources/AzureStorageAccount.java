@@ -27,6 +27,13 @@ public abstract class AzureStorageAccount extends AbstractDescribableImpl<AzureS
     public abstract String getName();
 
     /**
+     * @return a copy of the storage account, so that changing one does not change the other
+     */
+    public AzureStorageAccount copy() {
+        return (AzureStorageAccount) Jenkins.XSTREAM2.fromXML(Jenkins.XSTREAM2.toXML(this));
+    }
+
+    /**
      * @return whether to access the storage account with the template's user assigned managed identity
      */
     public boolean isUseEntraId() {

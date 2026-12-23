@@ -118,8 +118,8 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setLabels(fluent.getLabels());
         azureVMAgentTemplate.setStorageAccountType(fluent.getStorageAccountType());
         // a copy for each template built, so that they do not share it
-        azureVMAgentTemplate.setStorageAccount((AzureStorageAccount) Jenkins.XSTREAM2.fromXML(
-                Jenkins.XSTREAM2.toXML(fluent.getStorageAccount())));
+        AzureStorageAccount storageAccount = fluent.getStorageAccount();
+        azureVMAgentTemplate.setStorageAccount(storageAccount == null ? null : storageAccount.copy());
         azureVMAgentTemplate.setNoOfParallelJobs(NumberUtils.toInt(advanced.getNoOfParallelJobs(), 1));
         azureVMAgentTemplate.setUsageMode(fluent.getUsageMode());
         azureVMAgentTemplate.setLauncher(launcher);

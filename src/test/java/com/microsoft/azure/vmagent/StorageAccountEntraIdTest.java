@@ -52,4 +52,18 @@ class StorageAccountEntraIdTest {
         // a copy of its own
         assertThat(copy.getStorageAccount(), not(sameInstance(account)));
     }
+
+    @Test
+    void changingTheAccountOfACopyBeingBuiltLeavesTheTemplate(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate("pool", "UK South", "Standard_D2s_v5", "creds",
+                new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        ExistingStorageAccount account = new ExistingStorageAccount("scripts");
+        account.setUseEntraId(true);
+        template.setStorageAccount(account);
+
+        AzureVMTemplateBuilder builder = new AzureVMTemplateBuilder(template);
+        builder.getStorageAccount().setUseEntraId(false);
+        assertThat(template.isUseEntraIdForStorageAccount(), is(true));
+        assertThat(builder.build().isUseEntraIdForStorageAccount(), is(false));
+    }
 }
