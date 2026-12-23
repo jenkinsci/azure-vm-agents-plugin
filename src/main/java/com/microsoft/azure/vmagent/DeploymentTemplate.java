@@ -451,6 +451,10 @@ final class DeploymentTemplate {
         networkInterface.put("id", "[resourceId('Microsoft.Network/networkInterfaces', " + NIC_NAME + ")]");
         networkInterface.putObject("properties").put("deleteOption", "Delete");
         putSecurityProfile(vmProperties);
+        if (template.isBootDiagnostics()) {
+            // without a storage URI, Azure keeps the serial log and screenshot in storage it manages
+            vmProperties.putObject("diagnosticsProfile").putObject("bootDiagnostics").put("enabled", true);
+        }
         putAvailability(vm, vmProperties);
         if (template.isSpotInstance()) {
             vmProperties.put("priority", "Spot");

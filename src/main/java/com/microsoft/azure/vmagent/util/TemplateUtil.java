@@ -58,6 +58,7 @@ public final class TemplateUtil {
                 && same(a.getJvmOptions(), b.getJvmOptions())
                 && a.getNoOfParallelJobs() == b.getNoOfParallelJobs()
                 && a.isTemplateDisabled() == b.isTemplateDisabled()
+                && a.isBootDiagnostics() == b.isBootDiagnostics()
                 && Objects.equals(a.getScaleSet(), b.getScaleSet());
     }
 

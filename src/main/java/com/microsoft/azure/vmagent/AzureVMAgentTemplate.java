@@ -307,6 +307,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean trustedLaunch;
 
+    private boolean bootDiagnostics; // serial log and screenshot kept in storage Azure manages
+
     private AzureOSConfiguration operatingSystem;
 
     /**
@@ -707,6 +709,14 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @DataBoundSetter
     public void setTrustedLaunch(boolean trustedLaunch) {
         this.trustedLaunch = trustedLaunch;
+    }
+
+    public boolean isBootDiagnostics() {
+        return bootDiagnostics;
+    }
+
+    @DataBoundSetter public void setBootDiagnostics(boolean bootDiagnostics) {
+        this.bootDiagnostics = bootDiagnostics;
     }
 
     /**

@@ -116,6 +116,7 @@ class AdvancedConfigAsCodeTest {
         assertThat(always.getDays(), nullValue());
 
         assertThat(template.isShutdownOnIdle(), is(false));
+        assertThat(template.isBootDiagnostics(), is(true));
 
         assertThat(template.getStorageAccountNameReferenceType(), is("new"));
         assertThat(template.getStorageAccountType(), is("Premium_LRS"));
