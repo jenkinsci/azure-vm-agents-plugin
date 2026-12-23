@@ -297,4 +297,7 @@ For scripts and plugins using the Java API:
 ### Downgrading
 
 After a template is saved in the new format, older versions of the plugin do not read its operating system
-specific settings, its image, its storage account or the cloud's resource group. Back up `$JENKINS_HOME/config.xml` before upgrading if you might need to downgrade.
+specific settings, its image, its storage account or the cloud's resource group. Agents keep a copy of their
+template in `$JENKINS_HOME/nodes/<agent>/config.xml`, saved in the new format too, so restoring the global
+`config.xml` is not enough. Back up the whole `$JENKINS_HOME`, or at least `config.xml` and the `nodes` directory,
+before upgrading if you might need to downgrade, and restore both together.
