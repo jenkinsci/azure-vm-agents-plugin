@@ -468,6 +468,31 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         cleanVMs(new ExecutionEngine());
     }
 
+    /**
+     * Runs the clean up action of an agent, as it is when the task runs, which can be after the agent was queued.
+     */
+    static Callable<Void> cleanUpTask(AzureVMAgent agentNode, Level level) {
+        return () -> {
+            Computer computer = agentNode.toComputer();
+            if (computer != null && !computer.isIdle()) {
+                // such as an agent started again for a build since it was queued
+                LOGGER.log(level, "Leaving {0}, which is running a build", agentNode.getDisplayName());
+            } else if (agentNode.getCleanUpAction() == CleanUpAction.DELETE) {
+                LOGGER.log(level, "Deleting {0}", agentNode.getDisplayName());
+                agentNode.deprovision(agentNode.getCleanUpReason());
+            } else if (agentNode.getCleanUpAction() == CleanUpAction.SHUTDOWN) {
+                LOGGER.log(level, "Shutting down {0}", agentNode.getDisplayName());
+                // kept from the clean up once shut down, so that it isn't deleted
+                agentNode.shutdownAndBlockCleanUp(agentNode.getCleanUpReason());
+            } else {
+                // changed since the agent was queued, such as by a stopped agent being started again
+                LOGGER.log(level, "Leaving {0}, whose clean up action is now {1}",
+                        new Object[]{agentNode.getDisplayName(), agentNode.getCleanUpAction()});
+            }
+            return null;
+        };
+    }
+
     private void cleanVMs(ExecutionEngine executionEngine) {
         LOGGER.log(getNormalLoggingLevel(), "Beginning");
         for (Computer computer : Jenkins.get().getComputers()) {
@@ -524,22 +549,7 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
 
                 // Machine exists but is in either DELETE or SHUTDOWN state.
                 // Execute that action.
-                Callable<Void> task = () -> {
-                    // Depending on the cleanup action, run the appropriate
-                    if (agentNode.getCleanUpAction() == CleanUpAction.DELETE) {
-                        LOGGER.log(getNormalLoggingLevel(), "Deleting {0}", agentNode.getDisplayName());
-                        agentNode.deprovision(agentNode.getCleanUpReason());
-                    } else if (agentNode.getCleanUpAction() == CleanUpAction.SHUTDOWN) {
-                        LOGGER.log(getNormalLoggingLevel(), "Shutting down {0}", agentNode.getDisplayName());
-                        // kept from the clean up once shut down, so that it isn't deleted
-                        agentNode.shutdownAndBlockCleanUp(agentNode.getCleanUpReason());
-                    } else {
-                        // changed since the agent was queued, such as by a stopped agent being started again
-                        LOGGER.log(getNormalLoggingLevel(), "Leaving {0}, whose clean up action is now {1}",
-                                new Object[]{agentNode.getDisplayName(), agentNode.getCleanUpAction()});
-                    }
-                    return null;
-                };
+                Callable<Void> task = cleanUpTask(agentNode, getNormalLoggingLevel());
 
                 try {
                     final int maxRetries = 3;

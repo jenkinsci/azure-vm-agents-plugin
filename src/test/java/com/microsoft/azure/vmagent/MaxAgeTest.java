@@ -94,4 +94,20 @@ class MaxAgeTest {
         verify(agent).shutdownAndBlockCleanUp(any());
         verify(agent, never()).blockCleanUpAction();
     }
+
+    @Test
+    void aQueuedCleanUpLeavesAnAgentThatTookABuildSinceItWasQueued() throws Exception {
+        AzureVMAgent agent = mock(AzureVMAgent.class);
+        AzureVMComputer computer = mock(AzureVMComputer.class);
+        when(agent.toComputer()).thenReturn(computer);
+        when(agent.getCleanUpAction()).thenReturn(CleanUpAction.SHUTDOWN);
+        when(computer.isIdle()).thenReturn(false);
+
+        AzureVMAgentCleanUpTask.cleanUpTask(agent, java.util.logging.Level.FINE).call();
+        verify(agent, never()).shutdownAndBlockCleanUp(any());
+
+        when(computer.isIdle()).thenReturn(true);
+        AzureVMAgentCleanUpTask.cleanUpTask(agent, java.util.logging.Level.FINE).call();
+        verify(agent).shutdownAndBlockCleanUp(any());
+    }
 }
