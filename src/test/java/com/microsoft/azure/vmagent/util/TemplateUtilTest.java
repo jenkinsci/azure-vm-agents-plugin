@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.is;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.security.ConfidentialVM;
+import com.microsoft.azure.vmagent.security.TrustedLaunch;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.disktype.UltraDisk;
 import com.microsoft.azure.vmagent.image.AzureImage;
@@ -208,5 +209,26 @@ class TemplateUtilTest {
         assertThat(TemplateUtil.checkSame(stored, saved), is(true));
         ((ConfidentialVM) saved.getSecurityType()).setSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE);
         assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+    }
+
+    @Test
+    void aTrustedLaunchVMIsNotAStandardVM(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate standard = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        AzureVMAgentTemplate trusted = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        trusted.setSecurityType(new TrustedLaunch());
+        AzureVMAgentTemplate alsoTrusted = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        alsoTrusted.setSecurityType(new TrustedLaunch());
+
+        assertThat(TemplateUtil.checkSame(standard, trusted), is(false));
+        assertThat(TemplateUtil.checkSame(trusted, standard), is(false));
+        assertThat(TemplateUtil.checkSame(trusted, alsoTrusted), is(true));
+
+        // a stopped VM isn't started again for a template with another security type
+        assertThat(TemplateUtil.canStartAgainFor(standard, trusted), is(false));
+        assertThat(TemplateUtil.canStartAgainFor(trusted, standard), is(false));
+        assertThat(TemplateUtil.canStartAgainFor(trusted, alsoTrusted), is(true));
+        // a VM whose template isn't known was a standard VM
+        assertThat(TemplateUtil.canStartAgainFor(null, trusted), is(false));
+        assertThat(TemplateUtil.canStartAgainFor(null, standard), is(true));
     }
 }
