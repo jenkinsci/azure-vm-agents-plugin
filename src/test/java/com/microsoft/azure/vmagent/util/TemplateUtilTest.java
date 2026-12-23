@@ -106,6 +106,14 @@ class TemplateUtilTest {
         assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
         deployedWith.setOsDisk(new EphemeralOSDisk());
         assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+
+        // nor the type it has from the storage account
+        deployedWith.setOsDisk(new ManagedOSDisk());
+        template.setOsDisk(new ManagedOSDisk());
+        template.setStorageAccountType("Premium_LRS");
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
+        deployedWith.setStorageAccountType("Premium_LRS");
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
     }
 
     @Test

@@ -87,6 +87,10 @@ public final class TemplateUtil {
                 // which decide how its OS disk is encrypted, and which starting it doesn't change, like the disk itself
                 && (deployedWith != null && deployedWith.isEncryptionAtHost()) == template.isEncryptionAtHost()
                 && osDisk(deployedWith).equals(osDisk(template))
+                // a managed disk without a type of its own has the one of the template's storage account
+                && (deployedWith == null || template.hasEphemeralOSDisk()
+                        || deployedWith.getEffectiveOsDiskStorageAccountType().equals(
+                                template.getEffectiveOsDiskStorageAccountType()))
                 // a VM that isn't confidential, or is less so, is not one of a template's confidential VMs
                 && Objects.equals(confidential, template.getConfidentialVM());
     }
