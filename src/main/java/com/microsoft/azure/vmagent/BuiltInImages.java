@@ -32,12 +32,10 @@ public final class BuiltInImages {
      * {@link Constants}, such as {@link Constants#DEFAULT_IMAGE_PUBLISHER}. Looking up a null image gives null.
      */
     public static final Map<String, Map<String, String>> PROPERTIES = nullTolerant(Map.of(
-            Constants.WINDOWS_SERVER_2016, windows("2016-Datacenter", "2016-Datacenter-with-Containers"),
-            Constants.WINDOWS_SERVER_2019, windows("2019-Datacenter", "2019-Datacenter-with-Containers"),
-            Constants.WINDOWS_SERVER_2022, windows("2022-datacenter-azure-edition-core",
-                    "2022-datacenter-azure-edition-core"),
-            Constants.WINDOWS_SERVER_2025, windows("2025-datacenter-azure-edition-core",
-                    "2025-datacenter-azure-edition-core"),
+            Constants.WINDOWS_SERVER_2016, windows("2016-Datacenter"),
+            Constants.WINDOWS_SERVER_2019, windows("2019-Datacenter"),
+            Constants.WINDOWS_SERVER_2022, windows("2022-datacenter-azure-edition-core"),
+            Constants.WINDOWS_SERVER_2025, windows("2025-datacenter-azure-edition-core"),
             Constants.UBUNTU_2204_LTS, ubuntu("0001-com-ubuntu-server-jammy", "22_04-lts-gen2"),
             Constants.UBUNTU_2404_LTS, ubuntu("ubuntu-24_04-lts", "server"),
             Constants.UBUNTU_2604_LTS, ubuntu("ubuntu-26_04-lts", "server")));
@@ -54,21 +52,26 @@ public final class BuiltInImages {
         return Collections.unmodifiableMap(new HashMap<>(map));
     }
 
-    private static Map<String, String> windows(String sku, String dockerSku) {
-        return image("MicrosoftWindowsServer", "WindowsServer", sku, dockerSku, Constants.OS_TYPE_WINDOWS);
+    /**
+     * Docker is not offered on Windows: the images that came with it are no longer published, and installing it
+     * needs the Containers feature and a restart.
+     */
+    private static Map<String, String> windows(String sku) {
+        return image("MicrosoftWindowsServer", "WindowsServer", sku, Constants.OS_TYPE_WINDOWS);
     }
 
+    /**
+     * Docker is installed on Ubuntu by a script, see {@link #TOOL_SCRIPTS}.
+     */
     private static Map<String, String> ubuntu(String offer, String sku) {
-        return image("canonical", offer, sku, sku, Constants.OS_TYPE_LINUX);
+        return image("canonical", offer, sku, Constants.OS_TYPE_LINUX);
     }
 
-    private static Map<String, String> image(String publisher, String offer, String sku, String dockerSku,
-                                             String osType) {
+    private static Map<String, String> image(String publisher, String offer, String sku, String osType) {
         return Map.of(
                 Constants.DEFAULT_IMAGE_PUBLISHER, publisher,
                 Constants.DEFAULT_IMAGE_OFFER, offer,
                 Constants.DEFAULT_IMAGE_SKU, sku,
-                Constants.DEFAULT_DOCKER_IMAGE_SKU, dockerSku,
                 Constants.DEFAULT_IMAGE_VERSION, "latest",
                 Constants.DEFAULT_OS_TYPE, osType,
                 Constants.DEFAULT_LAUNCH_METHOD, Constants.LAUNCH_METHOD_SSH);

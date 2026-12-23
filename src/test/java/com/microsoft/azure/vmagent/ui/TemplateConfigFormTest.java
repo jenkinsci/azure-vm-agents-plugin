@@ -114,8 +114,14 @@ class TemplateConfigFormTest {
             imageType.setSelectedAttribute(imageType.getOptionByText("Built-in image"), true);
             wc.waitForBackgroundJavaScript(1000);
             HtmlSelect builtInImage = page.querySelector(".azure-vm-built-in-image select");
+            HtmlElement docker = page.querySelector(".azure-vm-built-in-image-docker");
+            builtInImage.setSelectedAttribute("Ubuntu 24.04 LTS", true);
+            wc.waitForBackgroundJavaScript(1000);
+            assertThat(docker.hasAttribute("hidden"), is(false));
             builtInImage.setSelectedAttribute("Windows Server 2022", true);
             wc.waitForBackgroundJavaScript(1000);
+            // Docker is only installed on Ubuntu
+            assertThat(docker.hasAttribute("hidden"), is(true));
 
             assertThat(os.getSelectedOptions().get(0).getText(), is("Windows"));
             assertThat(os.isDisabled(), is(true));

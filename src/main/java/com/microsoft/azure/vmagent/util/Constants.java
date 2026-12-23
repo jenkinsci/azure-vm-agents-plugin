@@ -143,6 +143,11 @@ public final class Constants {
     public static final String DEFAULT_IMAGE_PUBLISHER = "defaultImagePublisher";
     public static final String DEFAULT_IMAGE_OFFER = "defaultImageOffer";
     public static final String DEFAULT_IMAGE_SKU = "defaultImageSku";
+    /**
+     * @deprecated built-in images use the same image with Docker, which is installed by a script on Ubuntu and
+     *     not offered on Windows
+     */
+    @Deprecated
     public static final String DEFAULT_DOCKER_IMAGE_SKU = "defaultDockerImageSku";
     public static final String DEFAULT_IMAGE_VERSION = "defaultImageVersion";
     public static final String DEFAULT_GALLERY_NAME = "defaultGalleryName";

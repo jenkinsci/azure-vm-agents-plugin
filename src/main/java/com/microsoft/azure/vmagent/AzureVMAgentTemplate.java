@@ -762,8 +762,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         Map<String, String> defaultProperties =
                 BuiltInImages.PROPERTIES.get(builtInImage);
         boolean isBasic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
-        String imageSkuName =
-                template.isInstallDocker() ? Constants.DEFAULT_DOCKER_IMAGE_SKU : Constants.DEFAULT_IMAGE_SKU;
 
         templateProperties.put("imageId",
                 isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_ID)
@@ -775,7 +773,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_OFFER)
                         : template.getImageReference().getOffer());
         templateProperties.put("imageSku",
-                isBasic ? defaultProperties.get(imageSkuName) : template.getImageReference().getSku());
+                isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_SKU) : template.getImageReference().getSku());
         templateProperties.put("imageVersion",
                 isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_VERSION)
                         : template.getImageReference().getVersion());

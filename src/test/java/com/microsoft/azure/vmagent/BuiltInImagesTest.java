@@ -28,7 +28,7 @@ class BuiltInImagesTest {
         for (String image : BuiltInImage.NAMES) {
             Map<String, String> properties = BuiltInImages.PROPERTIES.get(image);
             for (String key : List.of(Constants.DEFAULT_IMAGE_PUBLISHER, Constants.DEFAULT_IMAGE_OFFER,
-                    Constants.DEFAULT_IMAGE_SKU, Constants.DEFAULT_DOCKER_IMAGE_SKU, Constants.DEFAULT_OS_TYPE)) {
+                    Constants.DEFAULT_IMAGE_SKU, Constants.DEFAULT_OS_TYPE)) {
                 assertThat(image + " " + key, properties.get(key), not(blankOrNullString()));
             }
 
