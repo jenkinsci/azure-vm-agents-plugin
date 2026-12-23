@@ -70,12 +70,17 @@
                     <div class="azure-vm-template-card__description">${template.templateDesc}</div>
                   </j:if>
                   <div class="azure-vm-template-card__details">
-                    <span>${template.imageSummary}</span>
-                    <span>${template.virtualMachineSize}</span>
-                    <span>${template.location}</span>
-                    <j:if test="${template.scaleSet != null}">
-                      <span>${%Scale set}</span>
-                    </j:if>
+                    <j:choose>
+                      <!-- the scale set decides the image, size and region of its agents -->
+                      <j:when test="${template.scaleSet != null}">
+                        <span>${%scale.set(template.scaleSet.name)}</span>
+                      </j:when>
+                      <j:otherwise>
+                        <span>${template.imageSummary}</span>
+                        <span>${template.virtualMachineSize}</span>
+                        <span>${template.location}</span>
+                      </j:otherwise>
+                    </j:choose>
                   </div>
                   <j:if test="${template.provisioningFailing and !empty(template.templateStatusDetails)}">
                     <div class="azure-vm-template-card__failure" tooltip="${template.templateStatusDetails}">
@@ -92,7 +97,7 @@
                     </j:if>
                   </div>
                 </div>
-                <div class="azure-vm-template-card__controls">
+                <div class="azure-vm-template-card__controls ignore-dirty-panel">
                   <a href="${templateUrl}" class="jenkins-button jenkins-button--tertiary"
                      tooltip="${app.hasPermission(app.ADMINISTER) ? '%Configure' : '%View Configuration'}">
                     <l:icon src="symbol-settings"/>

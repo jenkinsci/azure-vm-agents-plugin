@@ -202,6 +202,7 @@ class TemplateConfigFormTest {
         linux.setLabels("linux docker");
         linux.setUsageMode(Node.Mode.EXCLUSIVE);
         template(j, "basic-linux").setTemplateDisabled(true);
+        template(j, "advanced-windows").setScaleSet(new UniformScaleSet("agents-vmss"));
 
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             HtmlPage list = wc.goTo("cloud/azure/templates");
@@ -229,7 +230,18 @@ class TemplateConfigFormTest {
             assertThat(windows.querySelector(".azure-vm-template-chip--muted"), notNullValue());
             assertThat(windows.querySelector(".azure-vm-template-card__description"), nullValue());
 
+            // the scale set, not the size and region of virtual machines the template doesn't create
+            String scaleSet = list.querySelector("#template_advanced-windows .azure-vm-template-card__details")
+                    .getTextContent();
+            assertThat(scaleSet, containsString("Scale set agents-vmss"));
+            assertThat(scaleSet, not(containsString(template(j, "advanced-windows").getVirtualMachineSize())));
+
+            // opening a menu is not a change to save
+            HtmlElement controls = card.querySelector(".azure-vm-template-card__controls");
+            assertThat(controls.getAttribute("class"), containsString("ignore-dirty-panel"));
+
             HtmlElement disabled = list.querySelector("#template_basic-linux");
+
             assertThat(disabled.querySelector(".azure-vm-template-card--disabled"), notNullValue());
             assertThat(disabled.querySelector(".jenkins-badge").getTextContent(), containsString("Disabled"));
         }
