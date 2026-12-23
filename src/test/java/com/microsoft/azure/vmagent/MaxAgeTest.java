@@ -73,4 +73,25 @@ class MaxAgeTest {
 
         verify(agent).setCleanUpAction(org.mockito.ArgumentMatchers.eq(CleanUpAction.DELETE), any());
     }
+
+    @Test
+    void anIdleAgentIsShutDownAndBlockedInOneStepUnderItsLock() throws Exception {
+        AzureVMComputer computer = busyComputer(1);
+        when(computer.isIdle()).thenReturn(true);
+        when(computer.isOnline()).thenReturn(true);
+        when(computer.getIdleStartMilliseconds()).thenReturn(0L);
+        AzureVMAgent agent = computer.getNode();
+        when(agent.isShutdownOnIdle()).thenReturn(true);
+        ExecutionEngine engine = mock(ExecutionEngine.class);
+        org.mockito.ArgumentCaptor<java.util.concurrent.Callable<Void>> task =
+                org.mockito.ArgumentCaptor.forClass(java.util.concurrent.Callable.class);
+
+        new AzureVMCloudRetensionStrategy(1).check(computer, engine);
+        verify(engine).executeAsync(task.capture(), any());
+        task.getValue().call();
+
+        // so that an agent being started again is neither shut down nor left blocked
+        verify(agent).shutdownAndBlockCleanUp(any());
+        verify(agent, never()).blockCleanUpAction();
+    }
 }

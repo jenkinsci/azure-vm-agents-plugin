@@ -111,13 +111,14 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
                     new Object[]{agentNode.getName(), agent.isShutdownOnIdle() ? "shutdown" : "delete"});
 
             Callable<Void> task = () -> {
-                // Block cleanup while we execute so the cleanup task doesn't try to take it
-                // away (node will go offline).  Also blocks cleanup in case of shutdown.
-                agent.blockCleanUpAction();
                 if (agent.isShutdownOnIdle()) {
                     LOGGER.log(Level.INFO, "Going to idleTimeout agent: {0}", agentNode.getName());
-                    agent.shutdown(Messages._Idle_Timeout_Shutdown());
+                    // blocked from the clean up once shut down, under the agent's lock, so that an agent being
+                    // started again is neither shut down nor left blocked
+                    agent.shutdownAndBlockCleanUp(Messages._Idle_Timeout_Shutdown());
                 } else {
+                    // blocked so that the clean up doesn't take it away while it is deleted
+                    agent.blockCleanUpAction();
                     agent.deprovision(Messages._Idle_Timeout_Delete());
                 }
                 return null;
