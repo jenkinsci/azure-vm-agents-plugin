@@ -43,8 +43,6 @@ public final class TemplateUtil {
                 // which decide whether the OS disk uses the disk encryption set
                 && a.hasEphemeralOSDisk() == b.hasEphemeralOSDisk()
                 && a.isEncryptionAtHost() == b.isEncryptionAtHost()
-                && same(a.getInitScriptUrl(), b.getInitScriptUrl())
-                && same(a.getInitScriptCredentialsId(), b.getInitScriptCredentialsId())
                 && same(a.getTerminateScript(), b.getTerminateScript())
                 && a.getExecuteInitScriptAsRoot() == b.getExecuteInitScriptAsRoot()
                 && Objects.equals(a.getOperatingSystem(), b.getOperatingSystem())
