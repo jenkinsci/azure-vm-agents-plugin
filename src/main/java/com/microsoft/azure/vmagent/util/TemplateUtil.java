@@ -35,6 +35,12 @@ public final class TemplateUtil {
                 && same(a.getOsType(), b.getOsType())
                 && Objects.equals(a.getLauncher(), b.getLauncher())
                 && same(a.getInitScript(), b.getInitScript())
+                // resource IDs are the same whatever their case
+                && StringUtils.equalsIgnoreCase(Util.fixEmptyAndTrim(a.getDiskEncryptionSetId()),
+                        Util.fixEmptyAndTrim(b.getDiskEncryptionSetId()))
+                // which decide whether the OS disk uses the disk encryption set
+                && a.hasEphemeralOSDisk() == b.hasEphemeralOSDisk()
+                && a.isEncryptionAtHost() == b.isEncryptionAtHost()
                 && same(a.getTerminateScript(), b.getTerminateScript())
                 && a.getExecuteInitScriptAsRoot() == b.getExecuteInitScriptAsRoot()
                 && Objects.equals(a.getOperatingSystem(), b.getOperatingSystem())
@@ -63,8 +69,13 @@ public final class TemplateUtil {
     public static boolean canStartAgainFor(@CheckForNull AzureVMAgentTemplate deployedWith,
                                            AzureVMAgentTemplate template) {
         return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix())
-                // nor the disks it has, or their type and performance
-                && dataDisks(deployedWith).equals(dataDisks(template));
+                && dataDisks(deployedWith).equals(dataDisks(template))
+                && StringUtils.equalsIgnoreCase(
+                        Util.fixEmptyAndTrim(deployedWith == null ? null : deployedWith.getDiskEncryptionSetId()),
+                        Util.fixEmptyAndTrim(template.getDiskEncryptionSetId()))
+                // which decide how its OS disk is encrypted, and which starting it doesn't change
+                && (deployedWith != null && deployedWith.isEncryptionAtHost()) == template.isEncryptionAtHost()
+                && (deployedWith != null && deployedWith.hasEphemeralOSDisk()) == template.hasEphemeralOSDisk();
     }
 
     private static List<DataDisk> dataDisks(@CheckForNull AzureVMAgentTemplate template) {

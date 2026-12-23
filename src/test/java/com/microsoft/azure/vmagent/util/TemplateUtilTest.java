@@ -84,6 +84,18 @@ class TemplateUtilTest {
         assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
     }
 
+    @Test
+    void aStoppedVMCantBeStartedAgainForATemplateThatEncryptsAtHostNow(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate deployedWith = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        AzureVMAgentTemplate template = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+
+        template.setEncryptionAtHost(true);
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
+        deployedWith.setEncryptionAtHost(true);
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+    }
+
     private static DataDisk ultraDisk(int iops) {
         DataDisk disk = new DataDisk(64);
         UltraDisk type = new UltraDisk();
@@ -100,5 +112,18 @@ class TemplateUtilTest {
                 template(new GalleryImage("rg", "images", "definition"))), is(false));
         assertThat(TemplateUtil.checkSame(template(new BuiltInImage(Constants.UBUNTU_2404_LTS)),
                 template(new BuiltInImage(Constants.WINDOWS_SERVER_2022))), is(false));
+    }
+
+    @Test
+    void diskEncryptionSetsAreTheSameWhateverTheCaseOfTheirIds(@SuppressWarnings("unused") JenkinsRule j) {
+        String id = "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents";
+        AzureVMAgentTemplate stored = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        stored.setDiskEncryptionSetId(id);
+        AzureVMAgentTemplate saved = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        saved.setDiskEncryptionSetId(id.toLowerCase(java.util.Locale.ROOT));
+
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
+        saved.setDiskEncryptionSetId(id.replace("agents", "other"));
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
     }
 }

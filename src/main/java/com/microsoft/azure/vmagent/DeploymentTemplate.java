@@ -42,7 +42,10 @@ final class DeploymentTemplate {
 
     private static final String VM_API_VERSION = "2024-11-01";
     private static final String DISK_API_VERSION = "2024-03-02";
-    private static final String IMAGE_API_VERSION = "2018-10-01";
+    /** The highest LUN a data disk can have, on the sizes with the most data disks. */
+    private static final int MAX_LUN = 63;
+    // diskEncryptionSet on the OS disk of an image needs 2019-07-01 or later
+    private static final String IMAGE_API_VERSION = "2024-03-01";
     private static final String EXTENSION_API_VERSION = "2020-06-01";
     private static final String NETWORK_INTERFACE_API_VERSION = "2022-07-01";
     private static final String VIRTUAL_NETWORK_API_VERSION = "2019-04-01";
@@ -79,8 +82,13 @@ final class DeploymentTemplate {
         /** The purchase plan of the image, from the marketplace or the tags of a managed or gallery image. */
         @CheckForNull
         PurchasePlan plan;
-        /** The LUNs of the data disks of a managed or gallery image. */
+        /** The LUNs of the data disks of the image. */
         List<Integer> imageDataDiskLuns = new ArrayList<>();
+        /**
+         * Whether the template's data disks go after the image's, as for managed and gallery images; for a marketplace
+         * image they start at LUN 0, as they did before its disks were listed, and skip the LUNs of its disks.
+         */
+        boolean dataDisksAfterImages = true;
         /** The id of the gallery image version to use. */
         @CheckForNull
         String galleryImageVersionId;
@@ -339,6 +347,10 @@ final class DeploymentTemplate {
         osDisk.put("storageAccountType", "[variables('storageAccountType')]");
         if (template.hasEphemeralOSDisk()) {
             osDisk.put("caching", "ReadOnly");
+        }
+        if (template.getDiskEncryptionSetId() != null) {
+            // the image made from the VHD is a copy of the OS disk too
+            osDisk.putObject("diskEncryptionSet").put("id", template.getDiskEncryptionSetId());
         }
         image.set("tags", tags(false));
         return image;
@@ -611,7 +623,13 @@ final class DeploymentTemplate {
 
         ObjectNode osDisk = storageProfile.putObject("osDisk");
         osDisk.put("createOption", "FromImage");
-        osDisk.putObject("managedDisk").put("storageAccountType", "[variables('osDiskStorageAccountType')]");
+        ObjectNode osManagedDisk = osDisk.putObject("managedDisk")
+                .put("storageAccountType", "[variables('osDiskStorageAccountType')]");
+        // an ephemeral OS disk is on the host, and is encrypted with a customer-managed key only with encryption at
+        // host
+        if (!template.hasEphemeralOSDisk() || template.isEncryptionAtHost()) {
+            putDiskEncryptionSet(osManagedDisk);
+        }
         if (template.hasEphemeralOSDisk()) {
             osDisk.put("caching", "ReadOnly");
             ObjectNode diffDiskSettings = osDisk.putObject("diffDiskSettings").put("option", "Local");
@@ -630,6 +648,12 @@ final class DeploymentTemplate {
         return storageProfile;
     }
 
+    private void putDiskEncryptionSet(ObjectNode managedDisk) {
+        if (template.getDiskEncryptionSetId() != null) {
+            managedDisk.putObject("diskEncryptionSet").put("id", template.getDiskEncryptionSetId());
+        }
+    }
+
     /**
      * The image's own data disks, then the template's. All of them are deleted with the VM (Azure would otherwise
      * detach the image's data disks and leave them behind).
@@ -642,10 +666,15 @@ final class DeploymentTemplate {
             disk.put("lun", lun);
             disk.put("createOption", DiskCreateOptionTypes.FROM_IMAGE.toString());
             disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
+            if (template.getDiskEncryptionSetId() != null) {
+                putDiskEncryptionSet(disk.putObject("managedDisk"));
+            }
         }
         List<DataDisk> templateDisks = template.getDataDisks() == null ? List.of() : template.getDataDisks();
-        // The template's disks go after the image's, so their LUNs don't collide
-        int lun = imageLuns.isEmpty() ? 0 : Collections.max(imageLuns) + 1;
+        // the template's disks go after the image's, as they always have, so that scripts that mount them by LUN
+        // keep working; past the highest LUN Azure allows, they take the LUNs the image's leave free
+        Set<Integer> usedLuns = new HashSet<>(imageLuns);
+        int[] nextLun = {imageLuns.isEmpty() || !inputs.dataDisksAfterImages ? 0 : Collections.max(imageLuns) + 1};
         for (int i = 0; i < templateDisks.size(); i++) {
             DataDisk dataDisk = templateDisks.get(i);
             ObjectNode disk = disks.addObject();
@@ -654,7 +683,7 @@ final class DeploymentTemplate {
                 disk.put("caching", CachingTypes.NONE.toString());
                 disk.put("createOption", DiskCreateOptionTypes.ATTACH.toString());
                 disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
-                disk.put("lun", lun++);
+                disk.put("lun", freeLun(usedLuns, nextLun));
                 disk.putObject("managedDisk").put("id",
                         String.format("[resourceId('Microsoft.Compute/disks', %s)]", dataDiskName(i)));
                 continue;
@@ -664,10 +693,28 @@ final class DeploymentTemplate {
             disk.put("createOption", DiskCreateOptionTypes.EMPTY.toString());
             disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
             disk.put("diskSizeGB", dataDisk.getDiskSize());
-            disk.put("lun", lun++);
-            disk.putObject("managedDisk").put("storageAccountType", dataDisk.getDiskType().getSku());
+            disk.put("lun", freeLun(usedLuns, nextLun));
+            putDiskEncryptionSet(disk.putObject("managedDisk")
+                    .put("storageAccountType", dataDisk.getDiskType().getSku()));
         }
         return disks;
+    }
+
+    /**
+     * @return the next LUN not yet used, or once past the highest Azure allows, the lowest; now taken
+     */
+    private static int freeLun(Set<Integer> used, int[] next) {
+        while (next[0] <= MAX_LUN) {
+            int lun = next[0]++;
+            if (used.add(lun)) {
+                return lun;
+            }
+        }
+        int lun = 0;
+        while (!used.add(lun)) {
+            lun++;
+        }
+        return lun;
     }
 
     private static String dataDiskName(int index) {
@@ -733,6 +780,11 @@ final class DeploymentTemplate {
             }
             if (dataDisk.getDiskType().getThroughputMBps() != null) {
                 diskProperties.put("diskMBpsReadWrite", dataDisk.getDiskType().getThroughputMBps());
+            }
+            if (template.getDiskEncryptionSetId() != null) {
+                // the type comes from the set, which can also encrypt with the platform's key
+                diskProperties.putObject("encryption")
+                        .put("diskEncryptionSetId", template.getDiskEncryptionSetId());
             }
             disk.set("tags", tags(false));
             disks.add(disk);

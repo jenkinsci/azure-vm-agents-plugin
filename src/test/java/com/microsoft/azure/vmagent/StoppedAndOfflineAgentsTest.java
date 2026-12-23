@@ -119,6 +119,22 @@ class StoppedAndOfflineAgentsTest {
     }
 
     @Test
+    void aStoppedAgentWhoseDisksAreNotEncryptedWithItsTemplatesSetIsNotStarted(JenkinsRule j) {
+        AzureVMAgentTemplate template = template();
+        template.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys/providers/"
+                + "Microsoft.Compute/diskEncryptionSets/agents");
+        AzureVMCloud cloud = cloud(template, stopped("pool-1", template()));
+        List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();
+
+        try (MockedStatic<AzureVMManagementServiceDelegate> azure =
+                     mockStatic(AzureVMManagementServiceDelegate.class, CALLS_REAL_METHODS)) {
+            assertThat(cloud.reuseStoppedAgents(template, 1, planned), is(1));
+            azure.verifyNoInteractions();
+        }
+        assertThat(planned, is(empty()));
+    }
+
+    @Test
     void agentIsClaimedBeforeItsVirtualMachineIsLookedUp(JenkinsRule j) {
         AzureVMAgentTemplate template = template();
         AzureVMComputer computer = stopped("pool-1", template);

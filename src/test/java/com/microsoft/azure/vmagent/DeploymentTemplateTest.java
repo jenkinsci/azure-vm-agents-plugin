@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 import com.azure.resourcemanager.AzureResourceManager;
 import com.azure.resourcemanager.compute.models.GalleryImageVersion;
 import com.azure.resourcemanager.compute.models.GalleryImageVersionStorageProfile;
+import com.azure.resourcemanager.compute.models.DataDiskImage;
 import com.azure.resourcemanager.compute.models.GalleryDataDiskImage;
 import com.azure.resourcemanager.compute.models.ImageDataDisk;
 import com.azure.resourcemanager.compute.models.PurchasePlan;
@@ -207,6 +208,15 @@ class DeploymentTemplateTest {
         return image;
     }
 
+    private static Consumer<AzureResourceManager> marketplaceDataDisk() {
+        return azure -> {
+            VirtualMachineImage image = mock(VirtualMachineImage.class);
+            when(image.dataDiskImages()).thenReturn(Map.of(0, mock(DataDiskImage.class)));
+            when(azure.virtualMachineImages().getImage(anyString(), anyString(), anyString(), anyString(),
+                    anyString())).thenReturn(image);
+        };
+    }
+
     private static Consumer<AzureResourceManager> imagePlan() {
         return azure -> {
             VirtualMachineImage image = mock(VirtualMachineImage.class);
@@ -257,12 +267,18 @@ class DeploymentTemplateTest {
                         windows(w -> { }), password(), inbound())),
                 // other images
                 of("managed-image-linux", all(image(new ManagedImage(MANAGED_IMAGE_ID)), linux()), customImage()),
+                of("managed-image-disk-encryption-set", all(image(new ManagedImage(MANAGED_IMAGE_ID)), linux(),
+                        t -> t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                                + "Microsoft.Compute/diskEncryptionSets/agents")), customImage()),
                 of("gallery-linux", all(image(gallery(false)), linux()), galleryVersion()),
                 of("gallery-specialized-linux", all(image(gallery(true)), linux()), galleryVersion()),
                 of("vhd-linux", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/agent.vhd")),
                         linux())),
                 of("vhd-linux-inbound", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")),
                         linux(), inbound())),
+                of("vhd-disk-encryption-set", all(image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")),
+                        linux(), t -> t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                                + "Microsoft.Compute/diskEncryptionSets/agents"))),
                 // virtual machine options
                 of("linux-options", all(image(ubuntu()), linux(), t -> {
                     t.setSpotInstance(true);
@@ -293,6 +309,33 @@ class DeploymentTemplateTest {
                     t.setAvailabilityType(new AvailabilityZone("1"));
                     t.setDataDisks(List.of(new DataDisk(64, "ReadOnly", "UltraSSD_LRS")));
                 })),
+                of("linux-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                    t.setAvailabilityType(new AvailabilityZone("1"));
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
+                            performanceDisk(64, new UltraDisk(), 5000, null)));
+                })),
+                // without encryption at host, an ephemeral OS disk isn't encrypted with the set, only the data disks are
+                of("linux-ephemeral-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
+                    t.setEphemeralOSDisk(new EphemeralOSDisk());
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
+                })),
+                // with encryption at host, the ephemeral OS disk is encrypted with the set too
+                of("linux-ephemeral-encryption-at-host-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
+                    t.setEphemeralOSDisk(new EphemeralOSDisk());
+                    t.setEncryptionAtHost(true);
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                })),
+                // a marketplace image's own data disks get the set too, and the template's skip their LUNs
+                of("marketplace-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
+                }), marketplaceDataDisk()),
                 of("linux-network", all(image(ubuntu()), linux(), t -> {
                     t.setVirtualNetworkName("vnet");
                     t.setVirtualNetworkResourceGroupName("network-rg");
@@ -447,6 +490,58 @@ class DeploymentTemplateTest {
         // and before anything is uploaded for the deployment
         e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyDataDisks(template));
         assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void theTemplatesDataDisksGoAfterTheImagesOrTakeTheLunsTheyLeaveFree() throws Exception {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        template.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
+                new DataDisk(32, "ReadOnly", "Premium_LRS")));
+        cloud.setVmTemplates(List.of(template));
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+        inputs.adminPublicKey = "ssh-rsa AAAA";
+        // Azure refuses a LUN past the size's disk limit, so the template's disks can't go after LUN 63
+        inputs.imageDataDiskLuns.addAll(List.of(1, 63));
+
+        JsonNode vm = null;
+        for (JsonNode resource : DeploymentTemplate.build(template, inputs).template().get("resources")) {
+            if ("Microsoft.Compute/virtualMachines".equals(resource.get("type").asText())) {
+                vm = resource;
+            }
+        }
+        List<Integer> luns = new ArrayList<>();
+        vm.path("properties").path("storageProfile").path("dataDisks").forEach(d -> luns.add(d.get("lun").asInt()));
+        assertThat(luns, is(List.of(1, 63, 0, 2)));
+
+        // otherwise after the image's, as they always were, for scripts that mount them by LUN
+        inputs.imageDataDiskLuns.clear();
+        inputs.imageDataDiskLuns.add(1);
+        luns.clear();
+        for (JsonNode resource : DeploymentTemplate.build(template, inputs).template().get("resources")) {
+            if ("Microsoft.Compute/virtualMachines".equals(resource.get("type").asText())) {
+                resource.path("properties").path("storageProfile").path("dataDisks")
+                        .forEach(d -> luns.add(d.get("lun").asInt()));
+            }
+        }
+        assertThat(luns, is(List.of(1, 2, 3)));
+
+        // a marketplace image's, which weren't listed before, are skipped by the template's, which start at 0
+        inputs.dataDisksAfterImages = false;
+        luns.clear();
+        for (JsonNode resource : DeploymentTemplate.build(template, inputs).template().get("resources")) {
+            if ("Microsoft.Compute/virtualMachines".equals(resource.get("type").asText())) {
+                resource.path("properties").path("storageProfile").path("dataDisks")
+                        .forEach(d -> luns.add(d.get("lun").asInt()));
+            }
+        }
+        assertThat(luns, is(List.of(1, 0, 2)));
     }
 
     @Test
