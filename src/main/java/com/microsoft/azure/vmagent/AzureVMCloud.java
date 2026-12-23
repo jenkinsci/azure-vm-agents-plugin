@@ -75,6 +75,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.Set;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -103,6 +104,7 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.HttpResponses;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
@@ -389,6 +391,37 @@ public class AzureVMCloud extends Cloud {
     public void removeTemplate(AzureVMAgentTemplate t) {
         synchronized (TEMPLATES_LOCK) {
             this.vmTemplates.remove(t);
+        }
+    }
+
+    /**
+     * Puts the templates in the order of the names given. The list of templates sends them after templates were
+     * moved, and the order matters, see {@link #getAzureAgentTemplates(Label)}.
+     */
+    @POST
+    public HttpResponse doReorderTemplates(StaplerRequest2 req) throws IOException {
+        Jenkins j = Jenkins.get();
+        j.checkPermission(Jenkins.ADMINISTER);
+        String[] names = req.getParameterValues("template");
+        if (names != null) {
+            reorderTemplates(Arrays.asList(names));
+            j.save();
+        }
+        return HttpResponses.redirectTo("templates");
+    }
+
+    /**
+     * Templates not named, such as ones added since the list was shown, keep their order after the others.
+     */
+    void reorderTemplates(List<String> names) {
+        synchronized (TEMPLATES_LOCK) {
+            ensureVmTemplateList();
+            List<AzureVMAgentTemplate> sorted = new ArrayList<>(vmTemplates);
+            sorted.sort(Comparator.comparingInt(t -> {
+                int index = names.indexOf(t.getTemplateName());
+                return index < 0 ? names.size() : index;
+            }));
+            vmTemplates = new CopyOnWriteArrayList<>(sorted);
         }
     }
 
