@@ -318,7 +318,8 @@ class DeploymentTemplateTest {
                     t.setOsDiskSize(64);
                     t.setOsDiskStorageAccountType("Premium_LRS");
                     t.setAvailabilityType(new AvailabilityZone("2"));
-                    t.setTags(List.of(new AzureTagPair("team", "ci")));
+                    // a tag of the template's can't replace the VM a resource belongs to
+                    t.setTags(List.of(new AzureTagPair("team", "ci"), new AzureTagPair("JenkinsVMName", "other")));
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
                 })),
                 of("linux-boot-diagnostics", all(image(ubuntu()), linux(), t -> t.setBootDiagnostics(true))),

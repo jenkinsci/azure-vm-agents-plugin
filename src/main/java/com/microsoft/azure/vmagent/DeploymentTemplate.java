@@ -384,11 +384,12 @@ final class DeploymentTemplate {
             tags.put("JenkinsCloudTag", "[variables('cloudTag')]");
             tags.put("JenkinsTemplateTag", "[variables('templateTag')]");
         }
-        if (ofOneVM) {
-            tags.put(Constants.AZURE_VM_NAME_TAG_NAME, VM_NAME);
-        }
         for (AzureTagPair tag : inputs.tags) {
             tags.put(tag.getName(), tag.getValue());
+        }
+        if (ofOneVM) {
+            // after the cloud's and template's tags, which can't replace it: the clean up keeps resources by it
+            tags.put(Constants.AZURE_VM_NAME_TAG_NAME, VM_NAME);
         }
         return tags;
     }
