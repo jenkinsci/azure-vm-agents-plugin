@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent.util;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -22,6 +23,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
 import org.junit.jupiter.api.Test;
@@ -210,9 +212,15 @@ class InitScriptFetcherTest {
             server.stop(0);
         }
         assertThat(InitScriptFetcher.withoutSecrets("bad URI https://me:pw@host/a b?sig=s3cret&x=1 here"),
-                is("bad URI https://host/a b?... here"));
+                is("bad URI https://host/a b?..."));
         assertThat(InitScriptFetcher.withoutSecrets("bad URI https://host/a b#access_token=s3cret"),
                 is("bad URI https://host/a b#..."));
+        // a URL that isn't valid can have spaces and quotes after its query starts
+        assertThat(InitScriptFetcher.withoutSecrets("bad URI https://host/init?name=bad value&sig=s3cret"),
+                is("bad URI https://host/init?..."));
+        assertThat(InitScriptFetcher.withoutSecrets("bad URI https://host/a#x=\"q\" s3cret"),
+                is("bad URI https://host/a#..."));
+        assertThat(InitScriptFetcher.withoutSecrets("bad URI https://me:p w\"d@host/a"), is("bad URI https://host/a"));
     }
 
     @Test
@@ -248,5 +256,22 @@ class InitScriptFetcherTest {
         assertThat(InitScriptFetcher.check("https:///init.sh", null).kind, is(FormValidation.Kind.ERROR));
         assertThat(InitScriptFetcher.check("https://example.com/a b", null).kind, is(FormValidation.Kind.ERROR));
         assertThat(InitScriptFetcher.check("https://example.com/init.sh", null).kind, is(FormValidation.Kind.OK));
+    }
+
+    @Test
+    void credentialsInADomainOfOtherHostsAreNotOfferedOrSent(JenkinsRule j) throws Exception {
+        com.cloudbees.plugins.credentials.domains.Domain github = new com.cloudbees.plugins.credentials.domains.Domain(
+                "github", null, List.of(new com.cloudbees.plugins.credentials.domains.HostnameSpecification(
+                        "github.com,raw.githubusercontent.com", null)));
+        CredentialsProvider.lookupStores(j.jenkins).iterator().next().addDomain(github,
+                new StringCredentialsImpl(CredentialsScope.GLOBAL, "github-token", null, Secret.fromString("s3cret")));
+
+        assertThat(InitScriptFetcher.credentialItems(null, "https://raw.githubusercontent.com/org/repo/main/init.sh")
+                .stream().map(o -> o.value).toList(), hasItem("github-token"));
+        assertThat(InitScriptFetcher.credentialItems(null, "https://scripts.example.com/init.sh")
+                .stream().map(o -> o.value).toList(), not(hasItem("github-token")));
+        IOException e = assertThrows(IOException.class,
+                () -> InitScriptFetcher.fetch("https://scripts.example.com/init.sh", "github-token"));
+        assertThat(e.getMessage(), containsString("Could not find the credentials github-token"));
     }
 }

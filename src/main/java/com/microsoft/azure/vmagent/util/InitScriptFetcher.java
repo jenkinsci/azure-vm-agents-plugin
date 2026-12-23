@@ -5,11 +5,14 @@ import static java.net.HttpURLConnection.HTTP_OK;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
+import com.cloudbees.plugins.credentials.domains.DomainRequirement;
+import com.cloudbees.plugins.credentials.domains.URIRequirementBuilder;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.ProxyConfiguration;
 import hudson.Util;
 import hudson.util.FormValidation;
@@ -60,7 +63,7 @@ public final class InitScriptFetcher {
      * @throws IOException if it can't be fetched
      */
     public static String fetch(String url, String credentialsId) throws IOException {
-        StandardCredentials credentials = credentials(credentialsId);
+        StandardCredentials credentials = credentials(credentialsId, url);
         URI uri = uri(url, credentials);
         url = display(uri);
         // Java follows up to 5 redirects, but not from HTTPS to HTTP, and doesn't send the credentials to
@@ -110,10 +113,12 @@ public final class InitScriptFetcher {
     }
 
     /**
-     * @return the message, with the queries, fragments and user information of the URLs in it left out
+     * @return the message, with the user information of the URLs in it, and what follows a query or fragment, left
+     *         out
      */
     static String withoutSecrets(String message) {
-        return message.replaceAll("://[^/@\\s]*@", "://").replaceAll("([?#])[^\\s\"'<>]*", "$1...");
+        // to the end of the line: a URL that isn't valid can have spaces and quotes in it
+        return message.replaceAll("://[^/@\\n]*@", "://").replaceAll("([?#]).*", "$1...");
     }
 
     /**
@@ -200,7 +205,7 @@ public final class InitScriptFetcher {
     /**
      * @return the credentials the template form offers to fetch the script with
      */
-    public static ListBoxModel credentialItems(String current) {
+    public static ListBoxModel credentialItems(String current, @CheckForNull String url) {
         StandardListBoxModel model = new StandardListBoxModel();
         Jenkins context = Jenkins.get();
         if (!context.hasPermission(Jenkins.ADMINISTER)) {
@@ -208,8 +213,8 @@ public final class InitScriptFetcher {
         }
         return model
                 .includeEmptyValue()
-                .includeAs(ACL.SYSTEM2, context, StringCredentials.class, List.of())
-                .includeAs(ACL.SYSTEM2, context, StandardUsernamePasswordCredentials.class, List.of())
+                .includeAs(ACL.SYSTEM2, context, StringCredentials.class, requirements(url))
+                .includeAs(ACL.SYSTEM2, context, StandardUsernamePasswordCredentials.class, requirements(url))
                 .includeCurrentValue(current);
     }
 
@@ -292,12 +297,27 @@ public final class InitScriptFetcher {
         return builder.build();
     }
 
-    private static StandardCredentials credentials(String credentialsId) throws IOException {
+    /**
+     * @return the requirements of the URL, so that credentials in a domain of other hosts aren't offered or sent
+     */
+    private static List<DomainRequirement> requirements(@CheckForNull String url) {
+        String trimmed = Util.fixEmptyAndTrim(url);
+        if (trimmed == null) {
+            return List.of();
+        }
+        try {
+            return URIRequirementBuilder.fromUri(trimmed).build();
+        } catch (IllegalArgumentException e) {
+            return List.of();
+        }
+    }
+
+    private static StandardCredentials credentials(String credentialsId, String url) throws IOException {
         if (credentialsId == null || credentialsId.isBlank()) {
             return null;
         }
         StandardCredentials credentials = CredentialsProvider.findCredentialByIdInItemGroup(credentialsId,
-                StandardCredentials.class, Jenkins.get(), ACL.SYSTEM2, List.of());
+                StandardCredentials.class, Jenkins.get(), ACL.SYSTEM2, requirements(url));
         if (credentials == null) {
             throw new IOException("Could not find the credentials " + credentialsId
                     + " to fetch the initialization script with");

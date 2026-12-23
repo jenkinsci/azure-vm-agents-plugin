@@ -75,8 +75,9 @@ public class UrlInitScript extends InitScriptSource {
         }
 
         @POST
-        public ListBoxModel doFillCredentialsIdItems(@QueryParameter String credentialsId) {
-            return InitScriptFetcher.credentialItems(credentialsId);
+        public ListBoxModel doFillCredentialsIdItems(@QueryParameter String credentialsId,
+                                                     @QueryParameter String url) {
+            return InitScriptFetcher.credentialItems(credentialsId, url);
         }
 
         @POST
