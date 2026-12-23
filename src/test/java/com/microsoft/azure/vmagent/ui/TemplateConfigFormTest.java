@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent.ui;
 
 import com.microsoft.azure.vmagent.AutoLogon;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
@@ -43,12 +44,45 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 
 /**
  * Saving the agent template form keeps the operating system specific settings.
  */
 @WithJenkins
 class TemplateConfigFormTest {
+
+    @Test
+    @LocalData
+    void dataDiskTypesRoundTrip(JenkinsRule j) throws Exception {
+        com.microsoft.azure.vmagent.disktype.PremiumSSD zoneRedundant =
+                new com.microsoft.azure.vmagent.disktype.PremiumSSD();
+        zoneRedundant.setDiskCache("ReadWrite");
+        zoneRedundant.setZoneRedundant(true);
+        com.microsoft.azure.vmagent.disktype.UltraDisk ultra = new com.microsoft.azure.vmagent.disktype.UltraDisk();
+        ultra.setIops(5000);
+        com.microsoft.azure.vmagent.disktype.PremiumSSDv2 premiumV2 =
+                new com.microsoft.azure.vmagent.disktype.PremiumSSDv2();
+        premiumV2.setIops(4000);
+        premiumV2.setThroughputMBps(200);
+        List<DataDisk> disks = new java.util.ArrayList<>();
+        for (com.microsoft.azure.vmagent.disktype.DataDiskType type : List.of(zoneRedundant, ultra, premiumV2,
+                new com.microsoft.azure.vmagent.disktype.UltraDisk())) {
+            DataDisk disk = new DataDisk(64);
+            disk.setDiskType(type);
+            disks.add(disk);
+        }
+        template(j, "advanced-linux").setDataDisks(disks);
+
+        submit(j, "advanced-linux");
+
+        // each type with its own settings, and the performance left blank kept blank
+        List<DataDisk> after = template(j, "advanced-linux").getDataDisks();
+        assertThat(after, is(disks));
+        assertThat(after.get(0).getDiskType().getSku(), is("Premium_ZRS"));
+        assertThat(after.get(1).getDiskType().getThroughputMBps(), nullValue());
+        assertThat(after.get(3).getDiskType().getIops(), nullValue());
+    }
 
     @Test
     @LocalData
