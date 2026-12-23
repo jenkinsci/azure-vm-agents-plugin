@@ -249,6 +249,9 @@ public final class Constants {
 
     public static final String AZURE_CLOUD_TAG_NAME = "JenkinsCloudTag";
 
+    /** The VM a resource of an agent belongs to, so that the clean up keeps the resources of the agents it keeps. */
+    public static final String AZURE_VM_NAME_TAG_NAME = "JenkinsVMName";
+
     public static final String AZURE_TEMPLATE_TAG_NAME = "JenkinsTemplateTag";
 
     public static final long AZURE_DEPLOYMENT_TIMEOUT = 2 * 60 * 60; //in seconds
