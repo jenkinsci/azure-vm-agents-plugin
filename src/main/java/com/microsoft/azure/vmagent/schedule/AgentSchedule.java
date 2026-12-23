@@ -4,7 +4,7 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.AutoCompletionCandidates;
 import hudson.model.Descriptor;
 import hudson.util.FormValidation;
@@ -34,7 +34,7 @@ import java.util.Set;
  * A minimum number of agents of a template that is kept during a weekly time window, for example on weekdays from
  * 08:00 to 18:00, so that builds do not wait for virtual machines to be created.
  */
-public class AgentSchedule extends AbstractDescribableImpl<AgentSchedule> implements Serializable {
+public class AgentSchedule implements Describable<AgentSchedule>, Serializable {
 
     private static final long serialVersionUID = 1L;
 

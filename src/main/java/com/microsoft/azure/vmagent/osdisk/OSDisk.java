@@ -2,7 +2,7 @@ package com.microsoft.azure.vmagent.osdisk;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import java.io.Serial;
 import java.io.Serializable;
@@ -11,7 +11,7 @@ import org.kohsuke.stapler.DataBoundSetter;
 /**
  * The OS disk of the agents: a managed disk, or an ephemeral disk on the VM host.
  */
-public abstract class OSDisk extends AbstractDescribableImpl<OSDisk> implements Serializable {
+public abstract class OSDisk implements Describable<OSDisk>, Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;

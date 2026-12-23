@@ -5,7 +5,7 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.util.FormValidation;
 import java.io.Serial;
@@ -23,7 +23,7 @@ import org.kohsuke.stapler.verb.POST;
  * <p>The scale set is created in Azure, with its image, size, network and extensions; the plugin only adds
  * instances to it for new agents and deletes the instance of an agent when the agent is deleted.
  */
-public class UniformScaleSet extends AbstractDescribableImpl<UniformScaleSet> implements Serializable {
+public class UniformScaleSet implements Describable<UniformScaleSet>, Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;

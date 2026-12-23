@@ -4,7 +4,7 @@ import com.microsoft.azure.vmagent.Messages;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.util.FormValidation;
 import java.io.Serial;
@@ -18,7 +18,7 @@ import org.kohsuke.stapler.verb.POST;
 /**
  * A user assigned managed identity that the agents' VMs have.
  */
-public class UserAssignedIdentity extends AbstractDescribableImpl<UserAssignedIdentity> implements Serializable {
+public class UserAssignedIdentity implements Describable<UserAssignedIdentity>, Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;

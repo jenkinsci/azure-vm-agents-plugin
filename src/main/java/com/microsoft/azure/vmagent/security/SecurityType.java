@@ -1,7 +1,7 @@
 package com.microsoft.azure.vmagent.security;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import java.io.Serial;
 import java.io.Serializable;
@@ -12,7 +12,7 @@ import java.io.Serializable;
  * @see <a href="https://learn.microsoft.com/rest/api/compute/virtual-machines/create-or-update#securitytypes">the
  *     security types</a>
  */
-public abstract class SecurityType extends AbstractDescribableImpl<SecurityType> implements Serializable {
+public abstract class SecurityType implements Describable<SecurityType>, Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;

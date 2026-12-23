@@ -2,7 +2,7 @@ package com.microsoft.azure.vmagent.resources;
 
 import com.microsoft.azure.vmagent.Messages;
 import hudson.RelativePath;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.util.FormValidation;
 import java.io.Serializable;
@@ -14,8 +14,7 @@ import org.kohsuke.stapler.verb.POST;
 /**
  * The storage account of an agent template: a new one, or an existing one.
  */
-public abstract class AzureStorageAccount extends AbstractDescribableImpl<AzureStorageAccount>
-        implements Serializable {
+public abstract class AzureStorageAccount implements Describable<AzureStorageAccount>, Serializable {
 
     private static final long serialVersionUID = 1L;
 

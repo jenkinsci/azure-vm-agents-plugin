@@ -3,7 +3,7 @@ package com.microsoft.azure.vmagent.os;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.ExtensionPoint;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.util.ListBoxModel;
 import java.io.Serializable;
@@ -17,8 +17,8 @@ import org.kohsuke.stapler.verb.POST;
  * <p>Only the settings that apply to the selected operating system are offered, so that Linux templates are not
  * cluttered with Windows options and vice versa.
  */
-public abstract class AzureOSConfiguration extends AbstractDescribableImpl<AzureOSConfiguration>
-        implements ExtensionPoint, Serializable {
+public abstract class AzureOSConfiguration implements Describable<AzureOSConfiguration>,
+        ExtensionPoint, Serializable {
 
     private static final long serialVersionUID = 1L;
 

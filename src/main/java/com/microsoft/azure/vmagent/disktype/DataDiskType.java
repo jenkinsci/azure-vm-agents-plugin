@@ -4,7 +4,7 @@ import com.azure.resourcemanager.compute.models.CachingTypes;
 import com.azure.resourcemanager.compute.models.DiskSkuTypes;
 import com.azure.resourcemanager.compute.models.DiskStorageAccountTypes;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import java.io.Serializable;
 import java.util.Objects;
@@ -13,7 +13,7 @@ import org.apache.commons.lang3.StringUtils;
 /**
  * The type of a managed data disk, with the settings that only that type has.
  */
-public abstract class DataDiskType extends AbstractDescribableImpl<DataDiskType> implements Serializable {
+public abstract class DataDiskType implements Describable<DataDiskType>, Serializable {
 
     private static final long serialVersionUID = 1L;
 

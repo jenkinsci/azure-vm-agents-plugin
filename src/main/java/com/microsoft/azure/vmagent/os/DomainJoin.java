@@ -5,7 +5,7 @@ import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredenti
 import com.microsoft.azure.vmagent.Messages;
 import hudson.Extension;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.security.ACL;
 import hudson.util.FormValidation;
@@ -21,7 +21,7 @@ import org.kohsuke.stapler.verb.POST;
 /**
  * Joins Windows agents to an Active Directory domain, with the Azure {@code JsonADDomainExtension}.
  */
-public class DomainJoin extends AbstractDescribableImpl<DomainJoin> implements Serializable {
+public class DomainJoin implements Describable<DomainJoin>, Serializable {
 
     private static final long serialVersionUID = 1L;
 
