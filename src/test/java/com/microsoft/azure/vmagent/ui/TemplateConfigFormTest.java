@@ -512,6 +512,12 @@ class TemplateConfigFormTest {
             wc.waitForBackgroundJavaScript(1000);
             assertThat(virtualMachine.hasAttribute("hidden"), is(true));
             assertThat(launcher.hasAttribute("hidden"), is(false));
+            // nor does the built-in image chosen for virtual machines: the scale set's image may be any system's,
+            // and need an init script
+            HtmlSelect os = page.querySelector(".azure-vm-operating-system select.dropdownList");
+            assertThat(os.isDisabled(), is(false));
+            assertThat(page.getFormByName("config").getAttribute("class"),
+                    not(containsString("azure-vm-template--built-in")));
 
             HtmlForm form = page.getFormByName("config");
             form.getInputByName("_.name").setValue("agents-vmss");

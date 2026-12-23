@@ -547,10 +547,21 @@ public class ScaleSetService {
      */
     public static void checkInitScript(String output, String secret) throws AzureCloudException {
         String text = output == null ? "" : output;
-        Matcher matcher = EXIT_CODE.matcher(text);
         String exitCode = null;
-        while (matcher.find()) {
-            exitCode = matcher.group(1);
+        // only from the standard output, which the start script prints it to, and not from what the script printed
+        // to its standard error
+        boolean stdout = false;
+        for (String line : text.lines().toList()) {
+            if (line.startsWith("[stdout]") || line.startsWith("ComponentStatus/StdOut/")) {
+                stdout = true;
+            } else if (line.startsWith("[stderr]") || line.startsWith("ComponentStatus/")
+                    || line.startsWith("ProvisioningState/")) {
+                stdout = false;
+            }
+            Matcher matcher = EXIT_CODE.matcher(line);
+            if (stdout && matcher.find()) {
+                exitCode = matcher.group(1);
+            }
         }
         if ("0".equals(exitCode)) {
             return;

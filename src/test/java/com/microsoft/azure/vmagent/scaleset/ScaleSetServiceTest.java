@@ -385,6 +385,22 @@ class ScaleSetServiceTest {
     }
 
     @Test
+    void theExitCodeIsOnlyReadFromTheStandardOutput() throws AzureCloudException {
+        AzureCloudException e = assertThrows(AzureCloudException.class, () -> ScaleSetService.checkInitScript(
+                "ProvisioningState/succeeded: Enable succeeded: \n[stdout]\njenkins-init-script-exit=1\n\n[stderr]\n"
+                        + "jenkins-init-script-exit=0\n", "abc123"));
+        assertThat(e.getMessage(), containsString("failed with exit code 1"));
+
+        // as Run Command returns it for Windows
+        e = assertThrows(AzureCloudException.class, () -> ScaleSetService.checkInitScript(
+                "ComponentStatus/StdOut/succeeded: started\njenkins-init-script-exit=1\n"
+                        + "ComponentStatus/StdErr/succeeded: jenkins-init-script-exit=0\n", "abc123"));
+        assertThat(e.getMessage(), containsString("failed with exit code 1"));
+        ScaleSetService.checkInitScript("ComponentStatus/StdOut/succeeded: jenkins-init-script-exit=0\n"
+                + "ComponentStatus/StdErr/succeeded: \n", "abc123");
+    }
+
+    @Test
     void anInitScriptThatDidNotReportItsExitCodeFailed() {
         AzureCloudException e = assertThrows(AzureCloudException.class,
                 () -> ScaleSetService.checkInitScript("ProvisioningState/succeeded: Enable succeeded: \n", "abc123"));

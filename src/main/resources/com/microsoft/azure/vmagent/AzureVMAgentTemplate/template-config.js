@@ -45,7 +45,9 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
 
   function sync() {
     const selected = imageSelect.options[imageSelect.selectedIndex];
-    const builtIn = selected != null && selected.textContent.trim() === image.dataset.builtIn;
+    // a scale set has its own image, so the image chosen here, built-in by default, decides nothing
+    const builtIn =
+      !usesScaleSet(form) && selected != null && selected.textContent.trim() === image.dataset.builtIn;
     // the block of an image type is only rendered once it is selected
     const builtInImage = image.querySelector(".azure-vm-built-in-image select");
     if (builtIn && builtInImage && builtInImage.value) {
@@ -64,9 +66,9 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     setClass("azure-vm-operating-system--built-in", builtIn);
     // settings for the inbound launch method, which built-in images do not use
     setClass("azure-vm-operating-system--inbound", !builtIn && isInbound());
-    // built-in images are always launched over SSH, but a scale set has its own image
+    // built-in images are always launched over SSH
     if (launcher) {
-      launcher.hidden = builtIn && !usesScaleSet(form);
+      launcher.hidden = builtIn;
     }
     // built-in images install Java, so the warning about an empty init script does not apply to them
     if (builtIn) {
