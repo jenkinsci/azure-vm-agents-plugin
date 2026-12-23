@@ -386,6 +386,9 @@ final class DeploymentTemplate {
         ObjectNode ipProperties = ip.putObject("properties");
         ipProperties.put("publicIPAllocationMethod", "Static");
         ipProperties.putObject("dnsSettings").put("domainNameLabel", VM_NAME);
+        if (template.getPublicIPPrefix() != null) {
+            ipProperties.putObject("publicIPPrefix").put("id", template.getPublicIPPrefix());
+        }
         if (!inputs.scaleSetZones.isEmpty()) {
             ArrayNode zones = ip.putArray("zones");
             inputs.scaleSetZones.forEach(zones::add);

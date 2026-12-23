@@ -324,6 +324,22 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void publicIpPrefixRoundTrip(JenkinsRule j) throws Exception {
+        String prefix = "/subscriptions/sub/resourceGroups/network-rg/providers/Microsoft.Network/publicIPPrefixes/ci";
+        template(j, "advanced-linux").setPublicIPPrefix(prefix);
+
+        submit(j, "advanced-linux");
+
+        assertThat(template(j, "advanced-linux").getPublicIPPrefix(), is(prefix));
+        AzureVMAgentTemplate.DescriptorImpl descriptor =
+                j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        assertThat(descriptor.doCheckPublicIPPrefix(prefix).kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckPublicIPPrefix("").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckPublicIPPrefix("20.1.2.0/28").kind, is(FormValidation.Kind.ERROR));
+    }
+
+    @Test
+    @LocalData
     void ephemeralOsDiskRoundTrip(JenkinsRule j) throws Exception {
         submit(j, "advanced-linux");
         assertThat(template(j, "advanced-linux").hasEphemeralOSDisk(), is(false));

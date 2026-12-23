@@ -277,6 +277,8 @@ class DeploymentTemplateTest {
                     disk.setPlacement("NvmeDisk");
                     t.setEphemeralOSDisk(disk);
                 })),
+                of("linux-public-ip-prefix", all(image(ubuntu()), linux(), t -> t.setPublicIPPrefix(
+                        "/subscriptions/sub/resourceGroups/network-rg/providers/Microsoft.Network/publicIPPrefixes/ci"))),
                 of("linux-network", all(image(ubuntu()), linux(), t -> {
                     t.setVirtualNetworkName("vnet");
                     t.setVirtualNetworkResourceGroupName("network-rg");
