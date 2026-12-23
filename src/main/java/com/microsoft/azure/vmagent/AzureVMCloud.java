@@ -41,6 +41,7 @@ import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
 import com.microsoft.azure.vmagent.util.PoolLock;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
+import com.microsoft.azure.vmagent.util.XStreamDeserializable;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -131,12 +132,16 @@ public class AzureVMCloud extends Cloud {
 
     /** Read from configurations from before the cloud kept an {@link AzureResourceGroup}, and moved to it. */
     @Deprecated
+    @XStreamDeserializable
     private transient String resourceGroupReferenceType;
     @Deprecated
+    @XStreamDeserializable
     private transient String newResourceGroupName;
     @Deprecated
+    @XStreamDeserializable
     private transient String existingResourceGroupName;
     @Deprecated
+    @XStreamDeserializable
     private transient String resourceGroupName;
 
     // Current set of VM templates.
@@ -148,6 +153,7 @@ public class AzureVMCloud extends Cloud {
     private List<AzureVMAgentTemplate> vmTemplates;
 
     @Deprecated
+    @XStreamDeserializable
     private transient List<AzureVMAgentTemplate> instTemplates;
 
     private int deploymentTimeout;
@@ -266,6 +272,7 @@ public class AzureVMCloud extends Cloud {
         if (resourceGroup == null) {
             // saved before the cloud kept a resource group, maybe with only the name of the group it uses
             resourceGroup = StringUtils.isAllBlank(newResourceGroupName, existingResourceGroupName)
+                    && StringUtils.isNotBlank(resourceGroupName)
                     ? new NewResourceGroup(resourceGroupName)
                     : resourceGroup(resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
         }

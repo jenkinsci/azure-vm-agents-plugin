@@ -58,6 +58,7 @@ import com.microsoft.azure.vmagent.util.AzureClientHolder;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
+import com.microsoft.azure.vmagent.util.XStreamDeserializable;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -141,14 +142,19 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     /** Read from configurations from before the template kept an {@link AzureStorageAccount}, and moved to it. */
     @Deprecated
+    @XStreamDeserializable
     private transient String storageAccountNameReferenceType;
     @Deprecated
+    @XStreamDeserializable
     private transient String storageAccountName;
     @Deprecated
+    @XStreamDeserializable
     private transient String newStorageAccountName;
     @Deprecated
+    @XStreamDeserializable
     private transient String existingStorageAccountName;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean useEntraIdForStorageAccount;
 
     /** Read from configurations from before unmanaged disks were removed, and ignored: every disk is managed. */
@@ -157,12 +163,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     /** Read from configurations from before the OS disk had settings of its own, and moved to osDisk. */
     @Deprecated
+    @XStreamDeserializable
     private transient Boolean ephemeralOSDisk;
     @Deprecated
+    @XStreamDeserializable
     private transient EphemeralOSDisk ephemeralOS;
     @Deprecated
+    @XStreamDeserializable
     private transient int osDiskSize;
     @Deprecated
+    @XStreamDeserializable
     private transient String osDiskStorageAccountType;
 
     /** The OS disk; null for a managed disk with the default settings. */
@@ -189,18 +199,25 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     /** Read from configurations from before the template kept an {@link AzureImage}, and moved to image. */
     @Deprecated
+    @XStreamDeserializable
     private transient String imageTopLevelType;
     @Deprecated
+    @XStreamDeserializable
     private transient LegacyImageReference imageReference;
     @Deprecated
+    @XStreamDeserializable
     private transient String builtInImage;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean installGit;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean installMaven;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean installDocker;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean installQemu;
 
     private boolean trustedLaunch;
@@ -222,30 +239,45 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     // Settings from before configVersion 1, only read to migrate them to operatingSystem.
     @Deprecated
+    @XStreamDeserializable
     private transient String osType;
     @Deprecated
+    @XStreamDeserializable
     private transient Boolean disableWindowsUpdates;
     @Deprecated
+    @XStreamDeserializable
     private transient AutoLogon autoLogon;
     @Deprecated
+    @XStreamDeserializable
     private transient String domainName;
     @Deprecated
+    @XStreamDeserializable
     private transient String domainOUPath;
     @Deprecated
+    @XStreamDeserializable
     private transient String domainJoinCredentialsId;
     @Deprecated
+    @XStreamDeserializable
     private transient String agentServiceCredentialsId;
     @Deprecated
+    @XStreamDeserializable
     private transient Boolean executeInitScriptAsRoot;
     @Deprecated
+    @XStreamDeserializable
     private transient String licenseType;
 
+    @Deprecated
+    @XStreamDeserializable
     private transient String agentLaunchMethod;
 
     private AzureComputerLauncher launcher;
 
+    @Deprecated
+    @XStreamDeserializable
     private transient boolean preInstallSsh;
 
+    @Deprecated
+    @XStreamDeserializable
     private transient String sshConfig;
 
     private String initScript; // only read, from templates saved before initScriptSource
@@ -785,9 +817,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      */
     @SuppressWarnings("deprecation")
     private AzureStorageAccount legacyStorageAccount() {
-        if (StringUtils.isAllBlank(newStorageAccountName, existingStorageAccountName)) {
-            // saved with only the name of the account it uses
+        if (StringUtils.isAllBlank(newStorageAccountName, existingStorageAccountName)
+                && StringUtils.isNotBlank(storageAccountName)) {
+            // saved with only the name of the account it uses, which is kept whatever the type says
             newStorageAccountName = storageAccountName;
+            storageAccountNameReferenceType = Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
         }
         // without a type, by which name is set
         boolean existing = StringUtils.isBlank(storageAccountNameReferenceType)
