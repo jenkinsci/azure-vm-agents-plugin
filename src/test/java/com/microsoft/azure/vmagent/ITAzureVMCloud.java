@@ -101,7 +101,7 @@ class ITAzureVMCloud extends IntegrationTest {
             when(templateMock.getDoNotUseMachineIfInitFails()).thenReturn(doNotUseMachineIfInitFails);
             when(templateMock.isEnableMSI()).thenReturn(enableMSI);
             when(templateMock.isEnableUAMI()).thenReturn(enableUAMI);
-            when(templateMock.isEphemeralOSDisk()).thenReturn(ephemeralOSDisk);
+            when(templateMock.hasEphemeralOSDisk()).thenReturn(ephemeralOSDisk);
             when(templateMock.isDisableWindowsUpdates()).thenReturn(disableWindowsUpdates);
 
             AzureVMAgent newAgent = cloudMock.createProvisionedAgent(provisioningId, templateMock, vmName, deploymentName);

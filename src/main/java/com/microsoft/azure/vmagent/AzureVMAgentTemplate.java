@@ -51,6 +51,7 @@ import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
 import com.microsoft.azure.vmagent.util.InitScriptSamples;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Extension;
@@ -259,7 +260,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @SuppressWarnings("unused")
     private transient String diskType;
 
-    private boolean ephemeralOSDisk;
+    /** Read from configurations from before the ephemeral OS disk had settings, and moved to ephemeralOS. */
+    @Deprecated
+    private Boolean ephemeralOSDisk;
+
+    /** The ephemeral OS disk; null for a managed OS disk. */
+    private EphemeralOSDisk ephemeralOS;
 
     private boolean encryptionAtHost;
 
@@ -819,7 +825,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         templateProperties.put("doNotUseMachineIfInitFails", template.getDoNotUseMachineIfInitFails());
         templateProperties.put("enableMSI", template.isEnableMSI());
         templateProperties.put("enableUAMI", template.isEnableUAMI());
-        templateProperties.put("ephemeralOSDisk", template.isEphemeralOSDisk());
+        templateProperties.put("ephemeralOSDisk", template.hasEphemeralOSDisk());
         templateProperties.put("encryptionAtHost", template.isEncryptionAtHost());
         templateProperties.put("uamiID", template.getUamiID());
         templateProperties.put("disableWindowsUpdates", template.isDisableWindowsUpdates());
@@ -892,6 +898,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @SuppressWarnings("ConstantConditions") // fields are assigned by xstream
     private Object readResolve() {
         labelDataSet = Label.parse(labels);
+        if (ephemeralOSDisk != null) {
+            if (ephemeralOSDisk && ephemeralOS == null) {
+                ephemeralOS = new EphemeralOSDisk();
+            }
+            ephemeralOSDisk = null;
+        }
         templateProvisionStrategy = new ProvisionStrategy();
 
         if (StringUtils.isBlank(storageAccountType)) {
@@ -1088,13 +1100,21 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return existingName;
     }
 
-    public boolean isEphemeralOSDisk() {
-        return ephemeralOSDisk;
+    /**
+     * @return whether the OS disk is ephemeral
+     */
+    public boolean hasEphemeralOSDisk() {
+        return ephemeralOS != null;
+    }
+
+    @CheckForNull
+    public EphemeralOSDisk getEphemeralOSDisk() {
+        return ephemeralOS;
     }
 
     @DataBoundSetter
-    public void setEphemeralOSDisk(boolean ephemeralOSDisk) {
-        this.ephemeralOSDisk = ephemeralOSDisk;
+    public void setEphemeralOSDisk(EphemeralOSDisk ephemeralOSDisk) {
+        this.ephemeralOS = ephemeralOSDisk;
     }
 
     public boolean isEncryptionAtHost() {

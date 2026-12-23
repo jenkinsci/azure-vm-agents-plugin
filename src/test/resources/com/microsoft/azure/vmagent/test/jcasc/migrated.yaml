@@ -36,7 +36,6 @@ jenkins:
             doNotUseMachineIfInitFails: true
             enableMSI: true
             enableUAMI: false
-            ephemeralOSDisk: false
             initScript: "yum install -y java\nyum install -y nodejs\ncat /etc/hosts"
             terminateScript: ""
             labels: "linux"

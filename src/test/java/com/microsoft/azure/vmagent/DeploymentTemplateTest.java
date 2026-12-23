@@ -264,13 +264,18 @@ class DeploymentTemplateTest {
                     t.setSpotInstance(true);
                     t.setTrustedLaunch(true);
                     t.setAcceleratedNetworking(true);
-                    t.setEphemeralOSDisk(true);
+                    t.setEphemeralOSDisk(new EphemeralOSDisk());
                     t.setEncryptionAtHost(true);
                     t.setOsDiskSize(64);
                     t.setOsDiskStorageAccountType("Premium_LRS");
                     t.setAvailabilityType(new AvailabilityZone("2"));
                     t.setTags(List.of(new AzureTagPair("team", "ci")));
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
+                })),
+                of("linux-ephemeral-nvme", all(image(ubuntu()), linux(), t -> {
+                    EphemeralOSDisk disk = new EphemeralOSDisk();
+                    disk.setPlacement("NvmeDisk");
+                    t.setEphemeralOSDisk(disk);
                 })),
                 of("linux-network", all(image(ubuntu()), linux(), t -> {
                     t.setVirtualNetworkName("vnet");

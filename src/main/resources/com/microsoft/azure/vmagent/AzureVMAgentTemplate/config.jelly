@@ -117,9 +117,7 @@
       <f:select/>
     </f:entry>
 
-    <f:entry title="${%Use_Ephemeral_OS_Disk}" field="ephemeralOSDisk">
-      <f:checkbox/>
-    </f:entry>
+    <f:optionalProperty title="${%Use_Ephemeral_OS_Disk}" field="ephemeralOSDisk"/>
 
     <f:entry title="${%OS_Disk_Size}" field="osDiskSize" help="/plugin/azure-vm-agents/help-osDiskSize.html">
       <f:textbox/>

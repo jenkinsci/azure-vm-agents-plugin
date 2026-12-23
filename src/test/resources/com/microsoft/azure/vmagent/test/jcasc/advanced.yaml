@@ -32,7 +32,6 @@ jenkins:
             doNotUseMachineIfInitFails: true
             enableMSI: false
             enableUAMI: false
-            ephemeralOSDisk: false
             initScript: "yum install -y java\nyum install -y nodejs\ncat /etc/hosts"
             terminateScript: ""
             jvmOptions: "-xmx"
@@ -68,6 +67,8 @@ jenkins:
             shutdownOnIdle: false
             storageAccountType: "Premium_LRS"
             osDiskStorageAccountType: "Standard_LRS"
+            ephemeralOSDisk:
+              placement: "NvmeDisk"
             subnetName: "jenkins"
             templateDesc: "desc"
             templateDisabled: false

@@ -202,7 +202,7 @@
           <virtualMachineSize>Standard_DS2_v2</virtualMachineSize>
           <storageAccountNameReferenceType>new</storageAccountNameReferenceType>
           <diskType>managed</diskType>
-          <ephemeralOSDisk>false</ephemeralOSDisk>
+          <ephemeralOSDisk>true</ephemeralOSDisk>
           <encryptionAtHost>false</encryptionAtHost>
           <osDiskSize>0</osDiskSize>
           <newStorageAccountName>storageaccount</newStorageAccountName>

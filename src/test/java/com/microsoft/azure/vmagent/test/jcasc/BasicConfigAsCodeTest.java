@@ -58,7 +58,7 @@ class BasicConfigAsCodeTest {
         assertThat(template.getLicenseType(), is("RHEL_BYOS"));
         assertThat(template.isEnableMSI(), is(false));
         assertThat(template.isEnableUAMI(), is(false));
-        assertThat(template.isEphemeralOSDisk(), is(false));
+        assertThat(template.hasEphemeralOSDisk(), is(false));
         assertThat(template.getExecuteInitScriptAsRoot(), is(true));
         assertThat(template.getTags(), contains(new AzureTagPair("env", "test")));
 
