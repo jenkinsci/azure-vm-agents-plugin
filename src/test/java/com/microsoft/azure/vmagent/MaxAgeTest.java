@@ -98,6 +98,7 @@ class MaxAgeTest {
     @Test
     void aQueuedCleanUpLeavesAnAgentThatTookABuildSinceItWasQueued() throws Exception {
         AzureVMAgent agent = mock(AzureVMAgent.class);
+        when(agent.getNodeName()).thenReturn("linux-1");
         AzureVMComputer computer = mock(AzureVMComputer.class);
         when(agent.toComputer()).thenReturn(computer);
         when(agent.getCleanUpAction()).thenReturn(CleanUpAction.SHUTDOWN);
