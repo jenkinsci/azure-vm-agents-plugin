@@ -384,6 +384,14 @@ class OperatingSystemMigrationTest {
         assertThat(template.isDisableWindowsUpdates(), is(true));
     }
 
+    @Test
+    void anAdvancedImageWithoutAnImageGivesTheDefaultImage(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMTemplateBuilder().withName("default")
+                .addNewAdvancedImage().withImage(null).endAdvancedImage()
+                .build();
+        assertThat(template.getImage(), is(new BuiltInImage(null)));
+    }
+
     private static GalleryImage gallery() {
         GalleryImage gallery = new GalleryImage("rg", "images", "linux");
         gallery.setVersion("1.0.0");

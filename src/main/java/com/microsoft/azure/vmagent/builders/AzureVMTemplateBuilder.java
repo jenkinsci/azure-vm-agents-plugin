@@ -167,8 +167,9 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
             image.setInstallQemu(builtIn.isInstallQemu());
             return image;
         }
-        // a copy for each template built, so that they do not share it
-        return fluent.getAdvancedImage().getImage().copy();
+        // a copy for each template built, so that they do not share it; none gives the template's default
+        AzureImage image = fluent.getAdvancedImage().getImage();
+        return image == null ? null : image.copy();
     }
 
     /**
