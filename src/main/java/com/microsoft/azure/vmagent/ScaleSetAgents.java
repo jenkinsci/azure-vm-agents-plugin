@@ -194,8 +194,8 @@ final class ScaleSetAgents {
         }
         List<ScaleSetInstance> own = new ArrayList<>(added);
         for (ScaleSetInstanceRegistry.PendingScaleOut later : registry.getPendingScaleOuts()) {
+            // of any cloud: clouds can share a scale set's resource group
             if (later == scaleOut || later.getStarted() <= scaleOut.getStarted()
-                    || !later.getCloudName().equals(scaleOut.getCloudName())
                     || !later.getResourceGroup().equalsIgnoreCase(scaleOut.getResourceGroup())
                     || !later.getScaleSetName().equalsIgnoreCase(scaleOut.getScaleSetName())) {
                 continue;
