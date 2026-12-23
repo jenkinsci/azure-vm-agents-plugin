@@ -24,6 +24,7 @@ import static io.jenkins.plugins.casc.misc.Util.toYamlString;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.instanceOf;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.core.Is.is;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,6 +60,9 @@ class BasicConfigAsCodeTest {
         assertThat(template.isEnableMSI(), is(false));
         assertThat(template.isEnableUAMI(), is(false));
         assertThat(template.hasEphemeralOSDisk(), is(false));
+        // configurations from before confidential VMs keep using trusted launch
+        assertThat(template.isTrustedLaunch(), is(true));
+        assertThat(template.getConfidentialVM(), nullValue());
         assertThat(template.getExecuteInitScriptAsRoot(), is(true));
         assertThat(template.getTags(), contains(new AzureTagPair("env", "test")));
 

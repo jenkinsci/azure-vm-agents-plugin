@@ -135,6 +135,28 @@ class StoppedAndOfflineAgentsTest {
     }
 
     @Test
+    void aStoppedAgentThatIsLessConfidentialThanItsTemplateIsNotStarted(JenkinsRule j) {
+        AzureVMAgentTemplate deployedWith = template();
+        ConfidentialVM guestStateOnly = new ConfidentialVM();
+        guestStateOnly.setSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY);
+        deployedWith.setConfidentialVM(guestStateOnly);
+        AzureVMAgentTemplate template = template();
+        ConfidentialVM encryptedDisk = new ConfidentialVM();
+        encryptedDisk.setSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE);
+        template.setConfidentialVM(encryptedDisk);
+        AzureVMAgentTemplate plain = template();
+        AzureVMCloud cloud = cloud(template, stopped("pool-1", deployedWith), stopped("pool-2", plain));
+        List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();
+
+        try (MockedStatic<AzureVMManagementServiceDelegate> azure =
+                     mockStatic(AzureVMManagementServiceDelegate.class, CALLS_REAL_METHODS)) {
+            assertThat(cloud.reuseStoppedAgents(template, 1, planned), is(1));
+            azure.verifyNoInteractions();
+        }
+        assertThat(planned, is(empty()));
+    }
+
+    @Test
     void agentIsClaimedBeforeItsVirtualMachineIsLookedUp(JenkinsRule j) {
         AzureVMAgentTemplate template = template();
         AzureVMComputer computer = stopped("pool-1", template);

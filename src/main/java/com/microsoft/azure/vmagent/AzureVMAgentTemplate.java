@@ -274,40 +274,30 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private int osDiskSize;
 
     private String newStorageAccountName;
-
     private String existingStorageAccountName;
-
     private String storageAccountType;
-
     private String osDiskStorageAccountType;
-
     private List<DataDisk> dataDisks;
 
     private int noOfParallelJobs;
-
     private Node.Mode usageMode;
-
     private boolean shutdownOnIdle;
 
     // Image Configuration
     private String imageTopLevelType;
 
     private ImageReferenceTypeClass imageReference;
-
     private String builtInImage;
     private Boolean replacedUbuntu2004; // see isReplacedUbuntu2004, kept in the copies of agents
 
     private boolean installGit;
-
     private boolean installMaven;
-
     private boolean installDocker;
-
     private boolean installQemu;
 
     private boolean trustedLaunch;
-
     private boolean bootDiagnostics; // serial log and screenshot kept in storage Azure manages
+    private ConfidentialVM confidentialVM; // null for a VM that isn't confidential; takes the place of trustedLaunch
 
     private AzureOSConfiguration operatingSystem;
 
@@ -432,7 +422,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @SuppressFBWarnings(value = "SE_BAD_FIELD", justification = "They are serializable in practice")
     private DescribableList<NodeProperty<?>, NodePropertyDescriptor> nodeProperties =
             new DescribableList<>(Saveable.NOOP);
-
 
     /**
      * @param templateName the name of the template, also used in the names of its virtual machines
@@ -717,6 +706,14 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     @DataBoundSetter public void setBootDiagnostics(boolean bootDiagnostics) {
         this.bootDiagnostics = bootDiagnostics;
+    }
+
+    @CheckForNull public ConfidentialVM getConfidentialVM() {
+        return confidentialVM;
+    }
+
+    @DataBoundSetter public void setConfidentialVM(ConfidentialVM confidentialVM) {
+        this.confidentialVM = confidentialVM;
     }
 
     /**
@@ -1672,7 +1669,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         if (scaleSet != null) {
             return ScaleSetAgents.verify(this, getServiceDelegate(), getResourceGroupName());
         }
-        return getServiceDelegate().getVerifier().verifyTemplate(
+        List<String> errors = getServiceDelegate().getVerifier().verifyTemplate(
                 templateName,
                 labels,
                 location,
@@ -1696,6 +1693,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 true,
                 usePrivateIP,
                 nsgName);
+        errors.addAll(DeploymentTemplate.confidentialVMProblems(this));
+        return errors;
     }
 
     /**
@@ -2199,6 +2198,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     false,
                     template.getUsePrivateIP(),
                     template.getNsgName());
+            errors.addAll(DeploymentTemplate.confidentialVMProblems(template));
 
             if (!errors.isEmpty()) {
                 StringBuilder errorString = new StringBuilder(Messages.Azure_GC_Template_Error_List()).append("\n");

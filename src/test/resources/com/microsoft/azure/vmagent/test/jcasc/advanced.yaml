@@ -78,6 +78,8 @@ jenkins:
             osDiskStorageAccountType: "Standard_LRS"
             ephemeralOSDisk:
               placement: "NvmeDisk"
+            confidentialVM:
+              securityEncryptionType: "VMGuestStateOnly"
             subnetName: "jenkins"
             templateDesc: "desc"
             templateDisabled: false

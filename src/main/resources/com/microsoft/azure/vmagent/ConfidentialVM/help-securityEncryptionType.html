@@ -1,0 +1,18 @@
+<div>
+  What Azure encrypts with a key bound to the VM's vTPM.
+  <ul>
+    <li><b>VM guest state only</b> (<code>VMGuestStateOnly</code>): only the VM guest state (the vTPM and UEFI
+      state). The OS disk is encrypted at rest as usual. This is the default and can be used with an ephemeral OS
+      disk.</li>
+    <li><b>OS disk and VM guest state</b> (<code>DiskWithVMGuestState</code>): the OS disk too, before the VM first
+      boots, so its contents are only readable inside the VM. It makes creating a VM slower, costs more, and needs
+      a managed OS disk.</li>
+  </ul>
+  To encrypt confidentially with your own key, choose OS disk and VM guest state and set the template's disk
+  encryption set to one of type <code>ConfidentialVmEncryptedWithCustomerKey</code>; see
+  <a href="https://learn.microsoft.com/azure/confidential-computing/quick-create-confidential-vm-arm">creating a
+  confidential VM with a customer-managed key</a>. Such a set only encrypts the OS disk and the VM guest state, so
+  the template can't have data disks, the image can't have any either and can't be a VHD. Use encryption at host
+  for the other disks. Azure doesn't take a customer-managed key for a confidential VM that encrypts only its guest
+  state.
+</div>

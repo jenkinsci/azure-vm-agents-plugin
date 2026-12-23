@@ -93,6 +93,8 @@
       <f:checkbox/>
     </f:entry>
 
+    <f:optionalProperty title="${%Use_Confidential_VM}" field="confidentialVM"/>
+
     <f:entry title="${%Enable_Encryption_At_Host}" field="encryptionAtHost">
       <f:checkbox/>
     </f:entry>

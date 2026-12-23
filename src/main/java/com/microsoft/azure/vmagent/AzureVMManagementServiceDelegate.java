@@ -201,7 +201,9 @@ public final class AzureVMManagementServiceDelegate {
             if (!resolveImage(template, inputs)) {
                 return null;
             }
+            // before the init script is uploaded, which a deployment that is refused would leave behind
             DeploymentTemplate.verifyDataDisks(template);
+            DeploymentTemplate.verifyConfidentialVM(template, inputs);
 
             // If the custom script extension starts the agents, upload the init script to the storage account
             if (DeploymentTemplate.usesCustomScriptExtension(template)) {

@@ -4,6 +4,7 @@ import com.microsoft.azure.vmagent.AutoLogon;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.ConfidentialVM;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.AzureVMCloud;
@@ -478,6 +479,53 @@ class TemplateConfigFormTest {
         template(j, "advanced-linux").setEphemeralOSDisk(new EphemeralOSDisk());
         submit(j, "advanced-linux");
         assertThat(template(j, "advanced-linux").getEphemeralOSDisk(), is(new EphemeralOSDisk()));
+    }
+
+    @Test
+    @LocalData
+    void confidentialVMRoundTrip(JenkinsRule j) throws Exception {
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").getConfidentialVM(), nullValue());
+
+        ConfidentialVM confidential = new ConfidentialVM();
+        confidential.setSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE);
+        template(j, "advanced-linux").setConfidentialVM(confidential);
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").getConfidentialVM(), is(confidential));
+        assertThat(template(j, "advanced-linux").isTrustedLaunch(), is(false));
+
+        template(j, "advanced-linux").setConfidentialVM(new ConfidentialVM());
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").getConfidentialVM().getSecurityEncryptionType(),
+                is(ConfidentialVM.VM_GUEST_STATE_ONLY));
+
+        ConfidentialVM.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(ConfidentialVM.DescriptorImpl.class);
+        String set = "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents";
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, false, false, "")
+                .kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, true, false, "")
+                .kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, false, true, "")
+                .kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, false, false, set)
+                .kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE, false, false,
+                set).kind, is(FormValidation.Kind.OK));
+    }
+
+    /**
+     * A template saved before confidential VMs were offered keeps using trusted launch, and saving it again keeps it.
+     */
+    @Test
+    @LocalData
+    void trustedLaunchFromBeforeConfidentialVMs(JenkinsRule j) throws Exception {
+        assertThat(template(j, "advanced-linux").isTrustedLaunch(), is(true));
+        assertThat(template(j, "advanced-linux").getConfidentialVM(), nullValue());
+
+        submit(j, "advanced-linux");
+
+        assertThat(template(j, "advanced-linux").isTrustedLaunch(), is(true));
+        assertThat(template(j, "advanced-linux").getConfidentialVM(), nullValue());
     }
 
     @Test

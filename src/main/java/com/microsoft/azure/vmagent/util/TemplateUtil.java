@@ -1,6 +1,7 @@
 package com.microsoft.azure.vmagent.util;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.ConfidentialVM;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.ImageReferenceType;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
@@ -46,6 +47,7 @@ public final class TemplateUtil {
                 && same(a.getTerminateScript(), b.getTerminateScript())
                 && a.getExecuteInitScriptAsRoot() == b.getExecuteInitScriptAsRoot()
                 && Objects.equals(a.getOperatingSystem(), b.getOperatingSystem())
+                && Objects.equals(a.getConfidentialVM(), b.getConfidentialVM())
                 && a.isEnableMSI() == b.isEnableMSI()
                 && a.isEnableUAMI() == b.isEnableUAMI()
                 && same(a.getUamiID(), b.getUamiID())
@@ -72,16 +74,20 @@ public final class TemplateUtil {
      */
     public static boolean canStartAgainFor(@CheckForNull AzureVMAgentTemplate deployedWith,
                                            AzureVMAgentTemplate template) {
-        return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix())
+        String prefix = deployedWith == null ? null : deployedWith.getPublicIPPrefix();
+        String encryptionSet = deployedWith == null ? null : deployedWith.getDiskEncryptionSetId();
+        ConfidentialVM confidential = deployedWith == null ? null : deployedWith.getConfidentialVM();
+        return same(prefix, template.getPublicIPPrefix())
                 // a VM on its own is not one of a scale set's instances
                 && Objects.equals(deployedWith == null ? null : deployedWith.getScaleSet(), template.getScaleSet())
                 && dataDisks(deployedWith).equals(dataDisks(template))
-                && StringUtils.equalsIgnoreCase(
-                        Util.fixEmptyAndTrim(deployedWith == null ? null : deployedWith.getDiskEncryptionSetId()),
+                && StringUtils.equalsIgnoreCase(Util.fixEmptyAndTrim(encryptionSet),
                         Util.fixEmptyAndTrim(template.getDiskEncryptionSetId()))
                 // which decide how its OS disk is encrypted, and which starting it doesn't change
                 && (deployedWith != null && deployedWith.isEncryptionAtHost()) == template.isEncryptionAtHost()
-                && (deployedWith != null && deployedWith.hasEphemeralOSDisk()) == template.hasEphemeralOSDisk();
+                && (deployedWith != null && deployedWith.hasEphemeralOSDisk()) == template.hasEphemeralOSDisk()
+                // a VM that isn't confidential, or is less so, is not one of a template's confidential VMs
+                && Objects.equals(confidential, template.getConfidentialVM());
     }
 
     private static List<DataDisk> dataDisks(@CheckForNull AzureVMAgentTemplate template) {

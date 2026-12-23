@@ -4,6 +4,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.ConfidentialVM;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.disktype.UltraDisk;
 import com.microsoft.azure.vmagent.image.AzureImage;
@@ -174,6 +175,19 @@ class TemplateUtilTest {
         assertThat(TemplateUtil.checkSame(stored, saved), is(true));
 
         saved.getScaleSet().setExecuteInitScriptAsRoot(false);
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+    }
+
+    @Test
+    void aConfidentialVMIsNotTheSameAsAnotherVM(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate stored = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        AzureVMAgentTemplate saved = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        saved.setConfidentialVM(new ConfidentialVM());
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+
+        stored.setConfidentialVM(new ConfidentialVM());
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
+        saved.getConfidentialVM().setSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE);
         assertThat(TemplateUtil.checkSame(stored, saved), is(false));
     }
 }
