@@ -16,6 +16,7 @@
 
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.model.Node;
@@ -95,6 +96,7 @@ class ITAzureVMCloud extends IntegrationTest {
             when(templateMock.isShutdownOnIdle()).thenReturn(isShutdownOnIdle);
             when(templateMock.getRetentionTimeInMin()).thenReturn(retentionTimeInMin);
             when(templateMock.getInlineInitScript()).thenReturn(initScript);
+            when(templateMock.getInitScript()).thenReturn(new InlineInitScript(initScript));
             when(templateMock.getTerminateScript()).thenReturn(terminateScript);
             when(templateMock.getResourceGroupName()).thenReturn(testEnv.azureResourceGroup);
             when(templateMock.getExecuteInitScriptAsRoot()).thenReturn(executeInitScriptAsRoot);

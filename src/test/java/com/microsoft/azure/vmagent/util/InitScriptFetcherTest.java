@@ -211,6 +211,8 @@ class InitScriptFetcherTest {
         }
         assertThat(InitScriptFetcher.withoutSecrets("bad URI https://me:pw@host/a b?sig=s3cret&x=1 here"),
                 is("bad URI https://host/a b?... here"));
+        assertThat(InitScriptFetcher.withoutSecrets("bad URI https://host/a b#access_token=s3cret"),
+                is("bad URI https://host/a b#..."));
     }
 
     @Test

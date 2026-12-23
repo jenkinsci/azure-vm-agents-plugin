@@ -317,6 +317,9 @@ class TemplateConfigFormTest {
                 is(FormValidation.Kind.OK));
         assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", null, "https://example.com/a.ps1").kind,
                 is(FormValidation.Kind.OK));
+        // the field of a source no longer chosen can be sent too
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "", "https://example.com/a.ps1").kind,
+                is(FormValidation.Kind.OK));
         // a source another plugin adds, whose fields are its own
         assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", null, null).kind,
                 is(FormValidation.Kind.OK));

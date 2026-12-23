@@ -110,10 +110,10 @@ public final class InitScriptFetcher {
     }
 
     /**
-     * @return the message, with the queries and user information of the URLs in it left out
+     * @return the message, with the queries, fragments and user information of the URLs in it left out
      */
     static String withoutSecrets(String message) {
-        return message.replaceAll("://[^/@\\s]*@", "://").replaceAll("\\?[^\\s\"'<>]*", "?...");
+        return message.replaceAll("://[^/@\\s]*@", "://").replaceAll("([?#])[^\\s\"'<>]*", "$1...");
     }
 
     /**
