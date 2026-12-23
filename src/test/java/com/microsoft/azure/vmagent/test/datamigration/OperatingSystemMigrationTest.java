@@ -17,6 +17,7 @@ import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
@@ -390,6 +391,17 @@ class OperatingSystemMigrationTest {
                 .addNewAdvancedImage().withImage(null).endAdvancedImage()
                 .build();
         assertThat(template.getImage(), is(new BuiltInImage(null)));
+    }
+
+    @Test
+    void anAdvancedImageWithoutAnImageKeepsItsSettingsForTheDefaultImage(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMTemplateBuilder().withName("default")
+                .addNewAdvancedImage().withImage(null).withOsType(Constants.OS_TYPE_WINDOWS)
+                .withRunScriptAsRoot(false).endAdvancedImage()
+                .build();
+        // the default image is Ubuntu, so the template is Linux, with the setting given
+        assertThat(template.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
+        assertThat(((LinuxOSConfiguration) template.getOperatingSystem()).isExecuteInitScriptAsRoot(), is(false));
     }
 
     private static GalleryImage gallery() {

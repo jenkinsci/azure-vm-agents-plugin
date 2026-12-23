@@ -143,7 +143,9 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setJvmOptions(advanced.getJvmOptions());
         azureVMAgentTemplate.setRetentionStrategy(fluent.getRetentionStrategy());
         azureVMAgentTemplate.setDoNotUseMachineIfInitFails(advanced.isDoNotUseMachineIfInitFails());
-        azureVMAgentTemplate.setOperatingSystem(mergeOperatingSystem(buildOperatingSystem(image)));
+        // from the template's image, which is the default image when none was given
+        azureVMAgentTemplate.setOperatingSystem(
+                mergeOperatingSystem(buildOperatingSystem(azureVMAgentTemplate.getImage())));
         azureVMAgentTemplate.setShutdownOnIdle(fluent.isShutdownOnIdle());
         azureVMAgentTemplate.setOsDisk(osDisk());
         azureVMAgentTemplate.setTemplateDisabled(fluent.getAdvancedImage().isTemplateDisabled());
