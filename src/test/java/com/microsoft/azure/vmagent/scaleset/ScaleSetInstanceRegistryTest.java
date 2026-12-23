@@ -5,8 +5,11 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -169,5 +172,32 @@ class ScaleSetInstanceRegistryTest {
         assertThat(registry.noAgent(FIRST, created + 3000), is(created + 2000));
         registry.hasAgent(FIRST);
         assertThat(registry.noAgent(FIRST, created + 4000), is(created + 4000));
+    }
+
+    @Test
+    void anUnreadableFileIsKeptRatherThanOverwritten(JenkinsRule j, @TempDir File dir) throws Exception {
+        File file = new File(dir, "instances.xml");
+        Files.writeString(file.toPath(), "<not-the-registry");
+
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(file);
+        registry.register("azure", "linux", List.of(FIRST));
+
+        File[] aside = dir.listFiles((d, name) -> name.startsWith("instances.xml.unreadable-"));
+        assertThat(aside.length, is(1));
+        assertThat(Files.readString(aside[0].toPath()), is("<not-the-registry"));
+        assertThat(new ScaleSetInstanceRegistry(file).getEntries().size(), is(1));
+    }
+
+    @Test
+    void aScaleOutThatCannotBeRecordedIsRefused(JenkinsRule j, @TempDir File dir) throws Exception {
+        File notADirectory = new File(dir, "file");
+        Files.writeString(notADirectory.toPath(), "");
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(new File(notADirectory, "instances.xml"));
+
+        assertThrows(UncheckedIOException.class, () -> registry.startScaleOut("azure", "linux", "vmss-rg", "agents",
+                "set-1", Set.of("0"), false));
+
+        assertThat(registry.countsByTemplate("azure"), is(Map.of()));
+        assertThat(registry.getPendingScaleOuts(), empty());
     }
 }

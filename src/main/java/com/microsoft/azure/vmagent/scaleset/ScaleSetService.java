@@ -92,7 +92,7 @@ public class ScaleSetService {
     /**
      * @param onStarting given the unique ID of the scale set and the VM IDs of its instances just before its capacity
      *                   is changed, so that the scale out can be recorded, and the instances it adds found again if
-     *                   Jenkins stops before they are known
+     *                   Jenkins stops before they are known; if it throws, the capacity is not changed
      * @see #scaleOut(String, String, int, Duration, Consumer)
      */
     public List<ScaleSetInstance> scaleOut(String resourceGroup, String name, int count, Duration timeout,
@@ -111,7 +111,11 @@ public class ScaleSetService {
                 throw AzureCloudException.create("Could not read scale set " + name, e);
             }
             String scaleSetId = uniqueId(scaleSet);
-            onStarting.accept(scaleSetId, before);
+            try {
+                onStarting.accept(scaleSetId, before);
+            } catch (RuntimeException e) {
+                throw AzureCloudException.create("Could not start scaling out scale set " + name, e);
+            }
             RuntimeException failure = null;
             try {
                 // only the capacity is patched, as az vmss scale does, leaving the rest of the model alone

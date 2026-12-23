@@ -492,6 +492,21 @@ class ScaleSetServiceTest {
     }
 
     @Test
+    void aScaleOutThatCannotBeRecordedDoesNotChangeTheCapacity() throws Exception {
+        when(scaleSet.innerModel().uniqueId()).thenReturn("set-1");
+        PagedIterable<VirtualMachineScaleSetVM> first = instances(vm("0"));
+        when(scaleSet.virtualMachines().list()).thenReturn(first);
+
+        AzureCloudException e = assertThrows(AzureCloudException.class, () -> new ScaleSetService(azure).scaleOut(
+                "vmss-rg", "agents", 1, TIMEOUT, (scaleSetId, before) -> {
+                    throw new java.io.UncheckedIOException(new java.io.IOException("disk full"));
+                }, x -> { }));
+
+        assertThat(e.getMessage(), containsString("Could not start scaling out scale set agents"));
+        verify(scaleSets, never()).updateAsync(anyString(), anyString(), any());
+    }
+
+    @Test
     void anInstanceOfAScaleSetThatWasCreatedAgainIsNotDeleted() throws Exception {
         when(scaleSet.innerModel().uniqueId()).thenReturn("set-2");
 

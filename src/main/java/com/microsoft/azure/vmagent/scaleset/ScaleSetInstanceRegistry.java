@@ -4,6 +4,9 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.XmlFile;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -51,8 +54,28 @@ public final class ScaleSetInstanceRegistry {
             try {
                 this.file.unmarshal(this);
             } catch (IOException e) {
-                LOGGER.log(Level.WARNING, "Could not read the scale set instances the plugin added", e);
+                setAside(file, e);
             }
+        }
+    }
+
+    /**
+     * Moves a file that could not be read out of the way, so that it is not overwritten when the registry is next
+     * saved, and starts with no instances: those it records are no longer counted or cleaned up, so the file is kept
+     * for an administrator to recover them from.
+     */
+    private void setAside(File unreadable, IOException e) {
+        entries.clear();
+        pendingScaleOuts = new ArrayList<>();
+        File aside = new File(unreadable.getPath() + ".unreadable-" + System.currentTimeMillis());
+        try {
+            Files.move(unreadable.toPath(), aside.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            LOGGER.log(Level.SEVERE, "Could not read the scale set instances the plugin added, which are no longer "
+                    + "counted or deleted: the file was moved to " + aside + " to recover them from", e);
+        } catch (IOException moveFailure) {
+            e.addSuppressed(moveFailure);
+            throw new UncheckedIOException("Could not read the scale set instances the plugin added from " + unreadable
+                    + ", or move the file out of the way", e);
         }
     }
 
@@ -120,7 +143,13 @@ public final class ScaleSetInstanceRegistry {
                 scaleSetId, before, System.currentTimeMillis());
         scaleOut.keep = keep;
         pendingScaleOuts().add(scaleOut);
-        save();
+        try {
+            write();
+        } catch (IOException e) {
+            // without the record, the instances it adds could not be found again after a restart
+            pendingScaleOuts().remove(scaleOut);
+            throw new UncheckedIOException("Could not record the scale out of scale set " + scaleSetName, e);
+        }
         return scaleOut;
     }
 
@@ -267,13 +296,16 @@ public final class ScaleSetInstanceRegistry {
     }
 
     private void save() {
-        if (file == null) {
-            return;
-        }
         try {
-            file.write(this);
+            write();
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "Could not save the scale set instances the plugin added", e);
+        }
+    }
+
+    private void write() throws IOException {
+        if (file != null) {
+            file.write(this);
         }
     }
 
