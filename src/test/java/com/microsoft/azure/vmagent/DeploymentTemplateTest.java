@@ -575,6 +575,9 @@ class DeploymentTemplateTest {
         AzureCloudException e = assertThrows(AzureCloudException.class,
                 () -> DeploymentTemplate.build(template, inputs));
         assertThat(e.getMessage(), containsString("no resource ID"));
+        // checked before the init script is uploaded and the identity is looked up for the storage account
+        e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyIdentity(template));
+        assertThat(e.getMessage(), containsString("no resource ID"));
     }
 
     @Test

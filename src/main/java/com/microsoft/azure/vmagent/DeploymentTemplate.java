@@ -585,11 +585,8 @@ final class DeploymentTemplate {
      */
     private void putIdentity(ObjectNode vm) throws AzureCloudException {
         boolean system = template.isEnableMSI();
+        verifyIdentity(template);
         String user = template.getUserAssignedIdentityId();
-        if (user == null && template.getUserAssignedIdentity() != null) {
-            // such as from configuration as code, which the form's check doesn't cover
-            throw AzureCloudException.create("The user assigned managed identity has no resource ID");
-        }
         if (!system && user == null) {
             return;
         }
@@ -822,6 +819,20 @@ final class DeploymentTemplate {
             }
         }
         return indexes;
+    }
+
+    /**
+     * Refuses a user assigned identity without a resource ID, before anything is uploaded for the deployment or the
+     * identity is looked up.
+     *
+     * @param template the template
+     * @throws AzureCloudException when the template's identity has no resource ID
+     */
+    static void verifyIdentity(AzureVMAgentTemplate template) throws AzureCloudException {
+        if (template.getUserAssignedIdentity() != null && template.getUserAssignedIdentityId() == null) {
+            // such as from configuration as code, which the form's check doesn't cover
+            throw AzureCloudException.create("The user assigned managed identity has no resource ID");
+        }
     }
 
     /**
