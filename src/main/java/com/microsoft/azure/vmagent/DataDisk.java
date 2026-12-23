@@ -10,6 +10,7 @@ import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.util.FormValidation;
 import java.io.Serializable;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
@@ -173,12 +174,14 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
     @Override
     public boolean equals(Object o) {
         return o instanceof DataDisk other && diskSize == other.diskSize && getDiskType().equals(other.getDiskType())
-                && Objects.equals(sourceResourceId, other.sourceResourceId);
+                // Azure resource IDs are the same whatever their case
+                && StringUtils.equalsIgnoreCase(sourceResourceId, other.sourceResourceId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(diskSize, getDiskType(), sourceResourceId);
+        return Objects.hash(diskSize, getDiskType(),
+                sourceResourceId == null ? null : sourceResourceId.toLowerCase(Locale.ROOT));
     }
 
     @Extension

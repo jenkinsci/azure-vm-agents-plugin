@@ -169,4 +169,18 @@ class DataDiskTest {
         assertThat(descriptor.doCheckDiskSize("32", null).kind, is(FormValidation.Kind.OK));
         assertThat(descriptor.doCheckDiskSize(null, null).kind, is(FormValidation.Kind.ERROR));
     }
+
+    @Test
+    void disksCopyingTheSameSourceAreEqualWhateverTheCaseOfItsId() {
+        String snapshot = "/subscriptions/sub/resourceGroups/Images-RG/providers/Microsoft.Compute/snapshots/cache";
+        DataDisk stored = new DataDisk(32, null, "Premium_LRS");
+        stored.setSourceResourceId(snapshot);
+        DataDisk saved = new DataDisk(32, null, "Premium_LRS");
+        saved.setSourceResourceId(snapshot.toLowerCase(java.util.Locale.ROOT));
+
+        assertThat(saved, is(stored));
+        assertThat(saved.hashCode(), is(stored.hashCode()));
+        saved.setSourceResourceId(snapshot.replace("cache", "tools"));
+        assertThat(saved, is(not(stored)));
+    }
 }
