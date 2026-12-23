@@ -134,7 +134,7 @@
           </div>
           <j:if test="${admin}">
             <f:bottomButtonBar hidden="true">
-              <f:submit value="${%Save order}"/>
+              <f:submit value="${%Save}"/>
             </f:bottomButtonBar>
           </j:if>
           </f:form>
