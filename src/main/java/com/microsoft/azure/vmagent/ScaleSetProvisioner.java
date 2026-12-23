@@ -6,6 +6,7 @@ import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
 import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
+import com.microsoft.azure.vmagent.util.CapacityErrors;
 import com.microsoft.azure.vmagent.util.FailureStage;
 import com.microsoft.azure.vmagent.util.InitScriptFetcher;
 import com.microsoft.azure.vmagent.util.PoolLock;
@@ -332,7 +333,7 @@ class ScaleSetProvisioner {
             cloud.adjustApproximateVirtualMachineCount(-1, template);
         }
         if (recordFailure) {
-            template.handleTemplateProvisioningFailure(e.getMessage(), stage);
+            CapacityErrors.recordFailure(template, e, stage);
         }
     }
 

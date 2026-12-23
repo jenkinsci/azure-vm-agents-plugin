@@ -35,6 +35,7 @@ import com.microsoft.azure.vmagent.resources.AzureResourceGroup;
 import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.util.AzureUtil;
+import com.microsoft.azure.vmagent.util.CapacityErrors;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
@@ -637,7 +638,7 @@ public class AzureVMCloud extends Cloud {
      * @return whether one of the computers is a stopped agent that the template can start again, which does not
      *     count towards the maximum number of virtual machines because the virtual machine still exists
      */
-    static boolean hasReusableAgent(AzureVMAgentTemplate template, Collection<Computer> computers) {
+    boolean hasReusableAgent(AzureVMAgentTemplate template, Collection<Computer> computers) {
         for (Computer computer : computers) {
             if (computer instanceof AzureVMComputer azureComputer && computer.isOffline()) {
                 AzureVMAgent agent = azureComputer.getNode();
@@ -759,9 +760,12 @@ public class AzureVMCloud extends Cloud {
                                 final String statusCode = op.statusCode();
                                 final Object statusMessage = op.statusMessage();
                                 String finalStatusMessage = getStatusMessage(statusCode, statusMessage);
-                                throw AzureCloudException.create(
-                                        String.format("Deployment %s: %s:%s - %s",
-                                                state, type, resource, finalStatusMessage));
+                                String failure = String.format("Deployment %s: %s:%s - %s",
+                                        state, type, resource, finalStatusMessage);
+                                String capacityErrorCode = CapacityErrors.findInStatusMessage(statusMessage);
+                                throw capacityErrorCode != null
+                                        ? AzureCloudException.createNoCapacity(capacityErrorCode, failure)
+                                        : AzureCloudException.create(failure);
                             } else if (state.equalsIgnoreCase("succeeded")) {
                                 LOGGER.log(Level.FINE, "VM available: {0}", resource);
 
@@ -1270,8 +1274,9 @@ public class AzureVMCloud extends Cloud {
             template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1, template);
         }
         // Update the template status given this new issue.
+        // lack of capacity only holds the template back for a while, so the next one with the label is tried
         if (recordFailure) {
-            template.handleTemplateProvisioningFailure(e.getMessage(), stage);
+            CapacityErrors.recordFailure(template, e, stage);
         }
     }
 
@@ -1349,11 +1354,20 @@ public class AzureVMCloud extends Cloud {
     /**
      * Checks if node configuration matches with template definition.
      */
-    private static boolean isNodeEligibleForReuse(AzureVMAgent agentNode, AzureVMAgentTemplate agentTemplate) {
+    private boolean isNodeEligibleForReuse(AzureVMAgent agentNode, AzureVMAgentTemplate agentTemplate) {
         if (!agentNode.isEligibleForReuse()) {
             return false;
         }
         if (!TemplateUtil.canStartAgainFor(agentNode.getTemplate(), agentTemplate)) {
+            return false;
+        }
+        // the agents of a template Azure has no capacity for are held back with it, also from the templates with the
+        // same labels that it falls back to, in any cloud: the template is the one of the agent's own cloud
+        String templateName = agentNode.getTemplate() == null ? null : agentNode.getTemplate().getTemplateName();
+        AzureVMCloud owner = agentNode.getCloud();
+        AzureVMAgentTemplate deployedFrom = templateName == null || owner == null ? null
+                : owner.getAzureAgentTemplate(templateName);
+        if (deployedFrom != null && deployedFrom.retrieveTemplateProvisionStrategy().isNoCapacity()) {
             return false;
         }
 

@@ -271,7 +271,7 @@ public final class AzureVMManagementServiceDelegate {
                 numberOfAgents, template.getTemplateName()),
             e);
             // Pass the info off to the template so that it can be queued for update.
-            template.handleTemplateProvisioningFailure(e.getMessage(), FailureStage.PROVISIONING);
+            CapacityErrors.recordFailure(template, e, FailureStage.PROVISIONING);
             try {
                 storage.removeBlob(new URI(scriptUri), template.getResourceGroupName(),
                         template.isUseEntraIdForStorageAccount());
