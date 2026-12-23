@@ -523,6 +523,8 @@ public class ScaleSetService {
     /** Printed by the start script, followed by the init script's exit code. */
     static final String EXIT_MARKER = "jenkins-init-script-exit=";
 
+    private static final Pattern USING = Pattern.compile("(?i)^using\\s+(namespace|module|assembly)\\s");
+
     private static final Pattern EXIT_CODE = Pattern.compile(Pattern.quote(EXIT_MARKER) + "(-?\\d+)");
 
     /** How much of the output of a failed init script goes in the error. */
@@ -543,18 +545,21 @@ public class ScaleSetService {
         String text = initScript == null ? "" : initScript;
         // the BOM makes Windows PowerShell read the script as UTF-8, as for the agents of other templates
         String encoded = Base64.getEncoder().encodeToString((osType == OperatingSystemTypes.WINDOWS
-                ? "\uFEFF& {\n" + text + "\n} " + powerShellQuote(jenkinsUrl) + " " + powerShellQuote(agentName) + " "
-                        + powerShellQuote(secret) + "\n"
+                ? "\uFEFF" + inScriptBlock(text) + " " + powerShellQuote(jenkinsUrl) + " "
+                        + powerShellQuote(agentName) + " " + powerShellQuote(secret) + "\n"
                 : "set -- " + shellQuote(jenkinsUrl) + " " + shellQuote(agentName) + " " + shellQuote(secret) + "\n"
                         + text).getBytes(StandardCharsets.UTF_8));
         if (osType == OperatingSystemTypes.WINDOWS) {
             return List.of(
                     "$ErrorActionPreference = 'Stop'",
-                    "$script = Join-Path $env:TEMP 'jenkins-agent-init.ps1'",
+                    // in a new folder that can't be guessed, so that no other user can have created the file first
+                    "$dir = Join-Path $env:TEMP ('jenkins-agent-init-' + [guid]::NewGuid())",
+                    "New-Item -ItemType Directory -Path $dir | Out-Null",
+                    "$script = Join-Path $dir 'jenkins-agent-init.ps1'",
                     "[System.IO.File]::WriteAllBytes($script, [System.Convert]::FromBase64String('" + encoded + "'))",
                     "& powershell.exe -ExecutionPolicy Unrestricted -File $script",
                     "$rc = $LASTEXITCODE",
-                    "Remove-Item -Force $script",
+                    "Remove-Item -Recurse -Force $dir",
                     "Write-Output ('" + EXIT_MARKER + "' + $rc)");
         }
         return List.of(
@@ -607,6 +612,28 @@ public class ScaleSetService {
 
     private static String shellQuote(String value) {
         return "'" + value.replace("'", "'\\''") + "'";
+    }
+
+    /**
+     * Wraps a PowerShell script in a script block, leaving the {@code using} statements it starts with before it, where
+     * PowerShell requires them.
+     */
+    static String inScriptBlock(String script) {
+        StringBuilder usings = new StringBuilder();
+        StringBuilder body = new StringBuilder();
+        boolean leading = true;
+        for (String line : script.split("\n", -1)) {
+            String trimmed = line.trim();
+            if (leading && USING.matcher(trimmed).find()) {
+                usings.append(line).append('\n');
+            } else {
+                if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
+                    leading = false;
+                }
+                body.append(line).append('\n');
+            }
+        }
+        return usings + "& {\n" + body + "}";
     }
 
     private static String powerShellQuote(String value) {

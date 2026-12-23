@@ -414,6 +414,7 @@ class ScaleSetServiceTest {
         // with a BOM, for Windows PowerShell to read it as UTF-8, and the arguments in the file
         assertThat(decodedScript(script),
                 is("\uFEFF& {\n" + init + "\n} 'https://jenkins.example.com/' 'it''s' 'abc123'\n"));
+        assertThat(script, hasItem("$dir = Join-Path $env:TEMP ('jenkins-agent-init-' + [guid]::NewGuid())"));
         assertThat(String.join("\n", script), not(containsString("abc123")));
         assertThat(script, hasItem("& powershell.exe -ExecutionPolicy Unrestricted -File $script"));
         assertThat(script.get(script.size() - 1), is("Write-Output ('jenkins-init-script-exit=' + $rc)"));
@@ -427,9 +428,10 @@ class ScaleSetServiceTest {
         java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("init-script");
         try {
             java.nio.file.Path out = dir.resolve("args.out");
-            String init = "param($url, $name)\n"
-                    + "Set-Content -NoNewline -Path '" + out + "' -Value ($url + '|' + $name + '|' + $args[0] + '|'"
-                    + " + (Split-Path -Leaf $PSScriptRoot))\nexit 3\n";
+            String init = "# a comment\nusing namespace System.Text\nparam($url, $name)\n"
+                    + "$text = [StringBuilder]::new($url + '|' + $name + '|' + $args[0] + '|')\n"
+                    + "Set-Content -NoNewline -Path '" + out + "' -Value ($text.ToString()"
+                    + " + (Split-Path -Leaf $PSScriptRoot).StartsWith('jenkins-agent-init-'))\nexit 3\n";
             List<String> script = ScaleSetService.inboundStartScript(OperatingSystemTypes.WINDOWS, init,
                     "https://jenkins.example.com/", "it's agents_3", "a$b c");
             String start = String.join("\n", script).replace("& powershell.exe", "& '" + pwsh + "'");
@@ -441,10 +443,12 @@ class ScaleSetServiceTest {
             process.waitFor();
 
             assertThat(output, java.nio.file.Files.readString(out),
-                    is("https://jenkins.example.com/|it's agents_3|a$b c|" + dir.getFileName()));
+                    is("https://jenkins.example.com/|it's agents_3|a$b c|True"));
             assertThat(output, containsString("jenkins-init-script-exit=3"));
-            // the file with the secret is gone
-            assertThat(java.nio.file.Files.exists(dir.resolve("jenkins-agent-init.ps1")), is(false));
+            // the folder with the secret is gone
+            try (var left = java.nio.file.Files.list(dir)) {
+                assertThat(left.map(p -> p.getFileName().toString()).toList(), contains("args.out"));
+            }
         } finally {
             try (var files = java.nio.file.Files.walk(dir)) {
                 files.sorted(java.util.Comparator.reverseOrder()).map(java.nio.file.Path::toFile)
