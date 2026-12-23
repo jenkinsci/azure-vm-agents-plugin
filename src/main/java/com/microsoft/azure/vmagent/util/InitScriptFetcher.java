@@ -66,12 +66,7 @@ public final class InitScriptFetcher {
         StandardCredentials credentials = credentials(credentialsId, url);
         URI uri = uri(url, credentials);
         url = display(uri);
-        // Java follows up to 5 redirects, but not from HTTPS to HTTP, and doesn't send the credentials to
-        // another host
-        HttpClient client = ProxyConfiguration.newHttpClientBuilder()
-                .connectTimeout(TIMEOUT)
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build();
+        HttpClient client = client();
         if (credentials != null && client.authenticator().isPresent()) {
             // Java doesn't send an Authorization header of the request's own when the client logs in to the proxy
             throw new IOException("Could not fetch the initialization script from " + url + " with credentials:"
@@ -110,6 +105,17 @@ public final class InitScriptFetcher {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted fetching the initialization script from " + url, e);
         }
+    }
+
+    /**
+     * @return the client that fetches scripts: Java follows up to 5 redirects, but not from HTTPS to HTTP, and
+     *         doesn't send the credentials to another host
+     */
+    static HttpClient client() {
+        return ProxyConfiguration.newHttpClientBuilder()
+                .connectTimeout(TIMEOUT)
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
     }
 
     /**

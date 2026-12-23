@@ -194,6 +194,51 @@ class InitScriptFetcherTest {
     }
 
     @Test
+    void credentialsAreNotSentWhereARedirectGoesToAnotherHost(JenkinsRule j) throws Exception {
+        List<String> received = new java.util.concurrent.CopyOnWriteArrayList<>();
+        HttpServer other = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        other.createContext("/init.sh", exchange -> {
+            received.add("other:" + exchange.getRequestHeaders().getFirst("Authorization"));
+            byte[] body = "echo other".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        other.start();
+        // reached as localhost, so that the redirect to 127.0.0.1 goes to another host
+        HttpServer first = HttpServer.create(new InetSocketAddress(0), 0);
+        first.createContext("/same.sh", exchange -> {
+            received.add("same:" + exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.getResponseHeaders().add("Location", "/moved.sh");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        first.createContext("/moved.sh", exchange -> {
+            received.add("moved:" + exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.getResponseHeaders().add("Location",
+                    "http://127.0.0.1:" + other.getAddress().getPort() + "/init.sh");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        first.start();
+        try {
+            // over HTTP, which the fetcher sends no credentials over, to test the client it uses without a
+            // certificate
+            java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder(
+                    URI.create("http://localhost:" + first.getAddress().getPort() + "/same.sh"))
+                    .header("Authorization", "Bearer s3cret").build();
+            java.net.http.HttpResponse<String> response = InitScriptFetcher.client().send(request,
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertThat(response.body(), is("echo other"));
+            // kept for a redirect on the same host
+            assertThat(received, is(List.of("same:Bearer s3cret", "moved:Bearer s3cret", "other:null")));
+        } finally {
+            first.stop(0);
+            other.stop(0);
+        }
+    }
+
+    @Test
     void aRedirectToAnInvalidUrlDoesNotShowItsToken(JenkinsRule j) throws Exception {
         HttpServer server = server(new byte[0]);
         server.createContext("/old.sh", exchange -> {
