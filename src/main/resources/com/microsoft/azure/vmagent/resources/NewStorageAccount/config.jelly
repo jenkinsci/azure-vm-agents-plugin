@@ -4,7 +4,7 @@
            help="/plugin/azure-vm-agents/help-storageAccountName.html">
     <f:textbox/>
   </f:entry>
-  <f:entry title="${%Use Entra authentication to access storage account}" field="useEntraId">
+  <f:entry title="${%Use Entra ID authentication to access storage account}" field="useEntraId">
     <f:checkbox/>
   </f:entry>
 </j:jelly>

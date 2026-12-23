@@ -34,7 +34,7 @@ operating system are now only shown for that operating system.
 * An empty initialization script offers sample scripts, the same ones as in `docs/init-scripts`.
 * More settings are checked while you fill in the form: domain join without a domain or credentials,
   auto-logon with SSH key admin credentials, the agent service account without an initialization script,
-  Entra storage authentication without a user assigned managed identity,
+  Entra ID authentication to the storage account without a user assigned managed identity,
   and a cloud without Azure credentials. The inbound launch method warns when the Jenkins URL or the inbound
   agent TCP port is not set.
 * The number of executors and the VM limit only accept numbers.
