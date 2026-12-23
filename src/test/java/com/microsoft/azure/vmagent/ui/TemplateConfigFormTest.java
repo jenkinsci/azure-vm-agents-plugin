@@ -269,6 +269,22 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void anInboundWindowsTemplateWithAgentServiceCredentialsAndNoScriptIsRefused(JenkinsRule j) throws Exception {
+        for (String id : new String[] {"admin", "domain-join", "agent-service"}) {
+            SystemCredentialsProvider.getInstance().getCredentials().add(
+                    new UsernamePasswordCredentialsImpl(CredentialsScope.SYSTEM, id, null, "user", "password-123456"));
+        }
+        template(j, "advanced-windows").setLauncher(new com.microsoft.azure.vmagent.launcher.AzureInboundLauncher());
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-windows/");
+            HtmlPage result = j.submit(page.getFormByName("config"));
+            assertThat(result.getWebResponse().getStatusCode(), is(400));
+        }
+    }
+
+    @Test
+    @LocalData
     void enableToggleInAppBar(JenkinsRule j) throws Exception {
         submit(j, "advanced-linux");
         assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(false));

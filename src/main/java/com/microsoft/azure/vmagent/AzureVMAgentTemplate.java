@@ -1705,6 +1705,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 && azureVMCloud.templateNameExists(newTemplate.getTemplateName())) {
             throw new Descriptor.FormException("Agent template name must be unique", "templateName");
         }
+        // the form's check can't tell which script source is chosen, as it's also sent the fields of the others
+        if (newTemplate.getAgentServiceCredentialsId() != null
+                && !DeploymentTemplate.usesCustomScriptExtension(newTemplate)) {
+            throw new Descriptor.FormException(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript(),
+                    "agentServiceCredentialsId");
+        }
 
         if (!azureVMCloud.replaceTemplate(this, newTemplate)) {
             throw new Descriptor.FormException("The template was changed or renamed while it was being edited;"
