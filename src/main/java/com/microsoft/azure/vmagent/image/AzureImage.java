@@ -1,6 +1,6 @@
 package com.microsoft.azure.vmagent.image;
 
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import jenkins.model.Jenkins;
 import java.io.Serializable;
@@ -10,7 +10,7 @@ import java.io.Serializable;
  *
  * <p>Each kind of image is a subclass, with the settings of that kind.
  */
-public abstract class AzureImage extends AbstractDescribableImpl<AzureImage> implements Serializable {
+public abstract class AzureImage implements Describable<AzureImage>, Serializable {
 
     private static final long serialVersionUID = 1L;
 
