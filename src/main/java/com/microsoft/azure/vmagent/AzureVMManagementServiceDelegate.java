@@ -206,6 +206,7 @@ public final class AzureVMManagementServiceDelegate {
             }
             // before the init script is uploaded, which a deployment that is refused would leave behind
             DeploymentTemplate.verifyDataDisks(template);
+            DeploymentTemplate.verifyIdentity(template);
             DeploymentTemplate.verifyConfidentialVM(template, inputs);
 
             // If the custom script extension starts the agents, upload the init script to the storage account
@@ -226,7 +227,8 @@ public final class AzureVMManagementServiceDelegate {
                 inputs.startupScriptUri = scriptUri;
                 inputs.startupScriptName = scriptName;
                 if (template.isUseEntraIdForStorageAccount()) {
-                    inputs.storageIdentityClientId = azureClient.identities().getById(template.getUamiID()).clientId();
+                    inputs.storageIdentityClientId = azureClient.identities()
+                            .getById(template.getUserAssignedIdentityId()).clientId();
                 } else {
                     List<StorageAccountKey> storageKeys = azureClient.storageAccounts()
                             .getByResourceGroup(template.getResourceGroupName(), storageAccountName)

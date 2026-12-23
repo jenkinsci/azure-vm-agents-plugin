@@ -4,7 +4,6 @@ import com.microsoft.azure.vmagent.AutoLogon;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
-import com.microsoft.azure.vmagent.ConfidentialVM;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
@@ -23,6 +22,10 @@ import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.util.Constants;
+import com.microsoft.azure.vmagent.identity.UserAssignedIdentity;
+import com.microsoft.azure.vmagent.security.ConfidentialVM;
+import com.microsoft.azure.vmagent.security.StandardSecurity;
+import com.microsoft.azure.vmagent.security.TrustedLaunch;
 import com.cloudbees.jenkins.plugins.sshcredentials.impl.BasicSSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
@@ -494,34 +497,39 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
-    void confidentialVMRoundTrip(JenkinsRule j) throws Exception {
+    void securityTypeRoundTrip(JenkinsRule j) throws Exception {
         submit(j, "advanced-linux");
-        assertThat(template(j, "advanced-linux").getConfidentialVM(), nullValue());
+        assertThat(template(j, "advanced-linux").getSecurityType(), nullValue());
+
+        template(j, "advanced-linux").setSecurityType(new TrustedLaunch());
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").getSecurityType(), is(new TrustedLaunch()));
 
         ConfidentialVM confidential = new ConfidentialVM();
         confidential.setSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE);
-        template(j, "advanced-linux").setConfidentialVM(confidential);
+        template(j, "advanced-linux").setSecurityType(confidential);
         submit(j, "advanced-linux");
-        assertThat(template(j, "advanced-linux").getConfidentialVM(), is(confidential));
-        assertThat(template(j, "advanced-linux").isTrustedLaunch(), is(false));
+        assertThat(template(j, "advanced-linux").getSecurityType(), is(confidential));
 
-        template(j, "advanced-linux").setConfidentialVM(new ConfidentialVM());
+        template(j, "advanced-linux").setSecurityType(new ConfidentialVM());
         submit(j, "advanced-linux");
-        assertThat(template(j, "advanced-linux").getConfidentialVM().getSecurityEncryptionType(),
+        assertThat(((ConfidentialVM) template(j, "advanced-linux").getSecurityType()).getSecurityEncryptionType(),
                 is(ConfidentialVM.VM_GUEST_STATE_ONLY));
+
+        // a standard VM is kept as none
+        template(j, "advanced-linux").setSecurityType(new StandardSecurity());
+        assertThat(template(j, "advanced-linux").getSecurityType(), nullValue());
 
         ConfidentialVM.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(ConfidentialVM.DescriptorImpl.class);
         String set = "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents";
-        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, false, false, "")
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, false, "")
                 .kind, is(FormValidation.Kind.OK));
-        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, true, false, "")
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, true, "")
                 .kind, is(FormValidation.Kind.ERROR));
-        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, false, true, "")
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, false, set)
                 .kind, is(FormValidation.Kind.ERROR));
-        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY, false, false, set)
-                .kind, is(FormValidation.Kind.ERROR));
-        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE, false, false,
-                set).kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE, false, set)
+                .kind, is(FormValidation.Kind.OK));
     }
 
     /**
@@ -530,13 +538,39 @@ class TemplateConfigFormTest {
     @Test
     @LocalData
     void trustedLaunchFromBeforeConfidentialVMs(JenkinsRule j) throws Exception {
-        assertThat(template(j, "advanced-linux").isTrustedLaunch(), is(true));
-        assertThat(template(j, "advanced-linux").getConfidentialVM(), nullValue());
+        assertThat(template(j, "advanced-linux").getSecurityType(), is(new TrustedLaunch()));
 
         submit(j, "advanced-linux");
 
-        assertThat(template(j, "advanced-linux").isTrustedLaunch(), is(true));
-        assertThat(template(j, "advanced-linux").getConfidentialVM(), nullValue());
+        assertThat(template(j, "advanced-linux").getSecurityType(), is(new TrustedLaunch()));
+    }
+
+    /**
+     * The identity saved as a checkbox and a resource ID is kept, and the storage account's Entra ID setting still
+     * checks for it.
+     */
+    @Test
+    @LocalData
+    void userAssignedIdentityRoundTrip(JenkinsRule j) throws Exception {
+        UserAssignedIdentity identity = new UserAssignedIdentity("/subscriptions/x/uami");
+        assertThat(template(j, "basic-windows").getUserAssignedIdentity(), is(identity));
+        assertThat(template(j, "basic-windows").isEnableMSI(), is(true));
+
+        submit(j, "basic-windows");
+        assertThat(template(j, "basic-windows").getUserAssignedIdentity(), is(identity));
+        assertThat(template(j, "basic-windows").isEnableMSI(), is(true));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/basic-windows/");
+            HtmlCheckBoxInput enabled = page.querySelector("input[type=checkbox][name='_.userAssignedIdentity']");
+            assertThat(enabled.isChecked(), is(true));
+            HtmlElement entraId = page.querySelector("[checkUrl*='checkUseEntraId']");
+            assertThat(entraId.getAttribute("checkDependsOn"), containsString("userAssignedIdentity"));
+        }
+
+        template(j, "basic-windows").setUserAssignedIdentity(null);
+        submit(j, "basic-windows");
+        assertThat(template(j, "basic-windows").getUserAssignedIdentity(), nullValue());
     }
 
     @Test

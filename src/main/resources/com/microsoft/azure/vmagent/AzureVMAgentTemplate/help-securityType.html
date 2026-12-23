@@ -1,0 +1,24 @@
+<div>
+  The <a href="https://learn.microsoft.com/azure/virtual-machines/security-types">security type</a> of the VMs.
+  <ul>
+    <li><b>Standard</b>: neither secure boot nor a vTPM.</li>
+    <li><b>Trusted launch</b>: secure boot and a vTPM, which protect the VM against boot kits and rootkits. The
+      image must support trusted launch.</li>
+    <li><b>Confidential VM</b>: an
+      <a href="https://learn.microsoft.com/azure/confidential-computing/confidential-vm-overview">Azure
+      confidential VM</a>, with secure boot and a vTPM too, whose memory is encrypted by the processor (AMD SEV-SNP
+      or Intel TDX) so that the host and Azure operators can't read it, for builds that handle regulated code or
+      signing keys.</li>
+  </ul>
+  <p>
+  Only some VM sizes, such as the DCasv5, ECasv5, DCesv5 and DCadsv5 series, and some regions support confidential
+  VMs, and the image must be one made for them, such as a marketplace image whose SKU ends in <code>cvm</code>
+  (for example Canonical's <code>ubuntu-24_04-lts</code> offer, SKU <code>cvm</code>) or a gallery image whose
+  definition has the security type for confidential VMs. The built-in images are not. Jenkins does not check
+  the size or the image: Azure refuses the deployment if they don't support confidential VMs.
+  </p>
+  <p>
+  Confidential VMs don't support accelerated networking. An ephemeral OS disk can only be used when only the VM
+  guest state is encrypted confidentially.
+  </p>
+</div>

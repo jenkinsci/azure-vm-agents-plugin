@@ -2,6 +2,7 @@ package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.builders.AzureVMCloudBuilder;
 import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
+import com.microsoft.azure.vmagent.identity.UserAssignedIdentity;
 import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.image.ManagedImage;
@@ -16,8 +17,11 @@ import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.resources.NewStorageAccount;
+import com.microsoft.azure.vmagent.security.ConfidentialVM;
+import com.microsoft.azure.vmagent.security.TrustedLaunch;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.XStreamDeserializable;
+import jenkins.model.Jenkins;
 import org.apache.commons.lang3.reflect.FieldUtils;
 import org.apache.commons.lang3.reflect.MethodUtils;
 import org.junit.jupiter.api.Test;
@@ -30,6 +34,8 @@ import java.util.List;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 
 /**
@@ -85,6 +91,34 @@ class TemplateSettingsTest {
         // which verification reports, rather than deploying to a new group
         assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup(null)));
         assertThat(cloud.isNewResourceGroup(), is(false));
+    }
+
+    @Test
+    void theSecurityTypeAndIdentitySavedAsSeparateSettingsAreRead(JenkinsRule j) {
+        String saved = Jenkins.XSTREAM2.toXML(template(new BuiltInImage(null)));
+        // as written before the security type and the identity had types of their own
+        AzureVMAgentTemplate confidential = (AzureVMAgentTemplate) Jenkins.XSTREAM2.fromXML(saved.replace(
+                "</templateName>", "</templateName><trustedLaunch>true</trustedLaunch><confidentialVM>"
+                        + "<securityEncryptionType>DiskWithVMGuestState</securityEncryptionType></confidentialVM>"
+                        + "<enableUAMI>true</enableUAMI><uamiID>/subscriptions/x/uami</uamiID>"));
+        ConfidentialVM expected = new ConfidentialVM();
+        expected.setSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE);
+        assertThat(confidential.getSecurityType(), is(expected));
+        assertThat(confidential.getUserAssignedIdentity(), is(new UserAssignedIdentity("/subscriptions/x/uami")));
+
+        AzureVMAgentTemplate trusted = (AzureVMAgentTemplate) Jenkins.XSTREAM2.fromXML(saved.replace(
+                "</templateName>", "</templateName><trustedLaunch>true</trustedLaunch>"
+                        + "<enableUAMI>false</enableUAMI><uamiID>/subscriptions/x/unused</uamiID>"));
+        assertThat(trusted.getSecurityType(), is(new TrustedLaunch()));
+        assertThat(trusted.getUserAssignedIdentity(), nullValue());
+
+        // and written again in the new form only
+        String resaved = Jenkins.XSTREAM2.toXML(confidential);
+        assertThat(resaved, not(containsString("trustedLaunch")));
+        assertThat(resaved, not(containsString("<confidentialVM>")));
+        assertThat(resaved, not(containsString("uamiID")));
+        assertThat(resaved, containsString(
+                "<securityType class=\"com.microsoft.azure.vmagent.security.ConfidentialVM\">"));
     }
 
     /**

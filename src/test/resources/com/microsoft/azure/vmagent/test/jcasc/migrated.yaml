@@ -36,7 +36,6 @@ jenkins:
                     diskCache: "ReadWrite"
             doNotUseMachineIfInitFails: true
             enableMSI: true
-            enableUAMI: false
             initScript:
               inline:
                 script: "yum install -y java\nyum install -y nodejs\ncat /etc/hosts"

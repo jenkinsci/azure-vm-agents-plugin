@@ -1,15 +1,15 @@
-package com.microsoft.azure.vmagent;
+package com.microsoft.azure.vmagent.security;
+
+import com.microsoft.azure.vmagent.Messages;
 
 import hudson.Extension;
 import hudson.RelativePath;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
-import hudson.model.Descriptor;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import java.io.Serial;
-import java.io.Serializable;
 import java.util.Objects;
+import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
@@ -17,9 +17,9 @@ import org.kohsuke.stapler.verb.POST;
 
 /**
  * Deploys the agents as Azure confidential VMs, whose memory is encrypted by the processor (AMD SEV-SNP or Intel
- * TDX). It takes the place of trusted launch: a confidential VM has secure boot and a vTPM too.
+ * TDX). A confidential VM has secure boot and a vTPM too, like a trusted launch VM.
  */
-public class ConfidentialVM extends AbstractDescribableImpl<ConfidentialVM> implements Serializable {
+public class ConfidentialVM extends SecurityType {
 
     @Serial
     private static final long serialVersionUID = 1L;
@@ -66,8 +66,19 @@ public class ConfidentialVM extends AbstractDescribableImpl<ConfidentialVM> impl
         return Objects.hashCode(getSecurityEncryptionType());
     }
 
-    @Extension
-    public static class DescriptorImpl extends Descriptor<ConfidentialVM> {
+    @Override
+    public String getAzureSecurityType() {
+        return "ConfidentialVM";
+    }
+
+    @Extension(ordinal = ORDER_CONFIDENTIAL)
+    @Symbol("confidentialVM")
+    public static class DescriptorImpl extends SecurityTypeDescriptor {
+
+        @Override
+        public String getDisplayName() {
+            return Messages.Security_Type_Confidential_VM();
+        }
 
         @POST
         @SuppressWarnings("lgtm[jenkins/no-permission-check]") // a fixed list
@@ -86,12 +97,8 @@ public class ConfidentialVM extends AbstractDescribableImpl<ConfidentialVM> impl
         @SuppressWarnings("lgtm[jenkins/no-permission-check]") // only looks at the submitted values
         public FormValidation doCheckSecurityEncryptionType(
                 @QueryParameter String value,
-                @RelativePath("..") @QueryParameter boolean trustedLaunch,
                 @RelativePath("..") @QueryParameter boolean acceleratedNetworking,
                 @RelativePath("..") @QueryParameter String diskEncryptionSetId) {
-            if (trustedLaunch) {
-                return FormValidation.error(Messages.Confidential_VM_Not_Trusted_Launch());
-            }
             if (acceleratedNetworking) {
                 return FormValidation.error(Messages.Confidential_VM_No_Accelerated_Networking());
             }

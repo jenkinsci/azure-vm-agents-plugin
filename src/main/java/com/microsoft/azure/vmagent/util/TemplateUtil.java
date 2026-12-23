@@ -1,7 +1,6 @@
 package com.microsoft.azure.vmagent.util;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
-import com.microsoft.azure.vmagent.ConfidentialVM;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
@@ -46,10 +45,9 @@ public final class TemplateUtil {
                 && same(a.getTerminateScript(), b.getTerminateScript())
                 && a.getExecuteInitScriptAsRoot() == b.getExecuteInitScriptAsRoot()
                 && Objects.equals(a.getOperatingSystem(), b.getOperatingSystem())
-                && Objects.equals(a.getConfidentialVM(), b.getConfidentialVM())
+                && Objects.equals(a.getSecurityType(), b.getSecurityType())
                 && a.isEnableMSI() == b.isEnableMSI()
-                && a.isEnableUAMI() == b.isEnableUAMI()
-                && same(a.getUamiID(), b.getUamiID())
+                && Objects.equals(a.getUserAssignedIdentity(), b.getUserAssignedIdentity())
                 && same(a.getVirtualNetworkName(), b.getVirtualNetworkName())
                 && same(a.getPublicIPPrefix(), b.getPublicIPPrefix())
                 && same(a.getVirtualNetworkResourceGroupName(), b.getVirtualNetworkResourceGroupName())
@@ -75,7 +73,6 @@ public final class TemplateUtil {
                                            AzureVMAgentTemplate template) {
         String prefix = deployedWith == null ? null : deployedWith.getPublicIPPrefix();
         String encryptionSet = deployedWith == null ? null : deployedWith.getDiskEncryptionSetId();
-        ConfidentialVM confidential = deployedWith == null ? null : deployedWith.getConfidentialVM();
         return same(prefix, template.getPublicIPPrefix())
                 // a VM on its own is not one of a scale set's instances
                 && Objects.equals(deployedWith == null ? null : deployedWith.getScaleSet(), template.getScaleSet())
@@ -89,8 +86,10 @@ public final class TemplateUtil {
                 && (deployedWith == null || template.hasEphemeralOSDisk()
                         || deployedWith.getEffectiveOsDiskStorageAccountType().equals(
                                 template.getEffectiveOsDiskStorageAccountType()))
-                // a VM that isn't confidential, or is less so, is not one of a template's confidential VMs
-                && Objects.equals(confidential, template.getConfidentialVM());
+                // nor does it change the security type: a VM that isn't confidential, or is less so, is not one of a
+                // template's confidential VMs
+                && Objects.equals(deployedWith == null ? null : deployedWith.getSecurityType(),
+                        template.getSecurityType());
     }
 
     /** A managed disk with the default settings when the template has none. */

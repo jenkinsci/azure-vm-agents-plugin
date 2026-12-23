@@ -38,6 +38,11 @@ operating system are now only shown for that operating system.
 * The OS disk is one setting, **Managed disk** or **Ephemeral disk on the VM host**, each with only its own
   settings: the disk type for a managed disk, the placement for an ephemeral one, and the size for both. The disk
   type was shown, and did nothing, for an ephemeral OS disk.
+* The security type is one setting, **Standard**, **Trusted launch** or **Confidential VM**, the last with its
+  confidential encryption. It replaces the "Use Trusted Launch" checkbox and "Use a confidential VM", which could
+  both be ticked although a VM has only one security type.
+* "Enable user assigned managed identity" keeps its resource ID with it, and the system assigned identity can still
+  be enabled alongside it.
 
 ### Built-in images now use more of their settings
 
@@ -136,6 +141,11 @@ template and the resource group of a cloud work the same way: `new` or `existing
 | data disk `storageAccountType: "StandardSSD_ZRS"` or `"Premium_ZRS"`, `diskCache` | `diskType: standardSSD` or `premiumSSD`, with `diskCache` and `zoneRedundant: true` |
 | data disk `storageAccountType: "PremiumV2_LRS"` or `"UltraSSD_LRS"`, `iops`, `throughputMBps` | `diskType: premiumSSDv2` or `ultraDisk`, with `iops`, `throughputMBps` |
 | `initScript: "..."`                                                   | `initScript: inline: script`; or `initScript: remote: url`, `credentialsId` to fetch it |
+| `trustedLaunch: true`                                                  | `securityType: trustedLaunch`                                |
+| `confidentialVM: securityEncryptionType` (1150), with or without `trustedLaunch` | `securityType: confidentialVM: securityEncryptionType`, or `securityType: confidentialVM` |
+| `trustedLaunch: false`                                                 | left out, or `securityType: standard`                        |
+| `enableUAMI: true`, `uamiID`                                           | `userAssignedIdentity: id`                                   |
+| `enableUAMI: false`                                                    | left out                                                     |
 | cloud `resourceGroupReferenceType: "new"`, `newResourceGroupName`     | cloud `resourceGroup: new: name`                             |
 | cloud `resourceGroupReferenceType: "existing"`, `existingResourceGroupName` | cloud `resourceGroup: existing: name`                  |
 | `retentionStrategy: azureVMCloudRetentionStrategy`                    | `retentionStrategy: idle` (the old name still works)         |
@@ -230,6 +240,8 @@ each template it:
 * replaces `ephemeralOSDisk`, `osDiskSize` and `osDiskStorageAccountType` with `osDisk`, also in templates already
   in the new format, such as those written for 1150. An ephemeral OS disk has no disk type, so its
   `osDiskStorageAccountType` is dropped;
+* replaces `trustedLaunch` and `confidentialVM` with `securityType`, dropping `trustedLaunch` next to a confidential
+  VM, which has secure boot and a vTPM already, and `enableUAMI` and `uamiID` with `userAssignedIdentity`;
 * renames the retention strategies to `idle`, `pool` and `once`;
 * writes `retentionStrategy`, `doNotUseMachineIfInitFails` and `maximumDeploymentSize` with the value that was used
   when they were left out, as their defaults changed.
@@ -286,6 +298,14 @@ For scripts and plugins using the Java API:
   `com.microsoft.azure.vmagent.osdisk`, which replace `setOsDiskSize`, `setOsDiskStorageAccountType` and
   `setEphemeralOSDisk`. `EphemeralOSDisk` moved to that package. `getOsDiskSize`, `getOsDiskStorageAccountType`
   and `getEphemeralOSDisk` still exist on the template.
+* The security type is set with `setSecurityType(new TrustedLaunch())` or `new ConfidentialVM()`, in
+  `com.microsoft.azure.vmagent.security`, and `getSecurityType` returns it, null for a standard VM. They replace
+  `isTrustedLaunch`, `setTrustedLaunch`, `getConfidentialVM` and `setConfidentialVM`. `ConfidentialVM` moved to
+  that package.
+* The user assigned managed identity is set with `setUserAssignedIdentity(new UserAssignedIdentity(id))`, in
+  `com.microsoft.azure.vmagent.identity`, and `getUserAssignedIdentity` returns it, null for none. They replace
+  `isEnableUAMI`, `setEnableUAMI`, `getUamiID` and `setUamiID`; `getUserAssignedIdentityId` returns its resource ID.
+  The builders' `withEnableUAMI` and `withGetUamiID` work as before.
 * `AzureSSHLauncher.setPreInstallSsh` is deprecated and no longer used: use `WindowsOSConfiguration.setPreInstallSsh`.
 * The builders in `com.microsoft.azure.vmagent.builders` work as before, and `AdvancedImageBuilder.withImage` takes
   any `AzureImage`. `AdvancedImage.getImage` returns the image, and replaces `getImageReferenceType`, `getImageId`,
@@ -297,7 +317,8 @@ For scripts and plugins using the Java API:
 ### Downgrading
 
 After a template is saved in the new format, older versions of the plugin do not read its operating system
-specific settings, its image, its storage account or the cloud's resource group. Agents keep a copy of their
-template in `$JENKINS_HOME/nodes/<agent>/config.xml`, saved in the new format too, so restoring the global
-`config.xml` is not enough. Back up the whole `$JENKINS_HOME`, or at least `config.xml` and the `nodes` directory,
-before upgrading if you might need to downgrade, and restore both together.
+specific settings, its image, its storage account, its security type, its user assigned managed identity or the
+cloud's resource group. Agents keep a copy of their template in `$JENKINS_HOME/nodes/<agent>/config.xml`, saved in
+the new format too, so restoring the global `config.xml` is not enough. Back up the whole `$JENKINS_HOME`, or at
+least `config.xml` and the `nodes` directory, before upgrading if you might need to downgrade, and restore both
+together.
