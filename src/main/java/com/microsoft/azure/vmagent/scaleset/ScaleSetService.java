@@ -534,9 +534,12 @@ public class ScaleSetService {
     public static List<String> inboundStartScript(OperatingSystemTypes osType, String initScript, String jenkinsUrl,
                                                   String agentName, String secret) {
         String text = initScript == null ? "" : initScript;
-        // the BOM makes Windows PowerShell read the script as UTF-8, as for the agents of other templates
-        String encoded = Base64.getEncoder().encodeToString(
-                (osType == OperatingSystemTypes.WINDOWS ? "\uFEFF" + text : text).getBytes(StandardCharsets.UTF_8));
+        // the BOM makes Windows PowerShell read the script as UTF-8, as for the agents of other templates; on Linux
+        // the arguments are set in the script, which only root can read, rather than on its command line, which other
+        // users can see
+        String encoded = Base64.getEncoder().encodeToString((osType == OperatingSystemTypes.WINDOWS ? "\uFEFF" + text
+                : "set -- " + shellQuote(jenkinsUrl) + " " + shellQuote(agentName) + " " + shellQuote(secret) + "\n"
+                        + text).getBytes(StandardCharsets.UTF_8));
         if (osType == OperatingSystemTypes.WINDOWS) {
             return List.of(
                     "$ErrorActionPreference = 'Stop'",
@@ -551,8 +554,8 @@ public class ScaleSetService {
                 "script=$(mktemp /tmp/jenkins-agent-init.XXXXXX)",
                 "echo '" + encoded + "' | base64 -d > \"$script\"",
                 "rc=0",
-                "bash \"$script\" " + shellQuote(jenkinsUrl) + " " + shellQuote(agentName) + " " + shellQuote(secret)
-                        + " || rc=$?",
+                "bash \"$script\" || rc=$?",
+                "rm -f \"$script\"",
                 "echo " + EXIT_MARKER + "$rc");
     }
 

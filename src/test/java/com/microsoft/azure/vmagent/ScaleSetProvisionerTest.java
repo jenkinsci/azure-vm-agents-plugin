@@ -49,12 +49,14 @@ import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
 import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
 import hudson.slaves.JNLPLauncher;
+import hudson.slaves.NodeProvisioner.PlannedNode;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import jenkins.slaves.JnlpAgentReceiver;
 import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
@@ -294,6 +296,20 @@ class ScaleSetProvisionerTest {
     }
 
     @Test
+    void anEmptyInitScriptIsRefusedBeforeTheScaleSetIsScaledOut() {
+        // such as one a URL returned
+        template.setInitScript(new InlineInitScript(" "));
+        List<PlannedNode> planned = new ArrayList<>();
+
+        new ScaleSetProvisioner(cloud, template, registry).provision(1, planned, false);
+
+        ExecutionException e = assertThrows(ExecutionException.class, () -> planned.get(0).future.get());
+        assertThat(org.apache.commons.lang3.exception.ExceptionUtils.getStackTrace(e),
+                containsString("init script of template vmss is empty"));
+        verify(scaleSets, never()).updateAsync(anyString(), anyString(), any());
+    }
+
+    @Test
     void inboundAgentsAreNotWaitedForWhenTheirInitScriptFails() throws Exception {
         AzureVMAgent agent = ScaleSetAgents.createAgent(new ProvisioningActivity.Id("azure", "vmss"), template, cloud,
                 instance("4"), new ScaleSetService.InstanceDetails("10.0.0.7", OperatingSystemTypes.LINUX));
@@ -321,9 +337,9 @@ class ScaleSetProvisionerTest {
         assertThat(input.getValue().commandId(), is("RunShellScript"));
         String script = String.join("\n", input.getValue().script());
         String secret = JnlpAgentReceiver.SLAVE_SECRET.mac("agents_4");
-        assertThat(script, containsString("'" + j.getURL() + "' 'agents_4' '" + secret + "'"));
-        assertThat(script, containsString(Base64.getEncoder().encodeToString(
-                "echo started".getBytes(StandardCharsets.UTF_8))));
+        // in the script Run Command writes, rather than on a command line
+        assertThat(script, containsString(Base64.getEncoder().encodeToString(("set -- '" + j.getURL()
+                + "' 'agents_4' '" + secret + "'\necho started").getBytes(StandardCharsets.UTF_8))));
         verify(cloud).waitUntilJNLPNodeIsOnline(agent);
         // the scale set model, the same for all instances, is not changed to start the agent
         verify(scaleSets, never()).updateAsync(anyString(), anyString(), any());

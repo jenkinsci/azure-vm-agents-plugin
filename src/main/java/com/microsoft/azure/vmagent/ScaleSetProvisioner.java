@@ -25,6 +25,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 import jenkins.slaves.JnlpAgentReceiver;
+import org.apache.commons.lang3.StringUtils;
 import org.jenkinsci.plugins.cloudstats.CloudStatistics;
 import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
 import org.jenkinsci.plugins.cloudstats.TrackedPlannedNode;
@@ -72,6 +73,11 @@ class ScaleSetProvisioner {
             // once for all the agents, and before any instance is added, which a script that can't be fetched would
             // only fail
             String initScript = InitScriptFetcher.templateScript(template);
+            if (!ScaleSetAgents.isSsh(template) && StringUtils.isBlank(initScript)) {
+                // such as a URL that returned an empty script, which would start no agent
+                throw AzureCloudException.create("The init script of template " + template.getTemplateName()
+                        + " is empty, and the inbound agents of a scale set need one to start");
+            }
             return new Batch(scaleOut(count, remaining), initScript);
         });
         for (int i = 0; i < count; i++) {

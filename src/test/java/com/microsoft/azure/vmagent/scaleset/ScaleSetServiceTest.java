@@ -375,10 +375,31 @@ class ScaleSetServiceTest {
         List<String> script = ScaleSetService.inboundStartScript(OperatingSystemTypes.LINUX, init,
                 "https://jenkins.example.com/", "agents_3", "abc123");
 
-        assertThat(decodedScript(script), is(init));
-        assertThat(script.get(script.size() - 2),
-                is("bash \"$script\" 'https://jenkins.example.com/' 'agents_3' 'abc123' || rc=$?"));
+        // the arguments are in the script, which only root can read, and not on its command line
+        assertThat(decodedScript(script), is("set -- 'https://jenkins.example.com/' 'agents_3' 'abc123'\n" + init));
+        assertThat(String.join("\n", script).contains("abc123"), is(false));
+        assertThat(script.get(script.size() - 3), is("bash \"$script\" || rc=$?"));
         assertThat(script.get(script.size() - 1), is("echo jenkins-init-script-exit=$rc"));
+    }
+
+    @Test
+    void theLinuxStartScriptGivesTheInitScriptItsArguments() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(new java.io.File("/bin/bash").canExecute(), "needs bash");
+        java.nio.file.Path out = java.nio.file.Files.createTempFile("init-script", ".out");
+        try {
+            String init = "#!/bin/bash\nprintf '%s|' \"$1\" \"$2\" \"$3\" > " + out + "\nexit 3\n";
+            List<String> script = ScaleSetService.inboundStartScript(OperatingSystemTypes.LINUX, init,
+                    "https://jenkins.example.com/", "it's agents_3", "a$b c");
+            Process bash = new ProcessBuilder("/bin/bash", "-c", String.join("\n", script))
+                    .redirectErrorStream(true).start();
+            String output = new String(bash.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            bash.waitFor();
+
+            assertThat(java.nio.file.Files.readString(out), is("https://jenkins.example.com/|it's agents_3|a$b c|"));
+            assertThat(output, containsString("jenkins-init-script-exit=3"));
+        } finally {
+            java.nio.file.Files.delete(out);
+        }
     }
 
     @Test
