@@ -17,6 +17,9 @@ package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.retry.LinearRetryForAllExceptions;
+import com.microsoft.azure.vmagent.retry.NoRetryStrategy;
+import com.microsoft.azure.vmagent.retry.RetryStrategy;
+import com.microsoft.azure.vmagent.retry.RetryTask;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
@@ -124,12 +127,11 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
                 final int maxRetries = 3;
                 final int waitInterval = 30;
                 final int defaultTimeoutInSeconds = 30 * 60;
-                executionEngine.executeAsync(task,
-                        new LinearRetryForAllExceptions(
+                executionEngine.executeAsync(deleteIfItFails(agent, task, new LinearRetryForAllExceptions(
                                 maxRetries,
                                 waitInterval,
                                 defaultTimeoutInSeconds
-                        ));
+                        )), new NoRetryStrategy());
             } catch (AzureCloudException ae) {
                 LOGGER.log(Level.WARNING, String.format("Could not terminate or shutdown %s", agentNode.getName()), ae);
                 // If we have an exception, set the agent for deletion.
@@ -150,6 +152,23 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
             }
         }
         return 1;
+    }
+
+    /**
+     * Runs the shutdown or deletion of an idle agent with its retries, and sets the agent for deletion if it still
+     * fails: its clean up is blocked while it runs, so the clean up would otherwise never take the agent, whose VM
+     * would keep running and count towards its template's virtual machines.
+     */
+    static Callable<Void> deleteIfItFails(AzureVMAgent agent, Callable<Void> task, RetryStrategy retryStrategy) {
+        return () -> {
+            try {
+                new RetryTask<>(task, retryStrategy).call();
+            } catch (AzureCloudException e) {
+                LOGGER.log(Level.WARNING, String.format("Could not terminate or shutdown %s", agent.getNodeName()), e);
+                agent.setCleanUpAction(CleanUpAction.DELETE, Messages._Failed_Initial_Shutdown_Or_Delete());
+            }
+            return null;
+        };
     }
 
     /**

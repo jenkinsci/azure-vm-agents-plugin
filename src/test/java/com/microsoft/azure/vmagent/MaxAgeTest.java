@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -60,5 +61,16 @@ class MaxAgeTest {
         new AzureVMCloudRetensionStrategy(30).check(old, mock(ExecutionEngine.class));
         verify(old, never()).setAcceptingTasks(false);
         assertThat(new AzureVMCloudRetensionStrategy(30).getMaxAgeHours(), is(0));
+    }
+
+    @Test
+    void anAgentWhoseIdleShutdownStillFailsAfterItsRetriesIsSetForDeletion() throws Exception {
+        AzureVMAgent agent = mock(AzureVMAgent.class);
+
+        AzureVMCloudRetensionStrategy.deleteIfItFails(agent, () -> {
+            throw new IllegalStateException("deallocation failed");
+        }, new com.microsoft.azure.vmagent.retry.NoRetryStrategy()).call();
+
+        verify(agent).setCleanUpAction(org.mockito.ArgumentMatchers.eq(CleanUpAction.DELETE), any());
     }
 }
