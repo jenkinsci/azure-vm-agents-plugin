@@ -147,7 +147,7 @@ public final class AzureVMManagementServiceDelegate {
             LOGGER.log(Level.INFO, "Initializing deployment for {0} agentTemplate(s) {1}",
                     new Object[]{numberOfAgents, template.getTemplateName()});
 
-            Map<String, Object> properties = AzureVMAgentTemplate.getTemplateProperties(template);
+            Map<String, Object> properties = TemplateProperties.of(template);
 
             // fetched before deploying anything, so that a script that can't be fetched doesn't cost a deployment
             final String agentInitScript;
@@ -629,7 +629,7 @@ public final class AzureVMManagementServiceDelegate {
 
             AzureVMCloud azureCloud = template.retrieveAzureCloudReference();
 
-            Map<String, Object> properties = AzureVMAgentTemplate.getTemplateProperties(template);
+            Map<String, Object> properties = TemplateProperties.of(template);
 
             VirtualMachine vm =
                     azureClient.virtualMachines().getByResourceGroup(template.getResourceGroupName(), vmname);

@@ -81,7 +81,6 @@ import hudson.util.ListBoxModel;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -800,133 +799,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @DataBoundSetter
     public void setTags(List<AzureTagPair> tags) {
         this.tags = tags;
-    }
-
-    public static Map<String, Object> getTemplateProperties(AzureVMAgentTemplate template) {
-        Map<String, Object> templateProperties = new HashMap<>();
-        String builtInImage = template.getBuiltInImage();
-        Map<String, String> defaultProperties =
-                BuiltInImages.PROPERTIES.get(builtInImage);
-        boolean isBasic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
-
-        templateProperties.put("imageId",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_ID)
-                        : template.getImageReference().getId());
-        templateProperties.put("imagePublisher",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_PUBLISHER)
-                        : template.getImageReference().getPublisher());
-        templateProperties.put("imageOffer",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_OFFER)
-                        : template.getImageReference().getOffer());
-        templateProperties.put("imageSku",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_SKU) : template.getImageReference().getSku());
-        templateProperties.put("imageVersion",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_IMAGE_VERSION)
-                        : template.getImageReference().getVersion());
-        templateProperties.put("galleryName",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_GALLERY_NAME)
-                        : template.getImageReference().getGalleryName());
-        templateProperties.put("galleryImageDefinition",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_GALLERY_IMAGE_DEFINITION)
-                        : template.getImageReference().getGalleryImageDefinition());
-        templateProperties.put("galleryImageVersion",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_GALLERY_IMAGE_VERSION)
-                        : template.getImageReference().getGalleryImageVersion());
-        templateProperties.put("gallerySubscriptionId",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_GALLERY_SUBSCRIPTION_ID)
-                        : template.getImageReference().getGallerySubscriptionId());
-        templateProperties.put("galleryResourceGroup",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_GALLERY_RESOURCE_GROUP)
-                        : template.getImageReference().getGalleryResourceGroup());
-        templateProperties.put("osType", template.getOsType());
-        var launcher = template.getLauncher() == null ? new AzureSSHLauncher() : template.getLauncher();
-        boolean isSSH = launcher instanceof AzureSSHLauncher;
-        String agentLaunchMethod = isSSH ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP;
-        templateProperties.put("agentLaunchMethod",
-                isBasic ? defaultProperties.get(Constants.DEFAULT_LAUNCH_METHOD) : agentLaunchMethod);
-        if (isSSH) {
-            templateProperties.put("sshConfig",
-                    isBasic ? "" : ((AzureSSHLauncher) launcher).getSshConfig());
-        }
-        templateProperties.put("initScript",
-                isBasic ? getBasicInitScript(template, template.getInlineInitScript())
-                        : template.getInlineInitScript());
-        templateProperties.put("terminateScript", template.getTerminateScript());
-        templateProperties.put("virtualNetworkName", template.getVirtualNetworkName());
-        templateProperties.put("virtualNetworkResourceGroupName", template.getVirtualNetworkResourceGroupName());
-        templateProperties.put("subnetName", template.getSubnetName());
-        templateProperties.put("usePrivateIP", template.getUsePrivateIP());
-        templateProperties.put("nsgName", template.getNsgName());
-        // Settings below apply to built-in images too.
-        // Templates saved before they did are migrated in readResolve to keep their behaviour.
-        templateProperties.put("jvmOptions", template.getJvmOptions());
-        templateProperties.put("noOfParallelJobs", template.getNoOfParallelJobs());
-        templateProperties.put("templateDisabled", template.isTemplateDisabled());
-        templateProperties.put("executeInitScriptAsRoot", template.getExecuteInitScriptAsRoot());
-        templateProperties.put("doNotUseMachineIfInitFails", template.getDoNotUseMachineIfInitFails());
-        templateProperties.put("enableMSI", template.isEnableMSI());
-        templateProperties.put("enableUAMI", template.isEnableUAMI());
-        templateProperties.put("ephemeralOSDisk", template.hasEphemeralOSDisk());
-        templateProperties.put("encryptionAtHost", template.isEncryptionAtHost());
-        templateProperties.put("uamiID", template.getUamiID());
-        templateProperties.put("disableWindowsUpdates", template.isDisableWindowsUpdates());
-
-        return templateProperties;
-    }
-
-    public static String getBasicInitScript(AzureVMAgentTemplate template, String userScript) {
-        StringBuilder stringBuilder = new StringBuilder();
-        try {
-            String builtInImage = template.getBuiltInImage();
-            stringBuilder.append(
-                    BuiltInImages.TOOL_SCRIPTS
-                            .get(builtInImage).get(Constants.INSTALL_JAVA));
-            if (template.isInstallMaven()) {
-                stringBuilder.append(getSeparator(template.getOsType()));
-                stringBuilder.append(
-                        BuiltInImages.TOOL_SCRIPTS
-                                .get(builtInImage).get(Constants.INSTALL_MAVEN));
-            }
-            if (template.isInstallQemu()) {
-                stringBuilder.append(getSeparator(template.getOsType()));
-                stringBuilder.append(
-                        BuiltInImages.TOOL_SCRIPTS
-                                .get(builtInImage).get(Constants.INSTALL_QEMU));
-            }
-            if (template.isInstallGit()) {
-                stringBuilder.append(getSeparator(template.getOsType()));
-                stringBuilder.append(
-                        BuiltInImages.TOOL_SCRIPTS
-                                .get(builtInImage).get(Constants.INSTALL_GIT));
-            }
-            if (builtInImage.startsWith("Ubuntu") && template.isInstallDocker()) {
-                stringBuilder.append(getSeparator(template.getOsType()));
-                stringBuilder.append(
-                        BuiltInImages.TOOL_SCRIPTS
-                                .get(builtInImage).get(Constants.INSTALL_DOCKER)
-                                .replace("${ADMIN}",
-                                        template.getVMCredentials().getUsername()));
-            }
-
-            if (Util.fixEmpty(userScript) != null) {
-                stringBuilder.append(getSeparator(template.getOsType()));
-                stringBuilder.append(userScript);
-            }
-            return stringBuilder.toString();
-        } catch (Exception e) {
-            LOGGER.log(Level.WARNING,
-                    "AzureVMTemplate: getBasicInitScript: Get pre-installed tools script {0} failed.",
-                    e);
-            return stringBuilder.toString();
-        }
-    }
-
-    public static String getSeparator(String osType) {
-        if (osType.equals(Constants.OS_TYPE_WINDOWS)) {
-            return "\r\n";
-        } else {
-            return "\n";
-        }
     }
 
     public boolean isTopLevelType(String type) {
@@ -1677,30 +1549,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         if (scaleSet != null) {
             return ScaleSetAgents.verify(this, getServiceDelegate(), getResourceGroupName());
         }
-        List<String> errors = getServiceDelegate().getVerifier().verifyTemplate(
-                templateName,
-                labels,
-                location,
-                virtualMachineSize,
-                storageAccountName,
-                storageAccountType,
-                noOfParallelJobs + "",
-                imageTopLevelType,
-                imageReference,
-                builtInImage,
-                getOsType(),
-                launcher,
-                initScript,
-                credentialsId,
-                virtualNetworkName,
-                virtualNetworkResourceGroupName,
-                subnetName,
-                (AzureVMCloudBaseRetentionStrategy) retentionStrategy,
-                jvmOptions,
-                getResourceGroupName(),
-                true,
-                usePrivateIP,
-                nsgName);
+        List<String> errors = getServiceDelegate().getVerifier().verifyTemplate(this, storageAccountName,
+                (AzureVMCloudBaseRetentionStrategy) retentionStrategy, getResourceGroupName(), true);
         errors.addAll(DeploymentTemplate.confidentialVMProblems(this));
         return errors;
     }
@@ -2175,30 +2025,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
 
-            final List<String> errors = delegate.getVerifier().verifyTemplate(
-                    template.getTemplateName(),
-                    template.getLabels(),
-                    template.getLocation(),
-                    template.getVirtualMachineSize(),
-                    storageAccountName,
-                    template.getStorageAccountType(),
-                    String.valueOf(template.getNoOfParallelJobs()),
-                    template.getImageTopLevelType(),
-                    template.getImageReference(),
-                    template.getBuiltInImage(),
-                    template.getOsType(),
-                    template.getLauncher(),
-                    template.getInlineInitScript(),
-                    template.getCredentialsId(),
-                    template.getVirtualNetworkName(),
-                    template.getVirtualNetworkResourceGroupName(),
-                    template.getSubnetName(),
-                    new AzureVMCloudRetensionStrategy(0),
-                    template.getJvmOptions(),
-                    cloud.getResourceGroupName(),
-                    false,
-                    template.getUsePrivateIP(),
-                    template.getNsgName());
+            List<String> errors = delegate.getVerifier().verifyTemplate(template, storageAccountName,
+                    new AzureVMCloudRetensionStrategy(0), cloud.getResourceGroupName(), false);
             errors.addAll(DeploymentTemplate.confidentialVMProblems(template));
 
             if (!errors.isEmpty()) {

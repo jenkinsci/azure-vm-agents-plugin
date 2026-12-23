@@ -84,33 +84,27 @@ public final class TemplateVerifier {
     }
 
     /**
-     * Verifies template configuration by making server calls if needed.
+     * Verifies a template's settings, making calls to Azure where needed.
      *
+     * @param template the template
+     * @param storageAccountName the storage account to check, which may be generated for a template that has none
+     * @param retentionStrategy the retention strategy to check
+     * @param resourceGroupName the resource group of the cloud
+     * @param returnOnSingleError whether to stop at the first problem
+     * @return the problems found
      */
-    public List<String> verifyTemplate(
-            String templateName,
-            String labels,
-            String location,
-            String virtualMachineSize,
-            String storageAccountName,
-            String storageAccountType,
-            String noOfParallelJobs,
-            String imageTopLevelType,
-            AzureVMAgentTemplate.ImageReferenceTypeClass imageReferenceType,
-            String builtInImage,
-            String osType,
-            AzureComputerLauncher launcher,
-            String initScript,
-            String credentialsId,
-            String virtualNetworkName,
-            String virtualNetworkResourceGroupName,
-            String subnetName,
-            AzureVMCloudBaseRetentionStrategy retentionStrategy,
-            String jvmOptions,
-            String resourceGroupName,
-            boolean returnOnSingleError,
-            boolean usePrivateIP,
-            String nsgName) {
+    public List<String> verifyTemplate(AzureVMAgentTemplate template, String storageAccountName,
+                                       AzureVMCloudBaseRetentionStrategy retentionStrategy, String resourceGroupName,
+                                       boolean returnOnSingleError) {
+        String templateName = template.getTemplateName();
+        String noOfParallelJobs = String.valueOf(template.getNoOfParallelJobs());
+        String credentialsId = template.getCredentialsId();
+        String jvmOptions = template.getJvmOptions();
+        AzureComputerLauncher launcher = template.getLauncher();
+        String imageTopLevelType = template.getImageTopLevelType();
+        AzureVMAgentTemplate.ImageReferenceTypeClass imageReferenceType = template.getImageReference();
+        String builtInImage = template.getBuiltInImage();
+        String osType = template.getOsType();
 
         List<String> errors = new ArrayList<>();
 
@@ -188,19 +182,19 @@ public final class TemplateVerifier {
             }
 
             verifyTemplateAsync(
-                    location,
+                    template.getLocation(),
                     imageTopLevelType,
                     imageReferenceType,
                     builtInImage,
                     storageAccountName,
-                    storageAccountType,
-                    virtualNetworkName,
-                    virtualNetworkResourceGroupName,
-                    subnetName,
+                    template.getStorageAccountType(),
+                    template.getVirtualNetworkName(),
+                    template.getVirtualNetworkResourceGroupName(),
+                    template.getSubnetName(),
                     resourceGroupName,
                     errors,
-                    usePrivateIP,
-                    nsgName
+                    template.getUsePrivateIP(),
+                    template.getNsgName()
             );
 
         } catch (Exception e) {

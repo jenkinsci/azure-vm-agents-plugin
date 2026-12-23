@@ -20,7 +20,7 @@ class BuiltInImageDockerTest {
         image.setInstallDocker(docker);
         AzureVMAgentTemplate template = new AzureVMAgentTemplate("agents", "UK South", "Standard_D2s_v5", "admin",
                 image);
-        return (String) AzureVMAgentTemplate.getTemplateProperties(template).get("imageSku");
+        return (String) TemplateProperties.of(template).get("imageSku");
     }
 
     @Test
