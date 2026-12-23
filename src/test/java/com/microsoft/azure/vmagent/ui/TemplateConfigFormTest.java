@@ -43,6 +43,14 @@ import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.jvnet.hudson.test.recipes.LocalData;
+import hudson.model.Node;
+import java.util.ArrayList;
+import org.htmlunit.html.DomNode;
+import org.htmlunit.util.NameValuePair;
+import org.htmlunit.WebRequest;
+import org.htmlunit.HttpMethod;
+import java.net.URL;
+import java.nio.file.Files;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -51,6 +59,7 @@ import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.lessThan;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
@@ -183,6 +192,96 @@ class TemplateConfigFormTest {
         assertThat(after.getOsType(), is("Windows"));
         assertThat(after.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
         assertThat(after.isPreInstallSsh(), is(true));
+    }
+
+    @Test
+    @LocalData
+    void theTemplateListShowsEachTemplateAsACard(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate linux = template(j, "advanced-linux");
+        linux.setTemplateDesc("Builds the <web> front end");
+        linux.setLabels("linux docker");
+        linux.setUsageMode(Node.Mode.EXCLUSIVE);
+        template(j, "basic-linux").setTemplateDisabled(true);
+        template(j, "advanced-windows").setScaleSet(new UniformScaleSet("agents-vmss"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage list = wc.goTo("cloud/azure/templates");
+            assertThat(list.querySelectorAll(".azure-vm-template-card").size(), is(4));
+
+            HtmlElement card = list.querySelector("#template_advanced-linux");
+            // the description, escaped
+            assertThat(card.querySelector(".azure-vm-template-card__description").getTextContent(),
+                    is("Builds the <web> front end"));
+            // each label is a chip that links to its page, and the template is only used for jobs with them
+            List<String> chips = new ArrayList<>();
+            for (DomNode chip : card.querySelectorAll(".azure-vm-template-card__labels a.azure-vm-template-chip")) {
+                chips.add(chip.getTextContent() + " " + ((HtmlElement) chip).getAttribute("href"));
+            }
+            assertThat(chips, is(List.of("docker " + j.contextPath + "/label/docker/",
+                    "linux " + j.contextPath + "/label/linux/")));
+            assertThat(card.querySelector(".azure-vm-template-chip--muted"), nullValue());
+            assertThat(card.querySelector(".azure-vm-template-card__details").getTextContent(),
+                    containsString(linux.getVirtualMachineSize()));
+            // in the menu of more actions, a template until it is opened
+            assertThat(list.getWebResponse().getContentAsString(),
+                    containsString("template/advanced-linux/doDelete\""));
+
+            HtmlElement windows = list.querySelector("#template_basic-windows");
+            assertThat(windows.querySelector(".azure-vm-template-chip--muted"), notNullValue());
+            assertThat(windows.querySelector(".azure-vm-template-card__description"), nullValue());
+
+            // the scale set, not the size and region of virtual machines the template doesn't create
+            String scaleSet = list.querySelector("#template_advanced-windows .azure-vm-template-card__details")
+                    .getTextContent();
+            assertThat(scaleSet, containsString("Scale set agents-vmss"));
+            assertThat(scaleSet, not(containsString(template(j, "advanced-windows").getVirtualMachineSize())));
+
+            // opening a menu is not a change to save
+            HtmlElement controls = card.querySelector(".azure-vm-template-card__controls");
+            assertThat(controls.getAttribute("class"), containsString("ignore-dirty-panel"));
+
+            HtmlElement disabled = list.querySelector("#template_basic-linux");
+
+            assertThat(disabled.querySelector(".azure-vm-template-card--disabled"), notNullValue());
+            assertThat(disabled.querySelector(".jenkins-badge").getTextContent(), containsString("Disabled"));
+        }
+    }
+
+    @Test
+    @LocalData
+    void theTemplatesCanBeReordered(JenkinsRule j) throws Exception {
+        AzureVMCloud cloud = (AzureVMCloud) j.jenkins.getCloud("azure");
+        assertThat(names(cloud), contains("basic-windows", "basic-linux", "advanced-windows", "advanced-linux"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage list = wc.goTo("cloud/azure/templates");
+            assertThat(list.querySelectorAll(".azure-vm-templates.with-drag-drop .repeated-chunk .dd-handle").size(),
+                    is(4));
+            // as dragging the last template to the top does
+            list.executeJavaScript("const t = document.getElementById('template_advanced-linux');"
+                    + "t.parentElement.prepend(t);");
+            j.submit(list.getFormByName("config"));
+        }
+        assertThat(names(cloud), contains("advanced-linux", "basic-windows", "basic-linux", "advanced-windows"));
+        // saved
+        String saved = Files.readString(j.jenkins.getRootDir().toPath().resolve("config.xml"));
+        assertThat(saved.indexOf("<templateName>advanced-linux<"),
+                lessThan(saved.indexOf("<templateName>basic-windows<")));
+
+        // a template not in the list sent, such as one added since the page was shown, stays after the others
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            WebRequest request = new WebRequest(new URL(j.getURL(), "cloud/azure/reorderTemplates"),
+                    HttpMethod.POST);
+            request.setRequestParameters(List.of(new NameValuePair("template", "advanced-windows"),
+                    new NameValuePair("template", "basic-linux"), new NameValuePair("template", "advanced-linux")));
+            wc.addCrumb(request);
+            wc.getPage(request);
+        }
+        assertThat(names(cloud), contains("advanced-windows", "basic-linux", "advanced-linux", "basic-windows"));
+    }
+
+    private static List<String> names(AzureVMCloud cloud) {
+        return cloud.getVmTemplates().stream().map(AzureVMAgentTemplate::getTemplateName).toList();
     }
 
     @Test
