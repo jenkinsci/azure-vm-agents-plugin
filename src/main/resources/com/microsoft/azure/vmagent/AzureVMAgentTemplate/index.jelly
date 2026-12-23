@@ -5,6 +5,8 @@
     <l:header>
       <script src="${resURL}/jsbundles/section-to-sidebar-items.js" type="text/javascript" defer="true" />
     </l:header>
+    <!-- the templates list, which the side panel no longer links to -->
+    <l:breadcrumb title="${%Agent templates}" href="../../templates"/>
     <l:breadcrumb title="${it.templateName}"/>
 
     <st:include page="sidepanel.jelly"/>
@@ -20,13 +22,6 @@
                             checked="${!it.templateDisabled}"
                             invertLabel="true"
                             tooltip="${%Enable_Tooltip}"/>
-            <l:confirmationLink class="jenkins-button jenkins-!-destructive-color"
-                                href="doDelete"
-                                message="${%delete.template(it.templateName)}"
-                                post="true">
-              <l:icon src="symbol-trash"/>
-              ${%Delete agent template}
-            </l:confirmationLink>
           </l:isAdmin>
           <j:if test="${readOnlyMode and it.templateDisabled}">
             <span class="jenkins-badge">${%Disabled}</span>

@@ -3,9 +3,6 @@
   <l:header />
   <l:side-panel sticky="true">
     <l:tasks>
-      <l:task href="." icon="symbol-settings"
-              title="${app.hasPermission(app.ADMINISTER) ? '%Configure' : '%View Configuration'}"/>
-      <l:task href="../../templates" icon="symbol-details" title="${%Agent templates}"/>
       <t:actions />
     </l:tasks>
   </l:side-panel>
