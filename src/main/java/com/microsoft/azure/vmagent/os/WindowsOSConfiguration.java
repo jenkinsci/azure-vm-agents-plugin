@@ -152,12 +152,16 @@ public class WindowsOSConfiguration extends AzureOSConfiguration {
         }
 
         @POST
-        public FormValidation doCheckAgentServiceCredentialsId(
-                @QueryParameter String value, @RelativePath("..") @QueryParameter String initScript) {
+        public FormValidation doCheckAgentServiceCredentialsId(@QueryParameter String value,
+                @RelativePath("../initScript") @QueryParameter String script,
+                @RelativePath("../initScript") @QueryParameter String url) {
             if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
                 return FormValidation.ok();
             }
-            if (Util.fixEmpty(value) != null && Util.fixEmptyAndTrim(initScript) == null) {
+            // no script and no URL, of whichever is chosen: the form can also send the field of a source no longer
+            // chosen; a source another plugin adds has fields of its own, which aren't sent
+            if (Util.fixEmpty(value) != null && (script != null || url != null)
+                    && Util.fixEmptyAndTrim(script) == null && Util.fixEmptyAndTrim(url) == null) {
                 return FormValidation.error(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript());
             }
             return FormValidation.ok();

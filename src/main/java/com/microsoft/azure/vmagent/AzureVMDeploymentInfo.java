@@ -20,15 +20,37 @@ package com.microsoft.azure.vmagent;
  *
  * @author mmitche
  */
+import edu.umd.cs.findbugs.annotations.CheckForNull;
+
 public class AzureVMDeploymentInfo {
     private String deploymentName;
     private String vmBaseName;
     private int vmCount;
+    private final String fetchedInitScript;
 
     public AzureVMDeploymentInfo(String deploymentName, String vmBaseName, int vmCount) {
+        this(deploymentName, vmBaseName, vmCount, null);
+    }
+
+    /**
+     * @param fetchedInitScript the init script fetched from the template's URL for this deployment, null if the
+     *     template has none
+     */
+    public AzureVMDeploymentInfo(String deploymentName, String vmBaseName, int vmCount,
+                                 @CheckForNull String fetchedInitScript) {
         this.deploymentName = deploymentName;
         this.vmBaseName = vmBaseName;
         this.vmCount = vmCount;
+        this.fetchedInitScript = fetchedInitScript;
+    }
+
+    /**
+     * @return the init script fetched for this deployment, so that its agents all get the same one without fetching
+     *     it again; null if the template has no URL
+     */
+    @CheckForNull
+    public String getFetchedInitScript() {
+        return fetchedInitScript;
     }
 
     public String getDeploymentName() {

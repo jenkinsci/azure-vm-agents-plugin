@@ -3,6 +3,8 @@ package com.microsoft.azure.vmagent.util;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.ImageReferenceType;
+import com.microsoft.azure.vmagent.initscript.InitScriptSource;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
 import org.apache.commons.lang3.StringUtils;
@@ -34,7 +36,7 @@ public final class TemplateUtil {
                 && same(a.getCredentialsId(), b.getCredentialsId())
                 && same(a.getOsType(), b.getOsType())
                 && Objects.equals(a.getLauncher(), b.getLauncher())
-                && same(a.getInitScript(), b.getInitScript())
+                && Objects.equals(initScript(a), initScript(b))
                 // resource IDs are the same whatever their case
                 && StringUtils.equalsIgnoreCase(Util.fixEmptyAndTrim(a.getDiskEncryptionSetId()),
                         Util.fixEmptyAndTrim(b.getDiskEncryptionSetId()))
@@ -130,5 +132,14 @@ public final class TemplateUtil {
 
     private TemplateUtil() {
 
+    }
+
+    /**
+     * @return the template's script source, or null for an empty inline script, which is no script
+     */
+    private static InitScriptSource initScript(AzureVMAgentTemplate template) {
+        InitScriptSource source = template.getInitScript();
+        return source instanceof InlineInitScript && Util.fixEmptyAndTrim(source.getInlineScript()) == null
+                ? null : source;
     }
 }

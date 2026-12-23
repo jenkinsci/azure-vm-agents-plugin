@@ -1,0 +1,17 @@
+jenkins:
+  clouds:
+    - azureVM:
+        name: "azure"
+        azureCredentialsId: "azure-cred"
+        vmTemplates:
+          - templateName: "linux"
+            location: "East US"
+            virtualMachineSize: "Standard_D2s_v5"
+            credentialsId: "admin-cred"
+            image:
+              builtIn:
+                name: "Ubuntu 24.04 LTS"
+            initScript:
+              remote:
+                url: "https://example.com/init.sh"
+                credentialsId: "init-script-token"

@@ -31,10 +31,12 @@
           galleryName: "gallery"
           resourceGroup: "gallery"
           subscriptionId: "e5587777-5750-4d2e-9e45-d6fbae67b8ea"
-      initScript: |-
-        yum install -y java
-        yum install -y nodejs
-        cat /etc/hosts
+      initScript:
+        inline:
+          script: |-
+            yum install -y java
+            yum install -y nodejs
+            cat /etc/hosts
       jvmOptions: "-xmx"
       labels: "linux"
       location: "UK South"

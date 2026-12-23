@@ -131,6 +131,7 @@ template and the resource group of a cloud work the same way: `new` or `existing
 | data disk `storageAccountType: "Standard_LRS"`, `"StandardSSD_LRS"` or `"Premium_LRS"`, `diskCache` | `diskType: standardHDD`, `standardSSD` or `premiumSSD`, with `diskCache` |
 | data disk `storageAccountType: "StandardSSD_ZRS"` or `"Premium_ZRS"`, `diskCache` | `diskType: standardSSD` or `premiumSSD`, with `diskCache` and `zoneRedundant: true` |
 | data disk `storageAccountType: "PremiumV2_LRS"` or `"UltraSSD_LRS"`, `iops`, `throughputMBps` | `diskType: premiumSSDv2` or `ultraDisk`, with `iops`, `throughputMBps` |
+| `initScript: "..."`                                                   | `initScript: inline: script`; or `initScript: remote: url`, `credentialsId` to fetch it |
 | cloud `resourceGroupReferenceType: "new"`, `newResourceGroupName`     | cloud `resourceGroup: new: name`                             |
 | cloud `resourceGroupReferenceType: "existing"`, `existingResourceGroupName` | cloud `resourceGroup: existing: name`                  |
 | `retentionStrategy: azureVMCloudRetentionStrategy`                    | `retentionStrategy: idle` (the old name still works)         |
@@ -257,6 +258,9 @@ For scripts and plugins using the Java API:
 * The template setters for the settings listed above were removed; set them on the operating system
   configuration. The getters still exist on the template and return the value for the operating system the
   agents run, or the default for the other one.
+* `setInitScript` takes the source of the script: `new InlineInitScript(script)`, or `new UrlInitScript(url)`
+  (in `com.microsoft.azure.vmagent.initscript`) to fetch it, and `getInitScript` returns it.
+  `getInlineInitScript` returns a script kept in the template.
 * `AzureSSHLauncher.setPreInstallSsh` is deprecated and no longer used: use `WindowsOSConfiguration.setPreInstallSsh`.
 * The builders in `com.microsoft.azure.vmagent.builders` work as before.
 

@@ -146,6 +146,16 @@ public final class AzureVMManagementServiceDelegate {
 
             Map<String, Object> properties = AzureVMAgentTemplate.getTemplateProperties(template);
 
+            // fetched before deploying anything, so that a script that can't be fetched doesn't cost a deployment
+            final String agentInitScript;
+            if (InitScriptFetcher.isFetched(template)) {
+                String fetched = InitScriptFetcher.sourceScript(template);
+                verifyFetchedScript(template, fetched);
+                agentInitScript = InitScriptFetcher.forAgent(template, fetched);
+            } else {
+                agentInitScript = (String) properties.get("initScript");
+            }
+
             final Date timestamp = new Date(System.currentTimeMillis());
             final String deploymentName = AzureUtil.getDeploymentName(template.getTemplateName(), timestamp);
             final String vmBaseName = AzureUtil.getVMBaseName(
@@ -202,7 +212,7 @@ public final class AzureVMManagementServiceDelegate {
                 if (DeploymentTemplate.preInstallsSsh(template)) {
                     initScript = BuiltInImages.script(PRE_INSTALL_SSH_FILENAME);
                 } else {
-                    initScript = (String) properties.get("initScript");
+                    initScript = agentInitScript;
                 }
                 scriptUri = uploadCustomScript(template, scriptName, initScript);
                 inputs.startupScriptUri = scriptUri;
@@ -248,7 +258,8 @@ public final class AzureVMManagementServiceDelegate {
                     .withParameters(deployment.parameters().toString())
                     .withMode(DeploymentMode.INCREMENTAL)
                     .beginCreate();
-            return new AzureVMDeploymentInfo(deploymentName, vmBaseName, numberOfAgents);
+            return new AzureVMDeploymentInfo(deploymentName, vmBaseName, numberOfAgents,
+                    InitScriptFetcher.isFetched(template) ? agentInitScript : null);
         } catch (RuntimeException | InvalidPassphraseException | SshException e) {
             LOGGER.log(Level.SEVERE,
             String.format("Unable to deploy %d %s",
@@ -467,10 +478,23 @@ public final class AzureVMManagementServiceDelegate {
                 targetScriptName, localInitScript);
     }
 
+    /**
+     * Refuses an empty fetched script for a template with agent service credentials, which the script sets the
+     * service up with: the service would be left as the image has it.
+     */
+    static void verifyFetchedScript(AzureVMAgentTemplate template, @CheckForNull String fetched)
+            throws AzureCloudException {
+        if (template.getAgentServiceCredentialsId() != null && StringUtils.isBlank(fetched)) {
+            throw AzureCloudException.create("The initialization script fetched for template "
+                    + template.getTemplateName() + " is empty, and agent service credentials need a script");
+        }
+    }
+
     public String uploadCustomScript(
             AzureVMAgentTemplate template,
             String targetScriptName) throws AzureCloudException {
-        return uploadCustomScript(template, targetScriptName, template.getInitScript());
+        // the script its agents get, fetched if it's from a URL
+        return uploadCustomScript(template, targetScriptName, InitScriptFetcher.forAgent(template));
     }
 
     /**
@@ -606,6 +630,19 @@ public final class AzureVMManagementServiceDelegate {
             String deploymentName,
             AzureVMAgentTemplate template,
             OperatingSystemTypes osType) throws AzureCloudException {
+        return parseResponse(id, vmname, deploymentName, template, osType, null);
+    }
+
+    /**
+     * @param fetchedInitScript the init script fetched from the template's URL for the deployment, null to fetch it
+     */
+    public AzureVMAgent parseResponse(
+            ProvisioningActivity.Id id,
+            String vmname,
+            String deploymentName,
+            AzureVMAgentTemplate template,
+            OperatingSystemTypes osType,
+            @CheckForNull String fetchedInitScript) throws AzureCloudException {
 
         try {
             LOGGER.log(Level.INFO, "Deployment response: \n"
@@ -650,7 +687,10 @@ public final class AzureVMManagementServiceDelegate {
                     false,
                     deploymentName,
                     template.getRetentionStrategy(),
-                    (String) properties.get("initScript"),
+                    // only SSH agents run their init script after deployment: inbound agents ran theirs already
+                    Constants.LAUNCH_METHOD_SSH.equalsIgnoreCase((String) properties.get("agentLaunchMethod"))
+                            ? (fetchedInitScript != null ? fetchedInitScript : InitScriptFetcher.forAgent(template))
+                            : (String) properties.get("initScript"),
                     (String) properties.get("terminateScript"),
                     azureCloud.getAzureCredentialsId(),
                     (String) properties.get("agentLaunchMethod"),

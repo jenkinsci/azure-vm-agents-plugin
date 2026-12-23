@@ -26,6 +26,7 @@ import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.network.models.PublicIpAddress;
 import com.azure.resourcemanager.storage.models.SkuName;
 import com.azure.resourcemanager.storage.models.StorageAccount;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.retry.RetryStrategy;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -78,7 +79,8 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
         when(templateMock.getStorageAccountName()).thenReturn(testEnv.azureStorageAccountName);
         when(templateMock.getResourceGroupName()).thenReturn(testEnv.azureResourceGroup);
         when(templateMock.getLocation()).thenReturn(testEnv.azureLocation);
-        when(templateMock.getInitScript()).thenReturn(writtenData);
+        when(templateMock.getInlineInitScript()).thenReturn(writtenData);
+        when(templateMock.getInitScript()).thenReturn(new InlineInitScript(writtenData));
         when(templateMock.getTerminateScript()).thenReturn(writtenData);
         when(templateMock.getStorageAccountType()).thenReturn(SkuName.STANDARD_LRS.toString());
         when(templateMock.getResourceGroupReferenceType()).thenReturn(testEnv.azureResourceGroupReferenceType);

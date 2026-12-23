@@ -10,6 +10,8 @@ import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.image.GalleryImage;
 import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -125,5 +127,21 @@ class TemplateUtilTest {
         assertThat(TemplateUtil.checkSame(stored, saved), is(true));
         saved.setDiskEncryptionSetId(id.replace("agents", "other"));
         assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+    }
+
+    @Test
+    void initScriptsAreTheSameWhateverTheWhitespaceAroundThem(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate stored = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        stored.setInitScript(new InlineInitScript("echo hi"));
+        AzureVMAgentTemplate saved = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        saved.setInitScript(new InlineInitScript("echo hi\n"));
+
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
+        saved.setInitScript(new UrlInitScript("https://example.com/init.sh"));
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+        // an empty inline script is no script
+        stored.setInitScript(new InlineInitScript(" "));
+        saved.setInitScript(null);
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
     }
 }

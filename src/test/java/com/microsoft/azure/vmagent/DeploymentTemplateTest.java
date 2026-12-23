@@ -45,6 +45,8 @@ import com.microsoft.azure.vmagent.availability.AvailabilitySet;
 import com.microsoft.azure.vmagent.disktype.PerformanceDataDiskType;
 import com.microsoft.azure.vmagent.disktype.PremiumSSDv2;
 import com.microsoft.azure.vmagent.disktype.UltraDisk;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.availability.AvailabilityZone;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
@@ -63,6 +65,7 @@ import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
+import hudson.model.Descriptor;
 import hudson.util.Secret;
 import jenkins.slaves.JnlpAgentReceiver;
 import java.io.IOException;
@@ -259,10 +262,10 @@ class DeploymentTemplateTest {
                 // marketplace images, by operating system and launcher
                 of("marketplace-linux-ssh", all(image(ubuntu()), linux()), imagePlan()),
                 of("marketplace-linux-inbound", all(image(ubuntu()), linux(), inbound(),
-                        t -> t.setInitScript("echo hello"))),
+                        t -> t.setInitScript(new InlineInitScript("echo hello")))),
                 of("marketplace-windows-ssh", all(image(windowsServer()), windows(w -> { }), password())),
                 of("marketplace-windows-inbound", all(image(windowsServer()), windows(w -> { }), password(),
-                        inbound(), t -> t.setInitScript("Write-Output hello"))),
+                        inbound(), t -> t.setInitScript(new InlineInitScript("Write-Output hello")))),
                 of("marketplace-windows-inbound-without-init-script", all(image(windowsServer()),
                         windows(w -> { }), password(), inbound())),
                 // other images
@@ -376,7 +379,7 @@ class DeploymentTemplateTest {
                             + "Microsoft.ManagedIdentity/userAssignedIdentities/agent");
                 }), azure -> when(azure.identities().getById(anyString()).clientId()).thenReturn("uami-client")),
                 of("windows-options", all(image(windowsServer()), password(), inbound(),
-                        t -> t.setInitScript("Write-Output hello"), windows(w -> {
+                        t -> t.setInitScript(new InlineInitScript("Write-Output hello")), windows(w -> {
                             w.setDisableWindowsUpdates(true);
                             AutoLogon autoLogon = new AutoLogon();
                             autoLogon.setScript("Write-Output logged-on");
@@ -452,6 +455,20 @@ class DeploymentTemplateTest {
     }
 
     @Test
+    void windowsInboundAgentsRunAScriptFetchedFromAUrl() {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        all(image(windowsServer()), windows(w -> { }), password(), inbound()).accept(template);
+        cloud.setVmTemplates(List.of(template));
+        assertEquals(false, DeploymentTemplate.usesCustomScriptExtension(template));
+
+        // without an inline script, the one fetched from the URL still needs the custom script extension to run
+        template.setInitScript(new UrlInitScript("https://example.com/init.ps1"));
+        assertEquals(true, DeploymentTemplate.usesCustomScriptExtension(template));
+    }
+
+    @Test
     void rejectsCredentialsThatAreNeitherAPasswordNorAKey() {
         AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
         AzureVMAgentTemplate template = new AzureVMAgentTemplate(
@@ -490,6 +507,25 @@ class DeploymentTemplateTest {
         // and before anything is uploaded for the deployment
         e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyDataDisks(template));
         assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void agentServiceCredentialsNeedAScriptToSetTheServiceUpWith() throws Exception {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        all(image(windowsServer()), password(), inbound(), t -> t.setInitScript(new UrlInitScript(
+                "https://example.com/init.ps1")), windows(w -> w.setAgentServiceCredentialsId("agent-service")))
+                .accept(template);
+
+        // a URL that returns an empty script
+        assertThrows(AzureCloudException.class,
+                () -> AzureVMManagementServiceDelegate.verifyFetchedScript(template, " "));
+        AzureVMManagementServiceDelegate.verifyFetchedScript(template, "Write-Output hello");
+        AzureVMAgentTemplate.verifyAgentService(template);
+
+        // saved, when it's created as when it's edited, without a script
+        template.setInitScript(new InlineInitScript(""));
+        assertThrows(Descriptor.FormException.class, () -> AzureVMAgentTemplate.verifyAgentService(template));
     }
 
     @Test

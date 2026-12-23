@@ -1,6 +1,8 @@
 package com.microsoft.azure.vmagent.ui;
 
 import com.microsoft.azure.vmagent.AutoLogon;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.EphemeralOSDisk;
@@ -267,6 +269,22 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
+    void anInboundWindowsTemplateWithAgentServiceCredentialsAndNoScriptIsRefused(JenkinsRule j) throws Exception {
+        for (String id : new String[] {"admin", "domain-join", "agent-service"}) {
+            SystemCredentialsProvider.getInstance().getCredentials().add(
+                    new UsernamePasswordCredentialsImpl(CredentialsScope.SYSTEM, id, null, "user", "password-123456"));
+        }
+        template(j, "advanced-windows").setLauncher(new com.microsoft.azure.vmagent.launcher.AzureInboundLauncher());
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            HtmlPage page = wc.goTo("cloud/azure/template/advanced-windows/");
+            HtmlPage result = j.submit(page.getFormByName("config"));
+            assertThat(result.getWebResponse().getStatusCode(), is(400));
+        }
+    }
+
+    @Test
+    @LocalData
     void enableToggleInAppBar(JenkinsRule j) throws Exception {
         submit(j, "advanced-linux");
         assertThat(template(j, "advanced-linux").isTemplateDisabled(), is(false));
@@ -293,7 +311,7 @@ class TemplateConfigFormTest {
     @Test
     void sampleInitScripts(JenkinsRule j) throws Exception {
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            String url = "descriptorByName/" + AzureVMAgentTemplate.class.getName() + "/sampleInitScript?name=";
+            String url = "descriptorByName/" + InlineInitScript.class.getName() + "/sampleInitScript?name=";
             assertThat(wc.goTo(url + "windows-ssh", "text/plain").getWebResponse().getContentAsString(),
                     containsString("choco"));
             wc.setThrowExceptionOnFailingStatusCode(false);
@@ -309,17 +327,27 @@ class TemplateConfigFormTest {
         assertThat(domainJoin.doCheckDomainName("").kind, is(FormValidation.Kind.ERROR));
         assertThat(domainJoin.doCheckDomainName("example.com").kind, is(FormValidation.Kind.OK));
         assertThat(domainJoin.doCheckCredentialsId("").kind, is(FormValidation.Kind.ERROR));
-        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "").kind,
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "", "").kind,
                 is(FormValidation.Kind.ERROR));
-        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "Start-Agent").kind,
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "Start-Agent", null).kind,
+                is(FormValidation.Kind.OK));
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", null, "https://example.com/a.ps1").kind,
+                is(FormValidation.Kind.OK));
+        // the field of a source no longer chosen can be sent too
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", "", "https://example.com/a.ps1").kind,
+                is(FormValidation.Kind.OK));
+        // a source another plugin adds, whose fields are its own
+        assertThat(windows.doCheckAgentServiceCredentialsId("agent-service", null, null).kind,
                 is(FormValidation.Kind.OK));
 
-        AzureVMAgentTemplate.DescriptorImpl template =
-                j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
+        InlineInitScript.DescriptorImpl inline = j.jenkins.getDescriptorByType(InlineInitScript.DescriptorImpl.class);
         // for every image, the form hides it for built-in images
-        assertThat(template.doCheckInitScript("").renderHtml(), containsString("Java"));
-        assertThat(template.doCheckInitScript("apt-get install -y openjdk-21-jre").renderHtml(),
+        assertThat(inline.doCheckScript("").renderHtml(), containsString("Java"));
+        assertThat(inline.doCheckScript("apt-get install -y openjdk-21-jre").renderHtml(),
                 not(containsString("Java")));
+        UrlInitScript.DescriptorImpl url = j.jenkins.getDescriptorByType(UrlInitScript.DescriptorImpl.class);
+        assertThat(url.doCheckUrl("", null).kind, is(FormValidation.Kind.ERROR));
+        assertThat(url.doCheckUrl("https://example.com/init.sh", null).kind, is(FormValidation.Kind.OK));
         ExistingStorageAccount.DescriptorImpl storage =
                 j.jenkins.getDescriptorByType(ExistingStorageAccount.DescriptorImpl.class);
         assertThat(storage.doCheckUseEntraId(true, false).kind, is(FormValidation.Kind.ERROR));
@@ -401,6 +429,25 @@ class TemplateConfigFormTest {
                 j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
         assertThat(descriptor.doCheckDiskEncryptionSetId(set).kind, is(FormValidation.Kind.OK));
         assertThat(descriptor.doCheckDiskEncryptionSetId("my-key").kind, is(FormValidation.Kind.ERROR));
+    }
+
+    @Test
+    @LocalData
+    void initScriptUrlRoundTrip(JenkinsRule j) throws Exception {
+        String url = "https://raw.githubusercontent.com/my-org/agent-scripts/main/init.sh";
+        UrlInitScript source = new UrlInitScript(url);
+        source.setCredentialsId("token");
+        template(j, "advanced-linux").setInitScript(source);
+
+        submit(j, "advanced-linux");
+
+        assertThat(template(j, "advanced-linux").getInitScript(), is(source));
+        UrlInitScript.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(UrlInitScript.DescriptorImpl.class);
+        assertThat(descriptor.doCheckUrl(url, "token").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckUrl("http://example.com/init.sh", "token").kind,
+                is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckUrl("http://example.com/init.sh", "").kind,
+                is(FormValidation.Kind.WARNING));
     }
 
     @Test

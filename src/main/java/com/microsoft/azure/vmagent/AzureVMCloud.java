@@ -695,6 +695,18 @@ public class AzureVMCloud extends Cloud {
             AzureVMAgentTemplate template,
             String vmName,
             String deploymentName) throws AzureCloudException {
+        return createProvisionedAgent(provisioningId, template, vmName, deploymentName, null);
+    }
+
+    /**
+     * @param fetchedInitScript the init script fetched from the template's URL for the deployment, null to fetch it
+     */
+    public AzureVMAgent createProvisionedAgent(
+            ProvisioningActivity.Id provisioningId,
+            AzureVMAgentTemplate template,
+            String vmName,
+            String deploymentName,
+            @CheckForNull String fetchedInitScript) throws AzureCloudException {
 
         LOGGER.log(Level.INFO, "Waiting for deployment {0} with VM {1} to be completed",
                 new Object[]{deploymentName, vmName});
@@ -757,7 +769,8 @@ public class AzureVMCloud extends Cloud {
                                 final OperatingSystemTypes osType = vm.storageProfile().osDisk().osType();
 
                                 AzureVMAgent newAgent = getServiceDelegate().parseResponse(
-                                        provisioningId, vmName, deploymentName, template, osType);
+                                        provisioningId, vmName, deploymentName, template, osType,
+                                        fetchedInitScript);
                                 getServiceDelegate().setVirtualMachineDetails(newAgent, template);
                                 return newAgent;
                             } else {
@@ -1115,7 +1128,8 @@ public class AzureVMCloud extends Cloud {
                                             provisioningId,
                                             template,
                                             vmName,
-                                            deploymentName);
+                                            deploymentName,
+                                            info.getFetchedInitScript());
                                 } catch (AzureCloudException e) {
                                     LOGGER.log(
                                             Level.SEVERE,
@@ -1470,6 +1484,7 @@ public class AzureVMCloud extends Cloud {
         if (templateNameExists) {
             throw new Descriptor.FormException("Agent template name must be unique", "templateName");
         }
+        AzureVMAgentTemplate.verifyAgentService(newTemplate);
 
         addTemplate(newTemplate);
         j.save();

@@ -22,6 +22,8 @@ import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.storage.models.SkuName;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
+import com.microsoft.azure.vmagent.initscript.InitScriptSource;
+import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import com.jcraft.jsch.OpenSSHConfig;
@@ -49,7 +51,6 @@ import com.microsoft.azure.vmagent.util.AzureClientHolder;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
-import com.microsoft.azure.vmagent.util.InitScriptSamples;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -101,7 +102,6 @@ import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.HttpResponses;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
-import org.kohsuke.stapler.verb.GET;
 import org.kohsuke.stapler.verb.POST;
 
 /**
@@ -352,7 +352,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private transient String sshConfig;
 
-    private String initScript;
+    private String initScript; // only read, from templates saved before initScriptSource
 
     private String terminateScript;
 
@@ -405,6 +405,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * Whether to leave the VMs of failed or timed out deployments in Azure, to find out what went wrong.
      */
     private boolean keepFailedDeployments;
+
+    private InitScriptSource initScriptSource; // null for none; replaces initScript
 
     private boolean enableMSI;
 
@@ -573,10 +575,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         followBuiltInImage();
     }
 
-    @DataBoundSetter
-    public void setInitScript(String initScript) {
-        this.initScript = Util.fixEmpty(initScript);
-    }
 
     @DataBoundSetter
     public void setTerminateScript(String terminateScript) {
@@ -825,7 +823,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     isBasic ? "" : ((AzureSSHLauncher) launcher).getSshConfig());
         }
         templateProperties.put("initScript",
-                isBasic ? getBasicInitScript(template) : template.getInitScript());
+                isBasic ? getBasicInitScript(template, template.getInlineInitScript())
+                        : template.getInlineInitScript());
         templateProperties.put("terminateScript", template.getTerminateScript());
         templateProperties.put("virtualNetworkName", template.getVirtualNetworkName());
         templateProperties.put("virtualNetworkResourceGroupName", template.getVirtualNetworkResourceGroupName());
@@ -849,7 +848,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return templateProperties;
     }
 
-    public static String getBasicInitScript(AzureVMAgentTemplate template) {
+    public static String getBasicInitScript(AzureVMAgentTemplate template, String userScript) {
         StringBuilder stringBuilder = new StringBuilder();
         try {
             String builtInImage = template.getBuiltInImage();
@@ -883,9 +882,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                                         template.getVMCredentials().getUsername()));
             }
 
-            if (Util.fixEmpty(template.getInitScript()) != null) {
+            if (Util.fixEmpty(userScript) != null) {
                 stringBuilder.append(getSeparator(template.getOsType()));
-                stringBuilder.append(template.getInitScript());
+                stringBuilder.append(userScript);
             }
             return stringBuilder.toString();
         } catch (Exception e) {
@@ -914,6 +913,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @SuppressWarnings("ConstantConditions") // fields are assigned by xstream
     private Object readResolve() {
         labelDataSet = Label.parse(labels);
+        if (initScript != null) {
+            setInitScript(new InlineInitScript(initScript));
+            initScript = null;
+        }
         if (ephemeralOSDisk != null) {
             if (ephemeralOSDisk && ephemeralOS == null) {
                 ephemeralOS = new EphemeralOSDisk();
@@ -1267,8 +1270,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return operatingSystem == null ? Constants.OS_TYPE_LINUX : operatingSystem.getOsType();
     }
 
-    public String getInitScript() {
-        return initScript;
+    /** @return the script kept in the template; null if it has none, or its script is fetched */
+    @CheckForNull public String getInlineInitScript() {
+        return initScriptSource == null ? null : initScriptSource.getInlineScript();
+    }
+
+    @CheckForNull public InitScriptSource getInitScript() {
+        return initScriptSource;
+    }
+
+    @DataBoundSetter public void setInitScript(InitScriptSource source) { // an empty script is none
+        this.initScriptSource = source instanceof InlineInitScript && Util.fixEmpty(source.getInlineScript()) == null
+                ? null : source;
     }
 
     public String getTerminateScript() {
@@ -1544,7 +1557,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 .withLaunchMethod(isSSH ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP)
                 .withPreInstallSsh(isPreInstallSsh())
                 .withSshConfig(sshConfigLocal)
-                .withInitScript(getInitScript())
+                .withInitScript(getInlineInitScript())
                 .withVirtualNetworkName(getVirtualNetworkName())
                 .withVirtualNetworkResourceGroupName(getVirtualNetworkResourceGroupName())
                 .withSubnetName(getSubnetName())
@@ -1692,6 +1705,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 && azureVMCloud.templateNameExists(newTemplate.getTemplateName())) {
             throw new Descriptor.FormException("Agent template name must be unique", "templateName");
         }
+        verifyAgentService(newTemplate);
 
         if (!azureVMCloud.replaceTemplate(this, newTemplate)) {
             throw new Descriptor.FormException("The template was changed or renamed while it was being edited;"
@@ -1700,6 +1714,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         j.save();
         // take the user back.
         return FormApply.success("../../templates");
+    }
+
+    /**
+     * Refuses agent service credentials without an init script to set the service up with, when a template is saved:
+     * the form's check can't tell which script source is chosen, as it's also sent the fields of the others.
+     */
+    static void verifyAgentService(AzureVMAgentTemplate template) throws Descriptor.FormException {
+        if (template.getAgentServiceCredentialsId() != null
+                && !DeploymentTemplate.usesCustomScriptExtension(template)) {
+            throw new Descriptor.FormException(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript(),
+                    "agentServiceCredentialsId");
+        }
     }
 
     private AzureVMAgentTemplate reconfigure(@NonNull final StaplerRequest2 req, JSONObject form)
@@ -1977,12 +2003,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return FormValidation.ok();
         }
 
-        @GET
-        public HttpResponse doSampleInitScript(@QueryParameter String name) throws IOException {
-            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            return InitScriptSamples.get(name);
-        }
-
         @POST
         public FormValidation doCheckLocation(@QueryParameter String cloudName) {
             if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
@@ -2008,18 +2028,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 } catch (IOException e) {
                     return FormValidation.warningWithMarkup(Messages.Ssh_Config_Invalid());
                 }
-            }
-            return FormValidation.ok();
-        }
-
-        @POST
-        // the form hides the warning for built-in images, which install Java
-        public FormValidation doCheckInitScript(@QueryParameter String value) {
-            if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-                return FormValidation.ok();
-            }
-            if (StringUtils.isBlank(value)) {
-                return FormValidation.okWithMarkup(Messages.Azure_GC_InitScript_Warn_Msg());
             }
             return FormValidation.ok();
         }
@@ -2150,7 +2158,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     template.getBuiltInImage(),
                     template.getOsType(),
                     template.getLauncher(),
-                    template.getInitScript(),
+                    template.getInlineInitScript(),
                     template.getCredentialsId(),
                     template.getVirtualNetworkName(),
                     template.getVirtualNetworkResourceGroupName(),
