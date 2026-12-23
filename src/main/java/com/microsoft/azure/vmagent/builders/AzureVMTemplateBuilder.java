@@ -13,8 +13,7 @@ import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.osdisk.OSDisk;
-import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
-import com.microsoft.azure.vmagent.resources.NewStorageAccount;
+import com.microsoft.azure.vmagent.resources.AzureStorageAccount;
 import com.microsoft.azure.vmagent.util.Constants;
 import java.util.Map;
 import jenkins.model.Jenkins;
@@ -40,11 +39,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         fluent.withLabels(template.getLabels());
         fluent.withLocation(template.getLocation());
         fluent.withVirtualMachineSize(template.getVirtualMachineSize());
-        if (template.getStorageAccountNameReferenceType().equalsIgnoreCase("new")) {
-            fluent.withNewStorageAccount(template.getNewStorageAccountName());
-        } else {
-            fluent.withExistingStorageAccount(template.getExistingStorageAccountName());
-        }
+        fluent.withStorageAccount(template.getStorageAccount());
         fluent.withStorageAccountType(template.getStorageAccountType());
         fluent.withOSDiskStorageAccountType(template.getOsDiskStorageAccountType());
         fluent.withEphemeralOSDisk(template.getEphemeralOSDisk());
@@ -72,11 +67,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         fluent.withLabels(template.getLabels());
         fluent.withLocation(template.getLocation());
         fluent.withVirtualMachineSize(template.getVirtualMachineSize());
-        if (template.getStorageAccountNameReferenceType().equalsIgnoreCase("new")) {
-            fluent.withNewStorageAccount(template.getNewStorageAccountName());
-        } else {
-            fluent.withExistingStorageAccount(template.getExistingStorageAccountName());
-        }
+        fluent.withStorageAccount(template.getStorageAccount());
         fluent.withStorageAccountType(template.getStorageAccountType());
         fluent.withOSDiskStorageAccountType(template.getOsDiskStorageAccountType());
         fluent.withOsDiskSize(template.getOsDiskSize());
@@ -126,10 +117,9 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setTemplateDesc(fluent.getDescription());
         azureVMAgentTemplate.setLabels(fluent.getLabels());
         azureVMAgentTemplate.setStorageAccountType(fluent.getStorageAccountType());
-        azureVMAgentTemplate.setStorageAccount(
-                Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(fluent.getStorageAccountNameReferenceType())
-                        ? new ExistingStorageAccount(fluent.getExistingStorageAccountName())
-                        : new NewStorageAccount(fluent.getNewStorageAccountName()));
+        // a copy for each template built, so that they do not share it
+        azureVMAgentTemplate.setStorageAccount((AzureStorageAccount) Jenkins.XSTREAM2.fromXML(
+                Jenkins.XSTREAM2.toXML(fluent.getStorageAccount())));
         azureVMAgentTemplate.setNoOfParallelJobs(NumberUtils.toInt(advanced.getNoOfParallelJobs(), 1));
         azureVMAgentTemplate.setUsageMode(fluent.getUsageMode());
         azureVMAgentTemplate.setLauncher(launcher);

@@ -40,7 +40,7 @@ class MinimalConfigAsCodeTest {
         AzureVMCloud cloud = (AzureVMCloud) r.jenkins.clouds.get(0);
         // the default, a new resource group named jenkins
         assertThat(cloud.getResourceGroup(), nullValue());
-        assertThat(cloud.getResourceGroupReferenceType(), is(Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW));
+        assertThat(cloud.isNewResourceGroup(), is(true));
         assertThat(cloud.getResourceGroupName(), is(Constants.DEFAULT_RESOURCE_GROUP_NAME));
         assertThat(cloud.getMaxVirtualMachinesLimit(), is(Constants.DEFAULT_MAX_VM_LIMIT));
         assertThat(cloud.getDeploymentTimeout(), is(Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC));

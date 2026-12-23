@@ -171,7 +171,7 @@ public final class AzureVMManagementServiceDelegate {
             final String storageAccountName = template.getStorageAccountName();
 
             if (
-                    Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW.equals(template.getResourceGroupReferenceType()) &&
+                    template.isNewResourceGroup() &&
                             !template.getResourceGroupName().matches(Constants.DEFAULT_RESOURCE_GROUP_PATTERN)) {
                 LOGGER.log(Level.SEVERE, "ResourceGroup Name {0} is invalid. It should be 1-64 alphanumeric characters",
                         new Object[]{template.getResourceGroupName()});
@@ -180,14 +180,13 @@ public final class AzureVMManagementServiceDelegate {
             LOGGER.log(Level.INFO, "Creating a new deployment {0} with VM base name {1} for {2} VM(s)",
                     new Object[]{deploymentName, vmBaseName, numberOfAgents});
             final String resourceGroupName = template.getResourceGroupName();
-            final String resourceGroupReferenceType = template.getResourceGroupReferenceType();
 
             List<AzureTagPair> cloudTags = template.retrieveAzureCloudReference().getCloudTags();
             List<AzureTagPair> templateTags = template.getTags();
             final List<AzureTagPair> tags = concat(cloudTags, templateTags);
 
             String cloudName = template.retrieveAzureCloudReference().getCloudName();
-            if (Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW.equals(resourceGroupReferenceType)) {
+            if (template.isNewResourceGroup()) {
                 createAzureResourceGroup(azureClient, locationName, resourceGroupName, cloudName, tags);
             }
 
@@ -461,13 +460,12 @@ public final class AzureVMManagementServiceDelegate {
         String targetStorageAccount = template.getStorageAccountName();
         String targetStorageAccountType = template.getStorageAccountType();
         String resourceGroupName = template.getResourceGroupName();
-        String resourceGroupReferenceType = template.getResourceGroupReferenceType();
         String location = template.getLocation();
         List<AzureTagPair> tags = concat(template.retrieveAzureCloudReference().getCloudTags(), template.getTags());
 
         //make sure the resource group and storage account exist
         try {
-            if (Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW.equals(resourceGroupReferenceType)) {
+            if (template.isNewResourceGroup()) {
                 AzureVMCloud azureVMCloud = template.retrieveAzureCloudReference();
                 createAzureResourceGroup(azureClient, location, resourceGroupName, azureVMCloud.getCloudName(), tags);
             }

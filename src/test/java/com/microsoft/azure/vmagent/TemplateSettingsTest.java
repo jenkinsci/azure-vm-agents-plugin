@@ -18,6 +18,7 @@ import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.resources.NewStorageAccount;
 import com.microsoft.azure.vmagent.util.Constants;
 import org.apache.commons.lang3.reflect.FieldUtils;
+import org.apache.commons.lang3.reflect.MethodUtils;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -38,10 +39,10 @@ class TemplateSettingsTest {
     void storageAccountWithoutTypeUsesTheExistingName(JenkinsRule j) throws Exception {
         AzureVMAgentTemplate template = template(new BuiltInImage(null));
         // older configuration has only the name of the account it uses
-        FieldUtils.writeField(template, "storageAccountNameReferenceType", null, true);
-        FieldUtils.writeField(template, "newStorageAccountName", null, true);
+        FieldUtils.writeField(template, "storageAccount", null, true);
         FieldUtils.writeField(template, "existingStorageAccountName", "existingacct", true);
         FieldUtils.writeField(template, "useEntraIdForStorageAccount", true, true);
+        MethodUtils.invokeMethod(template, true, "readResolve");
 
         ExistingStorageAccount account = (ExistingStorageAccount) template.getStorageAccount();
         assertThat(account.getName(), is("existingacct"));
@@ -51,9 +52,9 @@ class TemplateSettingsTest {
     @Test
     void resourceGroupWithoutTypeUsesTheExistingName(JenkinsRule j) throws Exception {
         AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", new NewResourceGroup("unused"));
-        FieldUtils.writeField(cloud, "resourceGroupReferenceType", null, true);
-        FieldUtils.writeField(cloud, "newResourceGroupName", null, true);
+        FieldUtils.writeField(cloud, "resourceGroup", null, true);
         FieldUtils.writeField(cloud, "existingResourceGroupName", "existing-rg", true);
+        MethodUtils.invokeMethod(cloud, true, "readResolve");
 
         assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
     }
@@ -64,8 +65,6 @@ class TemplateSettingsTest {
         AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", "5", "1200", null, null, "existing-rg", null);
         assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
 
-        // a copy of a cloud loaded from older configuration, without the type
-        FieldUtils.writeField(cloud, "resourceGroupReferenceType", null, true);
         AzureVMCloud copy = new AzureVMCloudBuilder(cloud).build();
         assertThat(copy.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
         assertThat(new AzureVMCloudBuilder().withCloudName("new").build().getResourceGroupName(),

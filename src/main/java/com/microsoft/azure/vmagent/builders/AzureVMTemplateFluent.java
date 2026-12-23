@@ -6,6 +6,9 @@ import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudPoolRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
 import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
+import com.microsoft.azure.vmagent.resources.AzureStorageAccount;
+import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
+import com.microsoft.azure.vmagent.resources.NewStorageAccount;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.model.Node;
 
@@ -28,7 +31,7 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
 
     private String storageAccountType;
 
-    private String storageAccountNameReferenceType;
+    private AzureStorageAccount storageAccount;
 
 
     private String osDiskStorageAccountType;
@@ -41,9 +44,7 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
 
     private int osDiskSize;
 
-    private String newStorageAccountName;
 
-    private String existingStorageAccountName;
 
     private AzureVMCloudBaseRetentionStrategy retentionStrategy;
 
@@ -69,7 +70,7 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
         location = "Japan West";
         virtualMachineSize = "Standard_A0";
         storageAccountType = "Standard_LRS";
-        storageAccountNameReferenceType = "new";
+        storageAccount = new NewStorageAccount(null);
         osDiskSize = 0;
         maxVirtualMachinesLimit = 0;
         // no limit, as before templates defaulted to 10
@@ -124,16 +125,17 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
         return (T) this;
     }
 
-    public T withNewStorageAccount(String storageAccountName) {
-        this.storageAccountNameReferenceType = "new";
-        this.newStorageAccountName = storageAccountName;
+    public T withStorageAccount(AzureStorageAccount storageAccount) {
+        this.storageAccount = storageAccount;
         return (T) this;
     }
 
+    public T withNewStorageAccount(String storageAccountName) {
+        return withStorageAccount(new NewStorageAccount(storageAccountName));
+    }
+
     public T withExistingStorageAccount(String storageAccountName) {
-        this.storageAccountNameReferenceType = "existing";
-        this.existingStorageAccountName = storageAccountName;
-        return (T) this;
+        return withStorageAccount(new ExistingStorageAccount(storageAccountName));
     }
 
     public T withOSDiskStorageAccountType(String osDiskStorageAccountType) {
@@ -266,8 +268,8 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
         return storageAccountType;
     }
 
-    public String getStorageAccountNameReferenceType() {
-        return storageAccountNameReferenceType;
+    public AzureStorageAccount getStorageAccount() {
+        return storageAccount;
     }
 
     public String getOSDiskStorageAccountType() {
@@ -292,14 +294,6 @@ public class AzureVMTemplateFluent<T extends AzureVMTemplateFluent<T>> {
 
     public int getOsDiskSize() {
         return osDiskSize;
-    }
-
-    public String getNewStorageAccountName() {
-        return newStorageAccountName;
-    }
-
-    public String getExistingStorageAccountName() {
-        return existingStorageAccountName;
     }
 
     public AzureVMCloudBaseRetentionStrategy getRetentionStrategy() {

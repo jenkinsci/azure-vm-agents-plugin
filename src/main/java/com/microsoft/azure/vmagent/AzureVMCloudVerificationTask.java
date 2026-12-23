@@ -171,7 +171,7 @@ public final class AzureVMCloudVerificationTask extends AsyncPeriodicWork {
         // Check the sub and off we go
         String result = cloud.getServiceDelegate().getVerifier().verifyConfiguration(
                 cloud.getResourceGroupName(),
-                Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(cloud.getResourceGroupReferenceType()),
+                !cloud.isNewResourceGroup(),
                 Integer.toString(cloud.getDeploymentTimeout()));
         if (!Constants.OP_SUCCESS.equals(result)) {
             // nothing is provisioned until this is fixed, so it is worth a warning

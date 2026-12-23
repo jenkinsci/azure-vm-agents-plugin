@@ -384,7 +384,8 @@ class IntegrationTest {
         when(cloudMock.getCloudName()).thenReturn("testCloud");
         when(cloudMock.getCloudTags()).thenReturn(testEnv.customTags);
         when(templateMock.getResourceGroupName()).thenReturn(testEnv.azureResourceGroup);
-        when(templateMock.getResourceGroupReferenceType()).thenReturn(testEnv.azureResourceGroupReferenceType);
+        when(templateMock.isNewResourceGroup()).thenReturn(
+                Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW.equals(testEnv.azureResourceGroupReferenceType));
         when(templateMock.getStorageAccountName()).thenReturn(testEnv.azureStorageAccountName);
         when(templateMock.getLocation()).thenReturn(testEnv.azureLocation);
         when(templateMock.getAvailabilityType()).thenReturn(new AvailabilitySet(testEnv.availabilitySet));
