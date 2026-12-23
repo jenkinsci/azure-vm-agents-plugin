@@ -132,7 +132,8 @@
   align-items: center;
   gap: var(--jenkins-border-width);
   margin-left: auto;
-  align-self: center;
+  /* at the top, level with the handle and the icon */
+  align-self: flex-start;
 
   .jenkins-button {
     padding: 0;
