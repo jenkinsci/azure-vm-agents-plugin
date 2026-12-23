@@ -45,7 +45,9 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
 
   function sync() {
     const selected = imageSelect.options[imageSelect.selectedIndex];
-    const builtIn = selected != null && selected.textContent.trim() === image.dataset.builtIn;
+    // a scale set has its own image, so the image chosen here, built-in by default, decides nothing
+    const builtIn =
+      !usesScaleSet(form) && selected != null && selected.textContent.trim() === image.dataset.builtIn;
     // the block of an image type is only rendered once it is selected
     const builtInImage = image.querySelector(".azure-vm-built-in-image select");
     if (builtIn && builtInImage && builtInImage.value) {
@@ -86,6 +88,33 @@ Behaviour.specify(".azure-vm-operating-system", "azure-vm-operating-system", 0, 
     launcherSelect.addEventListener("change", sync);
   }
   image.addEventListener("azure-vm-built-in-image-rendered", sync);
+  form.addEventListener("azure-vm-scale-set-changed", sync);
+  sync();
+});
+
+function usesScaleSet(form) {
+  const checkbox = form.querySelector(".azure-vm-scale-set input.optional-block-control");
+  return checkbox != null && checkbox.checked;
+}
+
+/*
+ * Hides the settings that describe the virtual machines while the template uses a scale set, which describes
+ * them instead.
+ */
+Behaviour.specify(".azure-vm-scale-set input.optional-block-control", "azure-vm-scale-set", 0, function (checkbox) {
+  const form = checkbox.closest("form");
+  if (!form) {
+    return;
+  }
+
+  function sync() {
+    form.querySelectorAll(".azure-vm-not-for-scale-set").forEach((section) => {
+      section.hidden = checkbox.checked;
+    });
+    form.dispatchEvent(new Event("azure-vm-scale-set-changed"));
+  }
+
+  checkbox.addEventListener("change", sync);
   sync();
 });
 

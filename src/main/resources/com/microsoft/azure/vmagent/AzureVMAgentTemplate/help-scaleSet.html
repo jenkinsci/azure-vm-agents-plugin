@@ -1,0 +1,37 @@
+<div>
+  <p>
+    Take the agents of this template from an existing virtual machine scale set in <em>Uniform</em>
+    orchestration mode, instead of creating a virtual machine for each agent. Scale set extensions, such as the
+    Azure Monitor agent, then apply to the agents.
+  </p>
+  <p>
+    Create the scale set in Azure first, with the image, size, network and extensions the agents need. Disable
+    overprovisioning and don't use autoscale on it: the plugin manages its capacity. The plugin's Azure credentials
+    need to be able to read and change it.
+  </p>
+  <p>What the plugin does with the scale set:</p>
+  <ul>
+    <li>
+      For new agents, it increases the capacity of the scale set and makes an agent of each instance it added,
+      named after the instance: the scale set name, an underscore and the instance ID.
+    </li>
+    <li>
+      With the SSH launch method, it connects to the private IP address of the instance with the admin
+      credentials of the template, so the image needs that user and SSH.
+    </li>
+    <li>
+      With the inbound launch method, it runs the init script of the template on the instance with Run Command,
+      with the Jenkins URL, the agent name and the agent secret as its arguments, as for other inbound agents.
+      The secret is not put in the scale set model.
+    </li>
+    <li>
+      When an agent is deleted, it deletes the agent's instance from the scale set. It also deletes instances it
+      added that have no agent, for example after Jenkins stopped while provisioning. It doesn't delete other
+      instances or the scale set.
+    </li>
+  </ul>
+  <p>
+    The image, operating system, virtual machine, storage, networking and identity settings of the template are
+    not used. Stopping idle agents is not supported: idle agents are deleted instead.
+  </p>
+</div>

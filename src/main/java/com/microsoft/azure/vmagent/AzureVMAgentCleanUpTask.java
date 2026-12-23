@@ -25,6 +25,7 @@ import com.microsoft.azure.vmagent.retry.DefaultRetryStrategy;
 import com.microsoft.azure.vmagent.retry.NoRetryStrategy;
 import com.microsoft.azure.vmagent.retry.RetryStrategy;
 import com.microsoft.azure.vmagent.retry.RetryTask;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -472,10 +473,12 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                         break;
                     }
                 }
-                // we're not removing storage accounts of networks - someone else might be using them
+                // we're not removing storage accounts of networks - someone else might be using them;
+                // nor scale sets, which are created outside the plugin, the plugin only deletes instances it added
                 if (shouldSkipDeletion
                         || StringUtils.containsIgnoreCase(resource.type(), "StorageAccounts")
-                        || StringUtils.containsIgnoreCase(resource.type(), "virtualNetworks")) {
+                        || StringUtils.containsIgnoreCase(resource.type(), "virtualNetworks")
+                        || StringUtils.containsIgnoreCase(resource.type(), "virtualMachineScaleSets")) {
                     continue;
                 }
                 resourcesMarkedForDeletion.add(resource);
@@ -721,6 +724,20 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         LOGGER.log(getNormalLoggingLevel(), "Completed");
     }
 
+    /**
+     * Deletes the scale set instances the plugin added that have no agent, such as when Jenkins stopped while
+     * provisioning them, and forgets the instances that no longer exist.
+     */
+    void cleanScaleSetInstances() {
+        Jenkins jenkins = Jenkins.getInstanceOrNull();
+        if (jenkins == null) {
+            return;
+        }
+        ScaleSetAgents.cleanUp(jenkins.clouds.getAll(AzureVMCloud.class),
+                ScaleSetAgents.attachedInstances(jenkins.getNodes()), ScaleSetInstanceRegistry.get(),
+                System.currentTimeMillis());
+    }
+
     public void cleanCloudStatistics() {
         Jenkins jenkins = Jenkins.get();
         LOGGER.log(getNormalLoggingLevel(), "Beginning");
@@ -767,6 +784,8 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         cleanDeployments();
 
         cleanLeakedResources();
+
+        cleanScaleSetInstances();
 
         cleanCloudStatistics();
     }

@@ -88,6 +88,23 @@ class AgentStateAfterRestartTest {
     }
 
     @Test
+    void anAgentWhoseInitScriptARestartCutShortIsDeleted(JenkinsRule j) throws Exception {
+        AzureVMAgent agent = agent(j);
+        // what provisioning a scale set agent does while its init script runs
+        agent.blockCleanUpAction();
+        agent.setInitializing(true);
+
+        AzureVMAgent reloaded = restart(j);
+
+        assertThat(reloaded.isRetired(), is(true));
+        assertThat(reloaded.getCleanUpAction(), is(CleanUpAction.DELETE));
+
+        // and one whose script finished is kept
+        agent.setInitializing(false);
+        assertThat(restart(j).isRetired(), is(false));
+    }
+
+    @Test
     void aBlockedCleanUpIsNotKeptAfterARestart(JenkinsRule j) throws Exception {
         AzureVMAgent agent = agent(j);
         // what the idle timeout does: block the clean up while the VM is stopped, which saves the agent

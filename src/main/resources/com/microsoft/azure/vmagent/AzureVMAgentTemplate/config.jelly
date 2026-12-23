@@ -33,10 +33,21 @@
       <f:number min="0"/>
     </f:entry>
 
+    <f:entry title="${%Maximum_Deployment_Size}" field="maximumDeploymentSize">
+      <f:number default="10"/>
+    </f:entry>
+
+  </f:section>
+
+  <f:section title="${%Scale_Set}" icon="symbol-duplicate" description="${%Scale_Set_description}">
+    <div class="azure-vm-scale-set">
+      <f:optionalProperty title="${%Use_Uniform_Scale_Set}" field="scaleSet"/>
+    </div>
   </f:section>
 
   <f:section title="${%Image_Configuration}" icon="symbol-cube">
-    <div class="azure-vm-image" data-built-in="${descriptor.builtInImageDisplayName}">
+    <!-- not used with a scale set, which has the image -->
+    <div class="azure-vm-image azure-vm-not-for-scale-set" data-built-in="${descriptor.builtInImageDisplayName}">
       <f:dropdownDescriptorSelector title="${%Image_Source}" field="image" default="${descriptor.defaultImage}"/>
     </div>
     <!-- built-in images are always launched over SSH -->
@@ -46,6 +57,8 @@
     </div>
   </f:section>
 
+  <!-- these sections describe the virtual machines, which a scale set describes instead -->
+  <div class="azure-vm-not-for-scale-set">
   <f:section title="${%Operating_System}" icon="symbol-computer">
     <div class="azure-vm-operating-system" data-windows-images="${descriptor.windowsBuiltInImages}">
       <f:dropdownDescriptorSelector
@@ -86,10 +99,6 @@
 
     <f:entry title="${%Use_Uppercase_Computer_Name}" field="useUppercaseComputerName">
       <f:checkbox/>
-    </f:entry>
-
-    <f:entry title="${%Maximum_Deployment_Size}" field="maximumDeploymentSize">
-      <f:number default="10"/>
     </f:entry>
 
     <f:entry title="${%Custom_Tag}" field="tags">
@@ -186,6 +195,7 @@
       </f:entry>
     </f:optionalBlock>
   </f:section>
+  </div>
 
   <f:section title="${%Agent_Connection}" icon="symbol-key">
     <f:entry title="${%Admin_Credentials}" field="credentialsId"

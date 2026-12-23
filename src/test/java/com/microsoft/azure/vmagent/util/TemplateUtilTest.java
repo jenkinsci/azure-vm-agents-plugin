@@ -144,4 +144,27 @@ class TemplateUtilTest {
         saved.setInitScript(null);
         assertThat(TemplateUtil.checkSame(stored, saved), is(true));
     }
+
+    @Test
+    void aStoppedVMIsNotStartedAgainForAScaleSetTemplate(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate standalone = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        AzureVMAgentTemplate scaleSet = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        scaleSet.setScaleSet(new com.microsoft.azure.vmagent.scaleset.UniformScaleSet("agents"));
+
+        assertThat(TemplateUtil.canStartAgainFor(standalone, scaleSet), is(false));
+        assertThat(TemplateUtil.canStartAgainFor(null, scaleSet), is(false));
+        assertThat(TemplateUtil.canStartAgainFor(standalone, standalone), is(true));
+    }
+
+    @Test
+    void aScaleSetWhoseInitScriptRunsAsAnotherUserIsNotTheSame(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate stored = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        stored.setScaleSet(new com.microsoft.azure.vmagent.scaleset.UniformScaleSet("agents"));
+        AzureVMAgentTemplate saved = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        saved.setScaleSet(new com.microsoft.azure.vmagent.scaleset.UniformScaleSet("agents"));
+        assertThat(TemplateUtil.checkSame(stored, saved), is(true));
+
+        saved.getScaleSet().setExecuteInitScriptAsRoot(false);
+        assertThat(TemplateUtil.checkSame(stored, saved), is(false));
+    }
 }

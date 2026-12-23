@@ -38,6 +38,9 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
 import com.microsoft.azure.vmagent.util.*;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
@@ -149,7 +152,7 @@ public final class AzureVMManagementServiceDelegate {
             // fetched before deploying anything, so that a script that can't be fetched doesn't cost a deployment
             final String agentInitScript;
             if (InitScriptFetcher.isFetched(template)) {
-                String fetched = InitScriptFetcher.sourceScript(template);
+                String fetched = InitScriptFetcher.templateScript(template);
                 verifyFetchedScript(template, fetched);
                 agentInitScript = InitScriptFetcher.forAgent(template, fetched);
             } else {
@@ -503,6 +506,10 @@ public final class AzureVMManagementServiceDelegate {
      */
     public void setVirtualMachineDetails(
             AzureVMAgent azureAgent, AzureVMAgentTemplate template) throws AzureCloudException {
+        if (azureAgent.getScaleSetInstance() != null) {
+            ScaleSetAgents.setDetails(azureAgent, getScaleSets().details(azureAgent.getScaleSetInstance()));
+            return;
+        }
 
         VirtualMachine vm =
                 azureClient.virtualMachines().getByResourceGroup(template.getResourceGroupName(), azureAgent.getNodeName());
@@ -544,6 +551,9 @@ public final class AzureVMManagementServiceDelegate {
             throw AzureCloudException.create(e);
         }
 
+        if (azureAgent.getScaleSetInstance() != null) {
+            throw AzureCloudException.create("A public IP cannot be attached to an agent on a scale set instance");
+        }
         LOGGER.log(Level.INFO, "Trying to attach a public IP to the agent {0}", azureAgent.getNodeName());
         if (vm != null) {
             //check if the VM already has a public IP
@@ -609,7 +619,11 @@ public final class AzureVMManagementServiceDelegate {
     public static boolean virtualMachineExists(AzureVMAgent agent) {
         try {
             AzureVMManagementServiceDelegate delegate = agent.getServiceDelegate();
-            if (delegate != null) {
+            ScaleSetInstance instance = agent.getScaleSetInstance();
+            if (delegate != null && instance != null) {
+                // like a VM, an error other than not found is thrown rather than taken for a deleted instance
+                return delegate.getScaleSets().exists(instance);
+            } else if (delegate != null) {
                 return delegate.virtualMachineExists(agent.getNodeName(), agent.getResourceGroupName());
             } else {
                 return false;
@@ -823,9 +837,29 @@ public final class AzureVMManagementServiceDelegate {
      *
      */
     public boolean isVMAliveOrHealthy(AzureVMAgent agent) throws AzureCloudException {
-        VMStatus status = getVirtualMachineStatus(agent.getNodeName(), agent.getResourceGroupName());
         // Change to 20 minutes. It takes around 10 minutes in A0.
         final int maxRetryCount = 120;
+        ScaleSetInstance instance = agent.getScaleSetInstance();
+        if (instance != null) {
+            // a new instance can still be updated by its extensions, or starting
+            try {
+                for (int retry = 0;; retry++) {
+                    ScaleSetService.InstanceState state = getScaleSets().state(instance);
+                    if (state != ScaleSetService.InstanceState.CHANGING || retry == maxRetryCount) {
+                        return state == ScaleSetService.InstanceState.RUNNING;
+                    }
+                    LOGGER.log(Level.FINE, "Scale set instance {0} is still changing, waiting", instance);
+                    final int waitSeconds = 10;
+                    Thread.sleep(TimeUnit.SECONDS.toMillis(waitSeconds));
+                }
+            } catch (RuntimeException e) {
+                throw AzureCloudException.create(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw AzureCloudException.create(e);
+            }
+        }
+        VMStatus status = getVirtualMachineStatus(agent.getNodeName(), agent.getResourceGroupName());
         int currentRetryCount = 0;
         //When launching Windows via SSH, this function will be executed before extension done.
         //Thus status will be "Updating".
@@ -900,6 +934,11 @@ public final class AzureVMManagementServiceDelegate {
      * @throws AzureCloudException if it couldn't be stopped
      */
     public void shutdownVirtualMachine(AzureVMAgent agent) throws AzureCloudException {
+        if (agent.getScaleSetInstance() != null) {
+            LOGGER.log(Level.WARNING, "Agent {0} is on a scale set instance, which is not stopped",
+                    agent.getNodeName());
+            return;
+        }
         LOGGER.log(Level.INFO, "shutdown called for {0}",
                 agent.getNodeName());
 
@@ -917,7 +956,12 @@ public final class AzureVMManagementServiceDelegate {
      */
     public static void terminateVirtualMachine(AzureVMAgent agent) throws AzureCloudException {
         AzureVMManagementServiceDelegate delegate = agent.getServiceDelegate();
-        if (delegate != null) {
+        ScaleSetInstance instance = agent.getScaleSetInstance();
+        if (delegate != null && instance != null) {
+            // only the agent's instance is deleted, the scale set and its other instances stay
+            delegate.getScaleSets().deleteInstance(instance);
+            ScaleSetInstanceRegistry.get().unregister(instance);
+        } else if (delegate != null) {
             delegate.terminateVirtualMachine(agent.getNodeName(), agent.getResourceGroupName());
         }
     }
@@ -1048,6 +1092,13 @@ public final class AzureVMManagementServiceDelegate {
      */
     public TemplateVerifier getVerifier() {
         return new TemplateVerifier(azureClient, azureCredentialsId);
+    }
+
+    /**
+     * The instances of existing Uniform scale sets in this subscription.
+     */
+    public ScaleSetService getScaleSets() {
+        return new ScaleSetService(azureClient);
     }
 
     /**

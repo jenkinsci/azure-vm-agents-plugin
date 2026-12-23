@@ -85,11 +85,14 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
         // The number of ms it's been idle must be greater than the current idle time.
         canRecycle &= idleTerminationMillis < (System.currentTimeMillis() - agentNode.getIdleStartMilliseconds());
 
-        if (agentNode.getNode() == null) {
+        final AzureVMAgent agent = agentNode.getNode();
+        if (agent == null) {
             return 1;
         }
-
-        final AzureVMAgent agent = agentNode.getNode();
+        // a new agent is kept while it is provisioned, such as while its init script runs
+        if (AzureVMCloud.isProvisioning(agent)) {
+            return 1;
+        }
 
         // an agent a user took offline is kept for them, as the cleanup task does
         if (maxAgeHours > 0 && agentNode.isAcceptingTasks() && !agentNode.isSetOfflineByUser()
@@ -104,6 +107,10 @@ public class AzureVMCloudRetensionStrategy extends AzureVMCloudBaseRetentionStra
 
         if (canRecycle) {
             canRecycle = keepsScheduledMinimum(agentNode, agent);
+        }
+
+        if (!canRecycle && takeOfflineIfRetired(agentNode)) {
+            return 1;
         }
 
         if (canRecycle) {

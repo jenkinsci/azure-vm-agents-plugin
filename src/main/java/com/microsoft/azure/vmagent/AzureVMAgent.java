@@ -19,6 +19,7 @@ import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
 import com.microsoft.azure.util.AzureCredentials;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.remote.AzureVMAgentSSHLauncher;
+import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
@@ -146,12 +147,22 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     /** Whether the agent has accepted its maximum number of builds, so that it is deleted rather than reused. */
     private boolean retired;
 
+    /**
+     * Whether the init script of the agent's scale set instance is running, which checks that the agent can take
+     * builds; still set when the agent is loaded if a restart cut the script short.
+     */
+    private boolean initializing;
+
     /** Whether the launcher reported its last failure to launch the agent to the template itself. */
     private transient volatile boolean launchFailureReported;
 
     private final AzureVMAgentTemplate template;
 
     private long creationTime;
+
+    /** The scale set instance the agent runs on, null for an agent on a virtual machine of its own. */
+    @CheckForNull
+    private ScaleSetInstance scaleSetInstance;
 
     @DataBoundConstructor
     public AzureVMAgent(
@@ -457,6 +468,14 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
             // deletes idle agents; a retired one is still deleted
             setCleanUpAction(eligibleForReuse ? CleanUpAction.SHUTDOWN : CleanUpAction.DEFAULT);
         }
+        // the init script's result was never checked, so the agent takes no builds and is deleted
+        if (initializing) {
+            initializing = false;
+            retired = true;
+            eligibleForReuse = false;
+            setCleanUpAction(CleanUpAction.DELETE);
+            setCleanUpReason(Messages._Agent_Initialization_Interrupted());
+        }
         return super.readResolve();
     }
 
@@ -475,6 +494,10 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     public void setCleanUpAction(CleanUpAction action, Localizable reason) {
         if (action != CleanUpAction.DELETE && action != CleanUpAction.SHUTDOWN) {
             throw new IllegalStateException("Only use this method to set explicit cleanup operations");
+        }
+        if (action == CleanUpAction.SHUTDOWN && scaleSetInstance != null) {
+            // stopping is not supported for the instances of scale sets, they are deleted instead
+            action = CleanUpAction.DELETE;
         }
         AzureVMComputer computer = (AzureVMComputer) this.toComputer();
         if (computer != null) {
@@ -499,7 +522,8 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     }
 
     public boolean isShutdownOnIdle() {
-        return shutdownOnIdle;
+        // the instance of a stopped agent would still take a place in its scale set, so it is deleted instead
+        return shutdownOnIdle && scaleSetInstance == null;
     }
 
     public void setShutdownOnIdle(boolean shutdownOnIdle) {
@@ -515,6 +539,21 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         uses++;
         saveQuietly();
         return uses;
+    }
+
+    public boolean isInitializing() {
+        return initializing;
+    }
+
+    /**
+     * Saves the agent when it is in Jenkins, so that an agent whose init script a restart cut short is deleted.
+     */
+    public void setInitializing(boolean initializing) {
+        this.initializing = initializing;
+        Jenkins jenkins = Jenkins.getInstanceOrNull();
+        if (jenkins != null && jenkins.getNode(getNodeName()) == this) {
+            saveQuietly();
+        }
     }
 
     /**
@@ -658,6 +697,19 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         return creationTime;
     }
 
+    /**
+     * @return the instance of a Uniform scale set the agent runs on, or null for an agent on a virtual machine of
+     *     its own
+     */
+    @CheckForNull
+    public ScaleSetInstance getScaleSetInstance() {
+        return scaleSetInstance;
+    }
+
+    public void setScaleSetInstance(@CheckForNull ScaleSetInstance scaleSetInstance) {
+        this.scaleSetInstance = scaleSetInstance;
+    }
+
     @Override
     protected void _terminate(TaskListener arg0) throws IOException, InterruptedException {
         //TODO: Check when this method is getting called and code accordingly
@@ -705,6 +757,16 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         // a stopped agent being started again blocks its clean up while it holds this lock, see AzureVMCloud
         if (AzureVMCloud.isStarting(this)) {
             LOGGER.log(Level.INFO, "Agent {0} is being started again, not shutting it down", getDisplayName());
+            return;
+        }
+        if (scaleSetInstance != null) {
+            // stopping is not supported for the instances of scale sets, they are deleted instead
+            try {
+                deprovision(reason);
+            } catch (Exception e) {
+                LOGGER.log(Level.WARNING, "Could not delete agent " + getNodeName() + " instead of stopping it", e);
+                setCleanUpAction(CleanUpAction.DELETE, reason);
+            }
             return;
         }
         if (isEligibleForReuse()) {

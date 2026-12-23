@@ -1077,6 +1077,21 @@ public class AzureVMCloud extends Cloud {
             List<PlannedNode> plannedNodes,
             final AzureVMAgentTemplate template,
             final boolean isProvisionOutside) {
+        if (template.getScaleSet() != null) {
+            new ScaleSetProvisioner(this, template).provision(numberOfNewAgents, plannedNodes, isProvisionOutside);
+        } else {
+            provisionDeployment(numberOfNewAgents, plannedNodes, template, isProvisionOutside);
+        }
+    }
+
+    /**
+     * Deploys virtual machines for new agents of a template that describes the virtual machines.
+     */
+    private void provisionDeployment(
+            final int numberOfNewAgents,
+            List<PlannedNode> plannedNodes,
+            final AzureVMAgentTemplate template,
+            final boolean isProvisionOutside) {
         Callable<AzureVMDeploymentInfo> callableTask = new Callable<AzureVMDeploymentInfo>() {
             @Override
             public AzureVMDeploymentInfo call() throws AzureCloudException {
@@ -1297,7 +1312,7 @@ public class AzureVMCloud extends Cloud {
      * @param agent Node to wait for
      * @throws AzureCloudException If the wait time expires or other exception happens
      */
-    private void waitUntilJNLPNodeIsOnline(final AzureVMAgent agent) throws AzureCloudException {
+    void waitUntilJNLPNodeIsOnline(final AzureVMAgent agent) throws AzureCloudException {
         LOGGER.log(Level.INFO, "Azure Cloud: waitUntilOnline: for agent {0}", agent.getDisplayName());
         Callable<String> callableTask = new Callable<String>() {
 
@@ -1367,7 +1382,8 @@ public class AzureVMCloud extends Cloud {
      * @return whether the new agent is being launched, or its failure to launch handled
      */
     static boolean isProvisioning(AzureVMAgent agent) {
-        return PROVISIONING_AGENTS.contains(agent.getNodeName());
+        String name = agent.getNodeName();
+        return name != null && PROVISIONING_AGENTS.contains(name);
     }
 
     private Object getLockForAgent(AzureVMAgent agent) {

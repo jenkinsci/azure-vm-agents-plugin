@@ -1,0 +1,20 @@
+- azureVM:
+    azureCredentialsId: "azure-cred"
+    name: "azure"
+    vmTemplates:
+    - credentialsId: "admin-cred"
+      image:
+        builtIn:
+          name: "Ubuntu 26.04 LTS"
+      initScript:
+        inline:
+          script: "echo start"
+      labels: "linux"
+      launcher: "inbound"
+      scaleSet:
+        name: "agents-vmss"
+        resourceGroup: "vmss-rg"
+      storageAccount:
+        new:
+          name: "jnzijxkc6az1fr6ii0gfnuqq"
+      templateName: "vmss"

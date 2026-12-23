@@ -1,0 +1,16 @@
+jenkins:
+  clouds:
+    - azureVM:
+        name: "azure"
+        azureCredentialsId: "azure-cred"
+        vmTemplates:
+          - templateName: "vmss"
+            labels: "linux"
+            credentialsId: "admin-cred"
+            launcher: "inbound"
+            initScript:
+              inline:
+                script: "echo start"
+            scaleSet:
+              name: "agents-vmss"
+              resourceGroup: "vmss-rg"

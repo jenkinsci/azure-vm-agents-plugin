@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
+import hudson.slaves.OfflineCause;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -110,5 +111,36 @@ class MaxAgeTest {
         when(computer.isIdle()).thenReturn(true);
         AzureVMAgentCleanUpTask.cleanUpTask(agent, java.util.logging.Level.FINE).call();
         verify(agent).shutdownAndBlockCleanUp(any());
+    }
+
+    @Test
+    void anIdleRetiredAgentIsTakenOfflineForTheCleanUpWhenIdleAgentsAreKept() {
+        AzureVMComputer computer = busyComputer(2);
+        when(computer.isIdle()).thenReturn(true);
+        when(computer.isOnline()).thenReturn(true);
+        // such as one whose init script a restart cut short, which connected again
+        when(computer.getNode().isRetired()).thenReturn(true);
+
+        new AzureVMCloudRetensionStrategy(0).check(computer, mock(ExecutionEngine.class));
+
+        verify(computer).setTemporaryOfflineCause(any(OfflineCause.IdleOfflineCause.class));
+    }
+
+    @Test
+    void anIdleRetiredAgentIsTakenOfflineForTheCleanUpByTheOtherStrategiesToo() {
+        AzureVMComputer once = busyComputer(2);
+        when(once.isIdle()).thenReturn(true);
+        when(once.isOnline()).thenReturn(true);
+        when(once.getNode().isRetired()).thenReturn(true);
+        AzureVMComputer pool = busyComputer(2);
+        when(pool.isIdle()).thenReturn(true);
+        when(pool.isOnline()).thenReturn(true);
+        when(pool.getNode().isRetired()).thenReturn(true);
+
+        new AzureVMCloudOnceRetentionStrategy().check(once);
+        new AzureVMCloudPoolRetentionStrategy(0, 1).check(pool);
+
+        verify(once).setTemporaryOfflineCause(any(OfflineCause.IdleOfflineCause.class));
+        verify(pool).setTemporaryOfflineCause(any(OfflineCause.IdleOfflineCause.class));
     }
 }

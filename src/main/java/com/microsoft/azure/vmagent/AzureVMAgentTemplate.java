@@ -24,6 +24,7 @@ import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.util.StorageAccountNames;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import com.jcraft.jsch.OpenSSHConfig;
@@ -47,6 +48,7 @@ import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.resources.AzureStorageAccount;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewStorageAccount;
+import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
 import com.microsoft.azure.vmagent.util.AzureClientHolder;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -76,11 +78,7 @@ import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import java.io.IOException;
 import java.io.Serializable;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -236,8 +234,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private static final String DEFAULT_JAVA_PATH = "java";
 
     private static final int DEFAULT_MAXIMUM_DEPLOYMENT_SIZE = 10;
-
-    private static final int GEN_STORAGE_ACCOUNT_UID_LENGTH = 22;
 
     // General Configuration
     private final String templateName;
@@ -427,6 +423,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private int maxVirtualMachinesLimit;
 
+    private UniformScaleSet scaleSet; // agents are instances of it, instead of VMs the template describes
+
+    private transient AzureComputerLauncher configuredLauncher; // the launcher set, before a built-in image's
+
     @SuppressFBWarnings(value = "SE_BAD_FIELD", justification = "They are serializable in practice")
     private DescribableList<NodeProperty<?>, NodePropertyDescriptor> nodeProperties =
             new DescribableList<>(Saveable.NOOP);
@@ -502,7 +502,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * A built-in image decides the operating system, and is launched over SSH.
      */
     private void followBuiltInImage() {
-        if (!isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
+        if (!isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC) || scaleSet != null) {
             return;
         }
         String imageOsType = getOsType();
@@ -572,6 +572,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @DataBoundSetter
     public void setLauncher(AzureComputerLauncher launcher) {
         this.launcher = launcher == null ? new AzureSSHLauncher() : launcher;
+        this.configuredLauncher = this.launcher;
         followBuiltInImage();
     }
 
@@ -632,6 +633,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     public @NonNull String getUrl() {
         return "template/" + Util.rawEncode(templateName) + "/";
+    }
+
+    @CheckForNull public UniformScaleSet getScaleSet() {
+        return scaleSet;
+    }
+
+    /** The scale set has the image, so a built-in image, which is not used, does not decide the launcher. */
+    @DataBoundSetter public void setScaleSet(UniformScaleSet scaleSet) {
+        this.scaleSet = scaleSet;
+        if (scaleSet != null && configuredLauncher != null) {
+            launcher = configuredLauncher;
+        }
     }
 
     public int getMaxVirtualMachinesLimit() {
@@ -1646,6 +1659,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * @throws Exception On Error
      */
     public List<String> verifyTemplate() throws Exception {
+        if (scaleSet != null) {
+            return ScaleSetAgents.verify(this, getServiceDelegate(), getResourceGroupName());
+        }
         return getServiceDelegate().getVerifier().verifyTemplate(
                 templateName,
                 labels,
@@ -2141,6 +2157,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return FormValidation.error(result);
             }
 
+            // the storage and identity settings aren't used for a scale set's agents
+            if (template.getScaleSet() != null) {
+                return ScaleSetAgents.verifyForm(template, delegate, cloud.getResourceGroupName());
+            }
             if (template.isUseEntraIdForStorageAccount() && StringUtils.isBlank(template.getUamiID())) {
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
@@ -2189,28 +2209,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         getServiceDelegate().setVirtualMachineDetails(agent, this);
     }
 
-    public static String generateUniqueStorageAccountName(String resourceGroupName,
-                                                          String templateName) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            if (null != templateName) {
-                md.update(templateName.getBytes(StandardCharsets.UTF_8));
-            }
-            if (null != resourceGroupName) {
-                md.update(resourceGroupName.getBytes(StandardCharsets.UTF_8));
-            }
-
-            String uid = Base64.getEncoder().encodeToString(md.digest());
-            uid = uid.substring(0, GEN_STORAGE_ACCOUNT_UID_LENGTH);
-            uid = uid.toLowerCase();
-            uid = uid.replaceAll("[^a-z0-9]", "a");
-            return "jn" + uid;
-        } catch (NoSuchAlgorithmException e) {
-            LOGGER.log(Level.WARNING,
-                    "Could not generate UID from the resource group name. "
-                            + "Will fallback on using the resource group name.",
-                    e);
-            return "";
-        }
+    public static String generateUniqueStorageAccountName(String resourceGroupName, String templateName) {
+        return StorageAccountNames.generate(resourceGroupName, templateName);
     }
 }

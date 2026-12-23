@@ -36,8 +36,9 @@ public class SpotEvictionListener extends ComputerListener {
      */
     static boolean mayBeEvicted(AzureVMComputer computer, OfflineCause cause) {
         AzureVMAgent agent = computer.getNode();
+        // the spot setting of a template is not used with a scale set, whose instances the clean up checks
         if (agent == null || agent.getTemplate() == null || !agent.getTemplate().isSpotInstance()
-                || agent.isCleanUpBlocked()) {
+                || agent.getScaleSetInstance() != null || agent.isCleanUpBlocked()) {
             return false;
         }
         // The cause is why the channel closed, so an agent a user had already taken offline is checked as well:

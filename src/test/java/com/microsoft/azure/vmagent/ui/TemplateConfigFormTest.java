@@ -11,7 +11,9 @@ import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudOnceRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudPoolRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
+import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
+import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
@@ -475,6 +477,60 @@ class TemplateConfigFormTest {
         template(j, "advanced-linux").setEphemeralOSDisk(new EphemeralOSDisk());
         submit(j, "advanced-linux");
         assertThat(template(j, "advanced-linux").getEphemeralOSDisk(), is(new EphemeralOSDisk()));
+    }
+
+    @Test
+    @LocalData
+    void scaleSetRoundTrip(JenkinsRule j) throws Exception {
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").getScaleSet(), nullValue());
+
+        UniformScaleSet scaleSet = new UniformScaleSet("agents-vmss");
+        scaleSet.setResourceGroup("vmss-rg");
+        scaleSet.setExecuteInitScriptAsRoot(false);
+        template(j, "advanced-linux").setScaleSet(scaleSet);
+        submit(j, "advanced-linux");
+        AzureVMAgentTemplate after = template(j, "advanced-linux");
+        assertThat(after.getScaleSet(), is(scaleSet));
+        assertThat(after.getScaleSet().isExecuteInitScriptAsRoot(), is(false));
+        assertThat(after.getLauncher(), instanceOf(AzureInboundLauncher.class));
+    }
+
+    @Test
+    @LocalData
+    void scaleSetHidesTheVirtualMachineSettingsButNotTheLaunchMethod(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("cloud/azure/template/basic-linux/");
+            HtmlElement launcher = page.querySelector(".azure-vm-launcher");
+            HtmlElement virtualMachine = page.querySelector("div.azure-vm-not-for-scale-set");
+            // built-in images are launched over SSH
+            assertThat(launcher.hasAttribute("hidden"), is(true));
+            assertThat(virtualMachine.hasAttribute("hidden"), is(false));
+
+            HtmlCheckBoxInput useScaleSet = page.querySelector(".azure-vm-scale-set input.optional-block-control");
+            useScaleSet.click();
+            wc.waitForBackgroundJavaScript(1000);
+            assertThat(virtualMachine.hasAttribute("hidden"), is(true));
+            assertThat(launcher.hasAttribute("hidden"), is(false));
+            // nor does the built-in image chosen for virtual machines: the scale set's image may be any system's,
+            // and need an init script
+            HtmlSelect os = page.querySelector(".azure-vm-operating-system select.dropdownList");
+            assertThat(os.isDisabled(), is(false));
+            assertThat(page.getFormByName("config").getAttribute("class"),
+                    not(containsString("azure-vm-template--built-in")));
+
+            HtmlForm form = page.getFormByName("config");
+            form.getInputByName("_.name").setValue("agents-vmss");
+            HtmlSelect launchMethod = page.querySelector(".azure-vm-launcher select.dropdownList");
+            launchMethod.setSelectedAttribute(
+                    launchMethod.getOptionByText("Launch agent by connecting it to the controller"), true);
+            j.submit(form);
+        }
+
+        // the built-in image, which is not used, does not make the agents of the scale set use SSH
+        AzureVMAgentTemplate after = template(j, "basic-linux");
+        assertThat(after.getScaleSet(), is(new UniformScaleSet("agents-vmss")));
+        assertThat(after.getLauncher(), instanceOf(AzureInboundLauncher.class));
     }
 
     @Test

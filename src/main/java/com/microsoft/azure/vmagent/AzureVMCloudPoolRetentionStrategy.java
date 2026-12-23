@@ -92,6 +92,14 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         if (agentNode == null) {
             return 1;
         }
+        // a new agent is kept while it is provisioned, such as while its init script runs
+        if (AzureVMCloud.isProvisioning(agentNode)) {
+            return 1;
+        }
+        // such as one whose init script a restart cut short, which the pool would otherwise keep
+        if (takeOfflineIfRetired(agentComputer)) {
+            return 1;
+        }
 
         final Cloud cloud = agentNode.getCloud();
         if (cloud == null) {
