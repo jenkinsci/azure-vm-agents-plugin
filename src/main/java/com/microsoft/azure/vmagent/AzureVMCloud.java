@@ -131,6 +131,9 @@ public class AzureVMCloud extends Cloud {
     // Current set of VM templates.
     // This list should not be accessed without copying it
     // or obtaining synchronization on vmTemplatesListLock
+    /** Held while the templates change, so that a template is replaced in one step. */
+    private static final Object TEMPLATES_LOCK = new Object();
+
     private List<AzureVMAgentTemplate> vmTemplates;
 
     @Deprecated
@@ -385,17 +388,23 @@ public class AzureVMCloud extends Cloud {
         for (AzureVMAgentTemplate newTemplate : newTemplates) {
             newTemplate.addAzureCloudReference(this);
         }
-        this.vmTemplates = new CopyOnWriteArrayList<>(newTemplates);
+        synchronized (TEMPLATES_LOCK) {
+            this.vmTemplates = new CopyOnWriteArrayList<>(newTemplates);
+        }
     }
 
     public void addTemplate(AzureVMAgentTemplate template) {
         template.addAzureCloudReference(this);
-        ensureVmTemplateList();
-        vmTemplates.add(template);
+        synchronized (TEMPLATES_LOCK) {
+            ensureVmTemplateList();
+            vmTemplates.add(template);
+        }
     }
 
     public void removeTemplate(AzureVMAgentTemplate t) {
-        this.vmTemplates.remove(t);
+        synchronized (TEMPLATES_LOCK) {
+            this.vmTemplates.remove(t);
+        }
     }
 
     /**
@@ -404,26 +413,26 @@ public class AzureVMCloud extends Cloud {
      *
      * @return whether it was replaced
      */
-    synchronized boolean replaceTemplate(AzureVMAgentTemplate old, AzureVMAgentTemplate replacement) {
-        ensureVmTemplateList();
-        boolean present = vmTemplates.stream().anyMatch(t -> t == old);
-        boolean nameTaken = vmTemplates.stream().anyMatch(t -> t != old
-                && replacement.getTemplateName().equals(t.getTemplateName()));
-        if (!present || nameTaken) {
-            return false;
-        }
-        replacement.addAzureCloudReference(this);
-        vmTemplates.set(indexOf(old), replacement);
-        return true;
-    }
-
-    private int indexOf(AzureVMAgentTemplate template) {
-        for (int i = 0; i < vmTemplates.size(); i++) {
-            if (vmTemplates.get(i) == template) {
-                return i;
+    boolean replaceTemplate(AzureVMAgentTemplate old, AzureVMAgentTemplate replacement) {
+        synchronized (TEMPLATES_LOCK) {
+            ensureVmTemplateList();
+            List<AzureVMAgentTemplate> templates = vmTemplates;
+            int index = -1;
+            for (int i = 0; i < templates.size(); i++) {
+                AzureVMAgentTemplate t = templates.get(i);
+                if (t == old) {
+                    index = i;
+                } else if (replacement.getTemplateName().equals(t.getTemplateName())) {
+                    return false;
+                }
             }
+            if (index < 0) {
+                return false;
+            }
+            replacement.addAzureCloudReference(this);
+            templates.set(index, replacement);
+            return true;
         }
-        return -1;
     }
 
     public List<AzureTagPair> getCloudTags() {
