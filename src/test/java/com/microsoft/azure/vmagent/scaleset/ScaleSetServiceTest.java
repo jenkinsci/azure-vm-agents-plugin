@@ -4,7 +4,9 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -409,11 +411,46 @@ class ScaleSetServiceTest {
         List<String> script = ScaleSetService.inboundStartScript(OperatingSystemTypes.WINDOWS, init,
                 "https://jenkins.example.com/", "it's", "abc123");
 
-        // with a BOM, for Windows PowerShell to read it as UTF-8
-        assertThat(decodedScript(script), is("\uFEFF" + init));
-        assertThat(script.get(script.size() - 2), is("& powershell.exe -ExecutionPolicy Unrestricted -File $script "
-                + "'https://jenkins.example.com/' 'it''s' 'abc123'"));
-        assertThat(script.get(script.size() - 1), is("Write-Output ('jenkins-init-script-exit=' + $LASTEXITCODE)"));
+        // with a BOM, for Windows PowerShell to read it as UTF-8, and the arguments in the file
+        assertThat(decodedScript(script),
+                is("\uFEFF& {\n" + init + "\n} 'https://jenkins.example.com/' 'it''s' 'abc123'\n"));
+        assertThat(String.join("\n", script), not(containsString("abc123")));
+        assertThat(script, hasItem("& powershell.exe -ExecutionPolicy Unrestricted -File $script"));
+        assertThat(script.get(script.size() - 1), is("Write-Output ('jenkins-init-script-exit=' + $rc)"));
+    }
+
+    @Test
+    void theWindowsStartScriptGivesTheInitScriptItsArguments() throws Exception {
+        java.io.File pwsh = java.util.stream.Stream.of("/snap/bin/pwsh", "/usr/bin/pwsh", "/usr/local/bin/pwsh")
+                .map(java.io.File::new).filter(java.io.File::canExecute).findFirst().orElse(null);
+        org.junit.jupiter.api.Assumptions.assumeTrue(pwsh != null, "needs PowerShell");
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("init-script");
+        try {
+            java.nio.file.Path out = dir.resolve("args.out");
+            String init = "param($url, $name)\n"
+                    + "Set-Content -NoNewline -Path '" + out + "' -Value ($url + '|' + $name + '|' + $args[0] + '|'"
+                    + " + (Split-Path -Leaf $PSScriptRoot))\nexit 3\n";
+            List<String> script = ScaleSetService.inboundStartScript(OperatingSystemTypes.WINDOWS, init,
+                    "https://jenkins.example.com/", "it's agents_3", "a$b c");
+            String start = String.join("\n", script).replace("& powershell.exe", "& '" + pwsh + "'");
+            ProcessBuilder builder = new ProcessBuilder(pwsh.getPath(), "-NoProfile", "-Command", start)
+                    .redirectErrorStream(true);
+            builder.environment().put("TEMP", dir.toString());
+            Process process = builder.start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            process.waitFor();
+
+            assertThat(output, java.nio.file.Files.readString(out),
+                    is("https://jenkins.example.com/|it's agents_3|a$b c|" + dir.getFileName()));
+            assertThat(output, containsString("jenkins-init-script-exit=3"));
+            // the file with the secret is gone
+            assertThat(java.nio.file.Files.exists(dir.resolve("jenkins-agent-init.ps1")), is(false));
+        } finally {
+            try (var files = java.nio.file.Files.walk(dir)) {
+                files.sorted(java.util.Comparator.reverseOrder()).map(java.nio.file.Path::toFile)
+                        .forEach(java.io.File::delete);
+            }
+        }
     }
 
     @Test

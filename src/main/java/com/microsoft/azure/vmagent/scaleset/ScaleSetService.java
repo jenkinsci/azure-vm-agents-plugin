@@ -533,15 +533,18 @@ public class ScaleSetService {
      * and runs it with the Jenkins URL, the agent's name and its secret as arguments, as the custom script extension
      * does for the agents of other templates.
      *
-     * <p>The init script is passed encoded, so that its content needs no quoting.
+     * <p>The init script is passed encoded, so that its content needs no quoting. The arguments are put in the file
+     * with it, which only administrators can read and which is deleted once the script has run, rather than on a
+     * command line, which other users can see. On Windows the script is run as a script block, which keeps
+     * {@code $args}, {@code param()}, {@code exit} and {@code $PSScriptRoot} working as in a script of its own.
      */
     public static List<String> inboundStartScript(OperatingSystemTypes osType, String initScript, String jenkinsUrl,
                                                   String agentName, String secret) {
         String text = initScript == null ? "" : initScript;
-        // the BOM makes Windows PowerShell read the script as UTF-8, as for the agents of other templates; on Linux
-        // the arguments are set in the script, which only root can read, rather than on its command line, which other
-        // users can see
-        String encoded = Base64.getEncoder().encodeToString((osType == OperatingSystemTypes.WINDOWS ? "\uFEFF" + text
+        // the BOM makes Windows PowerShell read the script as UTF-8, as for the agents of other templates
+        String encoded = Base64.getEncoder().encodeToString((osType == OperatingSystemTypes.WINDOWS
+                ? "\uFEFF& {\n" + text + "\n} " + powerShellQuote(jenkinsUrl) + " " + powerShellQuote(agentName) + " "
+                        + powerShellQuote(secret) + "\n"
                 : "set -- " + shellQuote(jenkinsUrl) + " " + shellQuote(agentName) + " " + shellQuote(secret) + "\n"
                         + text).getBytes(StandardCharsets.UTF_8));
         if (osType == OperatingSystemTypes.WINDOWS) {
@@ -549,9 +552,10 @@ public class ScaleSetService {
                     "$ErrorActionPreference = 'Stop'",
                     "$script = Join-Path $env:TEMP 'jenkins-agent-init.ps1'",
                     "[System.IO.File]::WriteAllBytes($script, [System.Convert]::FromBase64String('" + encoded + "'))",
-                    "& powershell.exe -ExecutionPolicy Unrestricted -File $script " + powerShellQuote(jenkinsUrl)
-                            + " " + powerShellQuote(agentName) + " " + powerShellQuote(secret),
-                    "Write-Output ('" + EXIT_MARKER + "' + $LASTEXITCODE)");
+                    "& powershell.exe -ExecutionPolicy Unrestricted -File $script",
+                    "$rc = $LASTEXITCODE",
+                    "Remove-Item -Force $script",
+                    "Write-Output ('" + EXIT_MARKER + "' + $rc)");
         }
         return List.of(
                 "set -e",
