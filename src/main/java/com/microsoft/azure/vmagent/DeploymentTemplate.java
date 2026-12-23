@@ -583,9 +583,13 @@ final class DeploymentTemplate {
      *
      * @see <a href="https://learn.microsoft.com/rest/api/compute/virtual-machines/create-or-update">the API</a>
      */
-    private void putIdentity(ObjectNode vm) {
+    private void putIdentity(ObjectNode vm) throws AzureCloudException {
         boolean system = template.isEnableMSI();
         String user = template.getUserAssignedIdentityId();
+        if (user == null && template.getUserAssignedIdentity() != null) {
+            // such as from configuration as code, which the form's check doesn't cover
+            throw AzureCloudException.create("The user assigned managed identity has no resource ID");
+        }
         if (!system && user == null) {
             return;
         }

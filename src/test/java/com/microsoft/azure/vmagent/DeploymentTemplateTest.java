@@ -558,6 +558,26 @@ class DeploymentTemplateTest {
     }
 
     @Test
+    void rejectsAUserAssignedIdentityWithoutAnId() {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        template.setUserAssignedIdentity(new UserAssignedIdentity(" "));
+        cloud.setVmTemplates(List.of(template));
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+        inputs.adminPassword = "not-used";
+
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.build(template, inputs));
+        assertThat(e.getMessage(), containsString("no resource ID"));
+    }
+
+    @Test
     void rejectsDisksThatSetTheirPerformanceInAZoneChosenByAzure() {
         AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
         AzureVMAgentTemplate template = new AzureVMAgentTemplate(

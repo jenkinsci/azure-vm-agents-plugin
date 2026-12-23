@@ -427,9 +427,10 @@ def migrate_security_type(template, new_map, name, log):
         replace_settings(template, SECURITY_SETTINGS, "securityType", None)
         return True
     trusted = is_true(template.get("trustedLaunch"))
-    if "confidentialVM" in template:
+    # JCasC skips a null or blank attribute, so only a mapping, empty or not, makes a confidential VM
+    if template.get("confidentialVM") is not None:
         confidential = template.get("confidentialVM")
-        if confidential is not None and not isinstance(confidential, dict):
+        if not isinstance(confidential, dict):
             log(f"{name}: confidentialVM is {confidential!r}, left unchanged: use securityType: confidentialVM")
             return False
         if trusted:
