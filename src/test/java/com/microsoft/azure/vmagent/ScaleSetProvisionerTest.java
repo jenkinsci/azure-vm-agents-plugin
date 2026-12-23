@@ -52,11 +52,8 @@ import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
 import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
 import hudson.slaves.JNLPLauncher;
-import hudson.slaves.NodeProvisioner.PlannedNode;
-    }
-
-    @Test
 import hudson.slaves.NodeProvisioner;
+import hudson.slaves.NodeProvisioner.PlannedNode;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
