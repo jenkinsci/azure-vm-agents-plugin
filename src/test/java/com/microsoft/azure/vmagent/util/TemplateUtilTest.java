@@ -84,6 +84,18 @@ class TemplateUtilTest {
         assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
     }
 
+    @Test
+    void aStoppedVMCantBeStartedAgainForATemplateThatEncryptsAtHostNow(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate deployedWith = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        AzureVMAgentTemplate template = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+
+        template.setEncryptionAtHost(true);
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
+        deployedWith.setEncryptionAtHost(true);
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+    }
+
     private static DataDisk ultraDisk(int iops) {
         DataDisk disk = new DataDisk(64);
         UltraDisk type = new UltraDisk();

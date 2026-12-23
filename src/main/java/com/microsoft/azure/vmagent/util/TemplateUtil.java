@@ -72,7 +72,10 @@ public final class TemplateUtil {
                 && dataDisks(deployedWith).equals(dataDisks(template))
                 && StringUtils.equalsIgnoreCase(
                         Util.fixEmptyAndTrim(deployedWith == null ? null : deployedWith.getDiskEncryptionSetId()),
-                        Util.fixEmptyAndTrim(template.getDiskEncryptionSetId()));
+                        Util.fixEmptyAndTrim(template.getDiskEncryptionSetId()))
+                // which decide how its OS disk is encrypted, and which starting it doesn't change
+                && (deployedWith != null && deployedWith.isEncryptionAtHost()) == template.isEncryptionAtHost()
+                && (deployedWith != null && deployedWith.hasEphemeralOSDisk()) == template.hasEphemeralOSDisk();
     }
 
     private static List<DataDisk> dataDisks(@CheckForNull AzureVMAgentTemplate template) {
