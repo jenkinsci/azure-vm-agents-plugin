@@ -1,6 +1,8 @@
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
+import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
 import hudson.model.Computer;
 import hudson.model.Executor;
@@ -150,6 +152,15 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
         return AgentSchedule.minimumAgents(currentSchedules(agent), ZonedDateTime.now());
     }
 
+    /**
+     * @return whether an agent that stops when idle needs stopping after Jenkins started: not if it is being
+     *     started or deleted, is to be deleted, or was saved as already stopped and reusable
+     */
+    static boolean needsShutdownAfterRestart(AzureVMAgent agent) {
+        return agent.getTemplate().isShutdownOnIdle() && !agent.isCleanUpBlocked() && !agent.isEligibleForReuse()
+                && !agent.isRetired() && agent.getCleanUpAction() != CleanUpAction.DELETE;
+    }
+
     public void resetShutdownVMStatus(final AzureVMAgent agent) {
         Computer computer = Jenkins.get().toComputer();
         if (computer != null
@@ -157,10 +168,15 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
             Computer.threadPoolForRemoting.submit(new Runnable() {
                 @Override
                 public void run() {
-                    if (agent.getTemplate().isShutdownOnIdle() && !agent.isCleanUpBlocked()) {
+                    if (needsShutdownAfterRestart(agent)) {
                         agent.setEligibleForReuse(false);
-                        agent.shutdown(agent.getCleanUpReason());
-                        agent.blockCleanUpAction();
+                        try {
+                            agent.shutdownAndBlockCleanUp(agent.getCleanUpReason());
+                        } catch (AzureCloudException e) {
+                            // left for the clean up, which shuts it down
+                            LOGGER.log(Level.WARNING, "Could not shut down " + agent.getNodeName()
+                                    + " after a restart", e);
+                        }
                     }
                 }
             });

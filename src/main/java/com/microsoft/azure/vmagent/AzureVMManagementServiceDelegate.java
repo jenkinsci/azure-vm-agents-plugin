@@ -848,15 +848,20 @@ public final class AzureVMManagementServiceDelegate {
      * Shutdowns Azure virtual machine.
      *
      */
-    public void shutdownVirtualMachine(AzureVMAgent agent) {
+    /**
+     * Stops and deallocates the agent's VM.
+     *
+     * @throws AzureCloudException if it couldn't be stopped
+     */
+    public void shutdownVirtualMachine(AzureVMAgent agent) throws AzureCloudException {
         LOGGER.log(Level.INFO, "shutdown called for {0}",
                 agent.getNodeName());
 
         try {
             azureClient.virtualMachines()
                     .getByResourceGroup(agent.getResourceGroupName(), agent.getNodeName()).deallocate();
-        } catch (Exception e) {
-            LOGGER.log(Level.WARNING, "Could not terminate or shutdown " + agent.getNodeName(), e);
+        } catch (RuntimeException e) {
+            throw AzureCloudException.create("Could not shut down " + agent.getNodeName(), e);
         }
     }
 

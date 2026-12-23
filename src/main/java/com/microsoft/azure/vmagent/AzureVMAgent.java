@@ -17,6 +17,7 @@ package com.microsoft.azure.vmagent;
 
 import com.azure.resourcemanager.compute.models.OperatingSystemTypes;
 import com.microsoft.azure.util.AzureCredentials;
+import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.remote.AzureVMAgentSSHLauncher;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -420,6 +421,8 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         if (retired) {
             return;
         }
+        CleanUpAction before = cleanUpAction;
+        Localizable reasonBefore = cleanUpReason;
         setCleanUpAction(CleanUpAction.DEFAULT);
         setCleanUpReason(null);
 
@@ -427,14 +430,31 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         if (computer != null) {
             computer.setTemporaryOfflineCause(null);
         }
+        // a reason left saved would bring the agent's last shutdown back after a restart
+        if (cleanUpAction != before || reasonBefore != null) {
+            saveQuietly();
+        }
     }
 
     /**
-     * Block any cleanup from happening.
+     * Block any cleanup from happening, while the agent is started or deleted. A block saved with other changes
+     * is dropped when the agent is loaded, so that an agent is not left blocked by a restart.
      */
     public void blockCleanUpAction() {
         setCleanUpAction(CleanUpAction.BLOCK);
         setCleanUpReason(null);
+    }
+
+    @Override
+    protected Object readResolve() {
+        // a block lasts only while the agent is started or deleted, which a restart interrupted; an agent that was
+        // being deleted is retired, so it is still deleted
+        if (cleanUpAction == CleanUpAction.BLOCK) {
+            // a stopped agent is kept to be started again, also one the post-build action stopped whose template
+            // deletes idle agents; a retired one is still deleted
+            setCleanUpAction(eligibleForReuse ? CleanUpAction.SHUTDOWN : CleanUpAction.DEFAULT);
+        }
+        return super.readResolve();
     }
 
     public boolean isCleanUpBlocked() {
@@ -454,8 +474,13 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
                 computer.setTemporaryOfflineCause(OfflineCause.create(reason));
             }
         }
+        CleanUpAction before = cleanUpAction;
+        Localizable reasonBefore = cleanUpReason;
         setCleanUpAction(action);
         setCleanUpReason(reason);
+        if (cleanUpAction != before || reason != reasonBefore) {
+            saveQuietly();
+        }
     }
 
     public String getJvmOptions() {
@@ -511,8 +536,15 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         return eligibleForReuse;
     }
 
+    /**
+     * Saves the agent when this changes, so that a stopped agent is still reused after a restart.
+     */
     public void setEligibleForReuse(boolean eligibleForReuse) {
+        boolean before = this.eligibleForReuse;
         this.eligibleForReuse = eligibleForReuse && !retired;
+        if (this.eligibleForReuse != before) {
+            saveQuietly();
+        }
     }
 
     public String getPublicDNSName() {
@@ -637,7 +669,33 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         return (AzureVMCloud) Jenkins.get().getCloud(cloudName);
     }
 
-    public synchronized void shutdown(Localizable reason) {
+    /**
+     * Shuts the agent down and then keeps it from the clean up, as the clean up does for an agent waiting to be
+     * stopped. Both happen under the agent's lock, which an agent being started again takes too, so such an agent is
+     * neither shut down nor blocked from the clean up once it has started.
+     *
+     * @param reason why the agent is shut down
+     */
+    public synchronized void shutdownAndBlockCleanUp(Localizable reason) throws AzureCloudException {
+        if (AzureVMCloud.isStarting(this)) {
+            LOGGER.log(Level.INFO, "Agent {0} is being started again, not shutting it down", getDisplayName());
+            return;
+        }
+        shutdown(reason);
+        blockCleanUpAction();
+    }
+
+    /**
+     * Stops the agent's VM, so that it can be started again.
+     *
+     * @throws AzureCloudException if Azure didn't stop it, in which case the agent isn't taken for a stopped one
+     */
+    public synchronized void shutdown(Localizable reason) throws AzureCloudException {
+        // a stopped agent being started again blocks its clean up while it holds this lock, see AzureVMCloud
+        if (AzureVMCloud.isStarting(this)) {
+            LOGGER.log(Level.INFO, "Agent {0} is being started again, not shutting it down", getDisplayName());
+            return;
+        }
         if (isEligibleForReuse()) {
             LOGGER.log(Level.INFO, "Agent {0} is shut down", this.
                     getDisplayName());
@@ -660,8 +718,7 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
             serviceDelegate.shutdownVirtualMachine(this);
         }
 
-        // After shutting down successfully, set the node as eligible for
-        // reuse.
+        // only once it is shut down: a VM still running isn't one to start again
         setEligibleForReuse(true);
 
     }

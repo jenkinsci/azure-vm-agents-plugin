@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -60,5 +61,53 @@ class MaxAgeTest {
         new AzureVMCloudRetensionStrategy(30).check(old, mock(ExecutionEngine.class));
         verify(old, never()).setAcceptingTasks(false);
         assertThat(new AzureVMCloudRetensionStrategy(30).getMaxAgeHours(), is(0));
+    }
+
+    @Test
+    void anAgentWhoseIdleShutdownStillFailsAfterItsRetriesIsSetForDeletion() throws Exception {
+        AzureVMAgent agent = mock(AzureVMAgent.class);
+
+        AzureVMCloudRetensionStrategy.deleteIfItFails(agent, () -> {
+            throw new IllegalStateException("deallocation failed");
+        }, new com.microsoft.azure.vmagent.retry.NoRetryStrategy()).call();
+
+        verify(agent).setCleanUpAction(org.mockito.ArgumentMatchers.eq(CleanUpAction.DELETE), any());
+    }
+
+    @Test
+    void anIdleAgentIsShutDownAndBlockedInOneStepUnderItsLock() throws Exception {
+        AzureVMComputer computer = busyComputer(1);
+        when(computer.isIdle()).thenReturn(true);
+        when(computer.isOnline()).thenReturn(true);
+        when(computer.getIdleStartMilliseconds()).thenReturn(0L);
+        AzureVMAgent agent = computer.getNode();
+        when(agent.isShutdownOnIdle()).thenReturn(true);
+        ExecutionEngine engine = mock(ExecutionEngine.class);
+        org.mockito.ArgumentCaptor<java.util.concurrent.Callable<Void>> task =
+                org.mockito.ArgumentCaptor.forClass(java.util.concurrent.Callable.class);
+
+        new AzureVMCloudRetensionStrategy(1).check(computer, engine);
+        verify(engine).executeAsync(task.capture(), any());
+        task.getValue().call();
+
+        // so that an agent being started again is neither shut down nor left blocked
+        verify(agent).shutdownAndBlockCleanUp(any());
+        verify(agent, never()).blockCleanUpAction();
+    }
+
+    @Test
+    void aQueuedCleanUpLeavesAnAgentThatTookABuildSinceItWasQueued() throws Exception {
+        AzureVMAgent agent = mock(AzureVMAgent.class);
+        AzureVMComputer computer = mock(AzureVMComputer.class);
+        when(agent.toComputer()).thenReturn(computer);
+        when(agent.getCleanUpAction()).thenReturn(CleanUpAction.SHUTDOWN);
+        when(computer.isIdle()).thenReturn(false);
+
+        AzureVMAgentCleanUpTask.cleanUpTask(agent, java.util.logging.Level.FINE).call();
+        verify(agent, never()).shutdownAndBlockCleanUp(any());
+
+        when(computer.isIdle()).thenReturn(true);
+        AzureVMAgentCleanUpTask.cleanUpTask(agent, java.util.logging.Level.FINE).call();
+        verify(agent).shutdownAndBlockCleanUp(any());
     }
 }

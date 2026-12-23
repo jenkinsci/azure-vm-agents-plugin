@@ -179,6 +179,8 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         if (agentComputer.isIdle() && agentNode != null) {
             if (System.currentTimeMillis() - agentComputer.getIdleStartMilliseconds() > idleLimitMillis) {
                 try {
+                    // retired first, so that a restart during the deletion doesn't keep the agent
+                    agentNode.retire(Messages._Idle_Timeout_Delete());
                     agentNode.blockCleanUpAction();
                     agentNode.deprovision(Messages._Idle_Timeout_Delete());
                 } catch (Exception e) {
