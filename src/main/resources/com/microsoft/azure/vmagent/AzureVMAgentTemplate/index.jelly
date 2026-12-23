@@ -22,13 +22,6 @@
                             checked="${!it.templateDisabled}"
                             invertLabel="true"
                             tooltip="${%Enable_Tooltip}"/>
-            <l:confirmationLink class="jenkins-button jenkins-!-destructive-color"
-                                href="doDelete"
-                                message="${%delete.template(it.templateName)}"
-                                post="true">
-              <l:icon src="symbol-trash"/>
-              ${%Delete agent template}
-            </l:confirmationLink>
           </l:isAdmin>
           <j:if test="${readOnlyMode and it.templateDisabled}">
             <span class="jenkins-badge">${%Disabled}</span>
