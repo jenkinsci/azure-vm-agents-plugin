@@ -4,7 +4,7 @@
   resource ID of the disk encryption set. Leave empty for platform-managed keys.
   <p>
   The disk encryption set must be in the agents' region, its identity must be able to use the key in Key Vault,
-  and the credentials Jenkins uses need read access to the disk encryption set. An ephemeral OS disk is not
-  encrypted this way; use encryption at host for it.
+  and the credentials Jenkins uses need read access to the disk encryption set. An ephemeral OS disk is
+  encrypted with it only when encryption at host is on.
   </p>
 </div>

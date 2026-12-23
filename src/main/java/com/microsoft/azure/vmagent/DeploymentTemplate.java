@@ -82,8 +82,13 @@ final class DeploymentTemplate {
         /** The purchase plan of the image, from the marketplace or the tags of a managed or gallery image. */
         @CheckForNull
         PurchasePlan plan;
-        /** The LUNs of the data disks of a managed or gallery image. */
+        /** The LUNs of the data disks of the image. */
         List<Integer> imageDataDiskLuns = new ArrayList<>();
+        /**
+         * Whether the template's data disks go after the image's, as for managed and gallery images; for a marketplace
+         * image they start at LUN 0, as they did before its disks were listed, and skip the LUNs of its disks.
+         */
+        boolean dataDisksAfterImages = true;
         /** The id of the gallery image version to use. */
         @CheckForNull
         String galleryImageVersionId;
@@ -620,8 +625,9 @@ final class DeploymentTemplate {
         osDisk.put("createOption", "FromImage");
         ObjectNode osManagedDisk = osDisk.putObject("managedDisk")
                 .put("storageAccountType", "[variables('osDiskStorageAccountType')]");
-        // an ephemeral OS disk is on the host, not a managed disk that can be encrypted with a customer-managed key
-        if (!template.hasEphemeralOSDisk()) {
+        // an ephemeral OS disk is on the host, and is encrypted with a customer-managed key only with encryption at
+        // host
+        if (!template.hasEphemeralOSDisk() || template.isEncryptionAtHost()) {
             putDiskEncryptionSet(osManagedDisk);
         }
         if (template.hasEphemeralOSDisk()) {
@@ -668,7 +674,7 @@ final class DeploymentTemplate {
         // the template's disks go after the image's, as they always have, so that scripts that mount them by LUN
         // keep working; past the highest LUN Azure allows, they take the LUNs the image's leave free
         Set<Integer> usedLuns = new HashSet<>(imageLuns);
-        int[] nextLun = {imageLuns.isEmpty() ? 0 : Collections.max(imageLuns) + 1};
+        int[] nextLun = {imageLuns.isEmpty() || !inputs.dataDisksAfterImages ? 0 : Collections.max(imageLuns) + 1};
         for (int i = 0; i < templateDisks.size(); i++) {
             DataDisk dataDisk = templateDisks.get(i);
             ObjectNode disk = disks.addObject();
@@ -695,11 +701,14 @@ final class DeploymentTemplate {
     }
 
     /**
-     * @return the next LUN, or once past the highest Azure allows, the lowest LUN not yet used; now taken
+     * @return the next LUN not yet used, or once past the highest Azure allows, the lowest; now taken
      */
     private static int freeLun(Set<Integer> used, int[] next) {
-        if (next[0] <= MAX_LUN && used.add(next[0])) {
-            return next[0]++;
+        while (next[0] <= MAX_LUN) {
+            int lun = next[0]++;
+            if (used.add(lun)) {
+                return lun;
+            }
         }
         int lun = 0;
         while (!used.add(lun)) {

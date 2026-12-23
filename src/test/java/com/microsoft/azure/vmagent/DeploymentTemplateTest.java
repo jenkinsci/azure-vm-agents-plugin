@@ -316,14 +316,21 @@ class DeploymentTemplateTest {
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
                             performanceDisk(64, new UltraDisk(), 5000, null)));
                 })),
-                // an ephemeral OS disk isn't a managed disk, so only the data disks are encrypted with the set
+                // without encryption at host, an ephemeral OS disk isn't encrypted with the set, only the data disks are
                 of("linux-ephemeral-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
                     t.setEphemeralOSDisk(new EphemeralOSDisk());
                     t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
                             + "Microsoft.Compute/diskEncryptionSets/agents");
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
                 })),
-                // a marketplace image's own data disks get the set too, and the template's go after them
+                // with encryption at host, the ephemeral OS disk is encrypted with the set too
+                of("linux-ephemeral-encryption-at-host-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
+                    t.setEphemeralOSDisk(new EphemeralOSDisk());
+                    t.setEncryptionAtHost(true);
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                })),
+                // a marketplace image's own data disks get the set too, and the template's skip their LUNs
                 of("marketplace-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
                     t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
                             + "Microsoft.Compute/diskEncryptionSets/agents");
@@ -524,6 +531,17 @@ class DeploymentTemplateTest {
             }
         }
         assertThat(luns, is(List.of(1, 2, 3)));
+
+        // a marketplace image's, which weren't listed before, are skipped by the template's, which start at 0
+        inputs.dataDisksAfterImages = false;
+        luns.clear();
+        for (JsonNode resource : DeploymentTemplate.build(template, inputs).template().get("resources")) {
+            if ("Microsoft.Compute/virtualMachines".equals(resource.get("type").asText())) {
+                resource.path("properties").path("storageProfile").path("dataDisks")
+                        .forEach(d -> luns.add(d.get("lun").asInt()));
+            }
+        }
+        assertThat(luns, is(List.of(1, 0, 2)));
     }
 
     @Test

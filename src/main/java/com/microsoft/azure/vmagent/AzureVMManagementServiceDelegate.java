@@ -293,6 +293,7 @@ public final class AzureVMManagementServiceDelegate {
                     // like a custom image's, so that they get the disk encryption set and are deleted with the VM
                     if (image.dataDiskImages() != null) {
                         inputs.imageDataDiskLuns.addAll(image.dataDiskImages().keySet());
+                        inputs.dataDisksAfterImages = false;
                     }
                 } else {
                     LOGGER.log(Level.SEVERE, "Failed to find the image with publisher:{0} offer:{1} sku:{2} " +
