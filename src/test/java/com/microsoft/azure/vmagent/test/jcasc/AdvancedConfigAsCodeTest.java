@@ -7,6 +7,7 @@ import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import hudson.model.Node;
@@ -24,6 +25,7 @@ import java.util.List;
 import static io.jenkins.plugins.casc.misc.Util.getJenkinsRoot;
 import static io.jenkins.plugins.casc.misc.Util.toYamlString;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.core.Is.is;
@@ -150,6 +152,22 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.isEnableMSI(), is(true));
         assertThat(template.getJvmOptions(), nullValue());
         assertThat(template.getDoNotUseMachineIfInitFails(), is(true));
+    }
+
+    @Test
+    @ConfiguredWithCode("remoteInitScript.yaml")
+    void anInitScriptFromAUrlIsImportedAndExported(JenkinsConfiguredWithCodeRule r) throws Exception {
+        AzureVMCloud cloud = (AzureVMCloud) r.jenkins.clouds.get(0);
+        UrlInitScript script = (UrlInitScript) cloud.getVmTemplates().get(0).getInitScript();
+        assertThat(script.getUrl(), is("https://example.com/init.sh"));
+        assertThat(script.getCredentialsId(), is("init-script-token"));
+
+        String exported = toYamlString(getJenkinsRoot(new ConfigurationContext(ConfiguratorRegistry.get()))
+                .get("clouds"));
+        assertThat(exported, containsString("initScript:\n"
+                + "        remote:\n"
+                + "          credentialsId: \"init-script-token\"\n"
+                + "          url: \"https://example.com/init.sh\"\n"));
     }
 
     @Test
