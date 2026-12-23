@@ -34,8 +34,10 @@ operating system are now only shown for that operating system.
   Entra storage authentication without a user assigned managed identity,
   and a cloud without Azure credentials. The inbound launch method warns when the Jenkins URL or the inbound
   agent TCP port is not set.
-* The number of executors and the VM limit only accept numbers, and "OS disk storage account type" is now
-  "OS disk type".
+* The number of executors and the VM limit only accept numbers.
+* The OS disk is one setting, **Managed disk** or **Ephemeral disk on the VM host**, each with only its own
+  settings: the disk type for a managed disk, the placement for an ephemeral one, and the size for both. The disk
+  type was shown, and did nothing, for an ephemeral OS disk.
 
 ### Built-in images now use more of their settings
 
@@ -126,8 +128,10 @@ template and the resource group of a cloud work the same way: `new` or `existing
 | `imageReference: uri`                                                  | `image: vhd: uri`                                            |
 | `storageAccountNameReferenceType: "new"`, `newStorageAccountName`, `useEntraIdForStorageAccount` | `storageAccount: new: name` (optional, generated if left out), `useEntraId` |
 | `storageAccountNameReferenceType: "existing"`, `existingStorageAccountName`, `useEntraIdForStorageAccount` | `storageAccount: existing: name`, `useEntraId` |
-| `ephemeralOSDisk: true` (from the release after 1139)                 | `ephemeralOSDisk: {}`, or `ephemeralOSDisk: placement: "NvmeDisk"` |
-| `ephemeralOSDisk: false`                                               | left out                                                     |
+| `osDiskStorageAccountType`, `osDiskSize`                               | `osDisk: managed: storageAccountType`, `size`                |
+| `ephemeralOSDisk: true`, `osDiskSize`                                  | `osDisk: ephemeral: size`, and `placement`, such as `"NvmeDisk"` |
+| `ephemeralOSDisk: placement` (1150), `osDiskSize`                      | `osDisk: ephemeral: placement`, `size`                       |
+| `ephemeralOSDisk: false`                                               | left out, or `osDisk: managed`                               |
 | data disk `storageAccountType: "Standard_LRS"`, `"StandardSSD_LRS"` or `"Premium_LRS"`, `diskCache` | `diskType: standardHDD`, `standardSSD` or `premiumSSD`, with `diskCache` |
 | data disk `storageAccountType: "StandardSSD_ZRS"` or `"Premium_ZRS"`, `diskCache` | `diskType: standardSSD` or `premiumSSD`, with `diskCache` and `zoneRedundant: true` |
 | data disk `storageAccountType: "PremiumV2_LRS"` or `"UltraSSD_LRS"`, `iops`, `throughputMBps` | `diskType: premiumSSDv2` or `ultraDisk`, with `iops`, `throughputMBps` |
@@ -223,13 +227,16 @@ each template it:
   change. Pass `--apply-built-in-image-settings` to keep the configured values and start using them;
 * replaces the image settings with `image` and the storage account settings with `storageAccount`, dropping the
   image settings that did not apply to the kind of image (for example an `imageReference` next to a built-in image);
+* replaces `ephemeralOSDisk`, `osDiskSize` and `osDiskStorageAccountType` with `osDisk`, also in templates already
+  in the new format, such as those written for 1150. An ephemeral OS disk has no disk type, so its
+  `osDiskStorageAccountType` is dropped;
 * renames the retention strategies to `idle`, `pool` and `once`;
 * writes `retentionStrategy`, `doNotUseMachineIfInitFails` and `maximumDeploymentSize` with the value that was used
   when they were left out, as their defaults changed.
 
 Without `storageAccountNameReferenceType` or `resourceGroupReferenceType`, it uses whichever name is set, like the
-plugin did. Templates already in the new format (with `image`) are left as they are, and so are templates and clouds
-where a variable decides the image, storage account or resource group: `imageTopLevelType`, `builtInImage`, `osType`,
+plugin did. Templates already in the new format (with `image`) keep their operating system and image settings as
+they are, and templates and clouds are left unchanged where a variable decides the image, storage account or resource group: `imageTopLevelType`, `builtInImage`, `osType`,
 `storageAccountNameReferenceType`, `resourceGroupReferenceType`, the `uri`, `id` or `galleryName` of
 `imageReference`, or, without a reference type, the new or existing storage account or resource group name. Migrate
 those by hand.
@@ -261,6 +268,10 @@ For scripts and plugins using the Java API:
 * `setInitScript` takes the source of the script: `new InlineInitScript(script)`, or `new UrlInitScript(url)`
   (in `com.microsoft.azure.vmagent.initscript`) to fetch it, and `getInitScript` returns it.
   `getInlineInitScript` returns a script kept in the template.
+* The OS disk is set with `setOsDisk(new ManagedOSDisk())` or `setOsDisk(new EphemeralOSDisk())`, in
+  `com.microsoft.azure.vmagent.osdisk`, which replace `setOsDiskSize`, `setOsDiskStorageAccountType` and
+  `setEphemeralOSDisk`. `EphemeralOSDisk` moved to that package. `getOsDiskSize`, `getOsDiskStorageAccountType`
+  and `getEphemeralOSDisk` still exist on the template.
 * `AzureSSHLauncher.setPreInstallSsh` is deprecated and no longer used: use `WindowsOSConfiguration.setPreInstallSsh`.
 * The builders in `com.microsoft.azure.vmagent.builders` work as before.
 

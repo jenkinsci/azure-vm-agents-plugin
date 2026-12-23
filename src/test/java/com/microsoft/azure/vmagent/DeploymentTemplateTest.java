@@ -62,6 +62,8 @@ import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
+import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.util.AzureUtil;
@@ -313,20 +315,26 @@ class DeploymentTemplateTest {
                     t.setSpotInstance(true);
                     t.setTrustedLaunch(true);
                     t.setAcceleratedNetworking(true);
-                    t.setEphemeralOSDisk(new EphemeralOSDisk());
+                    EphemeralOSDisk osDisk = new EphemeralOSDisk();
+                    osDisk.setSize(64);
+                    t.setOsDisk(osDisk);
                     t.setEncryptionAtHost(true);
-                    t.setOsDiskSize(64);
-                    t.setOsDiskStorageAccountType("Premium_LRS");
                     t.setAvailabilityType(new AvailabilityZone("2"));
                     // a tag of the template's can't replace the VM a resource belongs to
                     t.setTags(List.of(new AzureTagPair("team", "ci"), new AzureTagPair("JenkinsVMName", "other")));
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
                 })),
+                of("linux-managed-os-disk", all(image(ubuntu()), linux(), t -> {
+                    ManagedOSDisk osDisk = new ManagedOSDisk();
+                    osDisk.setStorageAccountType("Premium_LRS");
+                    osDisk.setSize(64);
+                    t.setOsDisk(osDisk);
+                })),
                 of("linux-boot-diagnostics", all(image(ubuntu()), linux(), t -> t.setBootDiagnostics(true))),
                 of("linux-ephemeral-nvme", all(image(ubuntu()), linux(), t -> {
                     EphemeralOSDisk disk = new EphemeralOSDisk();
                     disk.setPlacement("NvmeDisk");
-                    t.setEphemeralOSDisk(disk);
+                    t.setOsDisk(disk);
                 })),
                 // confidential VMs, encrypting only the guest state by default
                 of("linux-confidential", all(image(ubuntuConfidential()), linux(), t -> {
@@ -340,7 +348,7 @@ class DeploymentTemplateTest {
                     t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY));
                     EphemeralOSDisk disk = new EphemeralOSDisk();
                     disk.setPlacement("ResourceDisk");
-                    t.setEphemeralOSDisk(disk);
+                    t.setOsDisk(disk);
                 })),
                 // the OS disk encrypted confidentially with a customer-managed key
                 of("linux-confidential-disk-encryption-set", all(image(ubuntuConfidential()), linux(), t -> {
@@ -383,14 +391,14 @@ class DeploymentTemplateTest {
                 })),
                 // without encryption at host, an ephemeral OS disk isn't encrypted with the set, only the data disks are
                 of("linux-ephemeral-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
-                    t.setEphemeralOSDisk(new EphemeralOSDisk());
+                    t.setOsDisk(new EphemeralOSDisk());
                     t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
                             + "Microsoft.Compute/diskEncryptionSets/agents");
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
                 })),
                 // with encryption at host, the ephemeral OS disk is encrypted with the set too
                 of("linux-ephemeral-encryption-at-host-disk-encryption-set", all(image(ubuntu()), linux(), t -> {
-                    t.setEphemeralOSDisk(new EphemeralOSDisk());
+                    t.setOsDisk(new EphemeralOSDisk());
                     t.setEncryptionAtHost(true);
                     t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
                             + "Microsoft.Compute/diskEncryptionSets/agents");
@@ -627,7 +635,7 @@ class DeploymentTemplateTest {
     void refusesAnEphemeralOSDiskEncryptedConfidentially() {
         AzureVMAgentTemplate template = confidentialTemplate(t -> {
             t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
-            t.setEphemeralOSDisk(new EphemeralOSDisk());
+            t.setOsDisk(new EphemeralOSDisk());
         });
         assertThat(refusal(template, inputs()), containsString("ephemeral OS disk"));
     }
@@ -743,7 +751,7 @@ class DeploymentTemplateTest {
     void theSettingsAConfidentialVMCantHaveAreFoundWhenTheTemplateIsVerified() {
         AzureVMAgentTemplate template = confidentialTemplate(t -> {
             t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
-            t.setEphemeralOSDisk(new EphemeralOSDisk());
+            t.setOsDisk(new EphemeralOSDisk());
             t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
             image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")).accept(t);
         });

@@ -6,7 +6,7 @@ Migrates Configuration as Code (JCasC) YAML for the Azure VM Agents plugin to th
 * the image settings (imageTopLevelType, builtInImage, imageReference, install*) become `image`,
 * the storage account settings become `storageAccount`, the resource group settings `resourceGroup`,
 * the retention strategies use their short names (idle, pool, once),
-* `ephemeralOSDisk: true` becomes `ephemeralOSDisk: {}`, and `ephemeralOSDisk: false` is dropped,
+* `ephemeralOSDisk`, `osDiskSize` and `osDiskStorageAccountType` become `osDisk: managed` or `osDisk: ephemeral`,
 * the `storageAccountType`, `diskCache`, `iops` and `throughputMBps` of a data disk become its `diskType`,
 * the script of `initScript` becomes `initScript: inline: script`,
 * settings whose default changed are written with the value that was used before.
@@ -229,6 +229,14 @@ RETENTION_SYMBOLS = {
 }
 
 
+OS_DISK_SETTINGS = ["ephemeralOSDisk", "osDiskSize", "osDiskStorageAccountType"]
+# the spellings of a boolean JCasC reads (YAML 1.1), and blank, which leaves the setting out
+YAML_BOOLEANS = {
+    "true": True, "yes": True, "y": True, "on": True,
+    "false": False, "no": False, "n": False, "off": False, "": False,
+}
+
+
 def uses_variable(mapping, keys):
     """Whether one of the settings is a variable, only known when JCasC loads the file."""
     return any("${" in str(mapping.get(key)) for key in keys if mapping.get(key) is not None)
@@ -360,6 +368,47 @@ def migrate_data_disk(disk, new_map, name, log):
     return True
 
 
+def migrate_os_disk(template, new_map, name, log):
+    """Moves the OS disk settings into osDisk, managed or ephemeral; true if anything changed."""
+    if not any(key in template for key in OS_DISK_SETTINGS):
+        return False
+    if "osDisk" in template:
+        log(f"{name}: has both osDisk and old OS disk settings, the old ones are dropped")
+        for key in OS_DISK_SETTINGS:
+            template.pop(key, None)
+        return True
+    ephemeral = template.get("ephemeralOSDisk")
+    if isinstance(ephemeral, dict):
+        # from the release after 1139: the ephemeral OS disk's settings
+        settings = new_map()
+        settings.update(ephemeral)
+        kind = "ephemeral"
+    elif ephemeral is None or str(ephemeral).strip().lower() in YAML_BOOLEANS:
+        settings = new_map()
+        kind = "ephemeral" if ephemeral is not None and YAML_BOOLEANS[str(ephemeral).strip().lower()] else "managed"
+    else:
+        # a variable, or a value JCasC would refuse
+        log(f"{name}: ephemeralOSDisk is {ephemeral!r}, left unchanged: use osDisk: ephemeral for an ephemeral "
+            f"OS disk, or osDisk: managed")
+        return False
+    disk_type = template.get("osDiskStorageAccountType")
+    if not is_blank(disk_type):
+        if kind == "managed":
+            settings["storageAccountType"] = disk_type
+        else:
+            log(f"{name}: osDiskStorageAccountType is dropped, an ephemeral OS disk has no disk type")
+    size = template.get("osDiskSize")
+    if not is_blank(size) and str(size).strip() != "0":
+        settings["size"] = size
+    os_disk = None
+    # a managed disk with the default settings is the default
+    if kind == "ephemeral" or settings:
+        os_disk = new_map()
+        os_disk[kind] = settings
+    replace_settings(template, OS_DISK_SETTINGS, "osDisk", os_disk)
+    return True
+
+
 def restructure_template(template, new_map, log):
     """Moves the image and storage account settings into their own types; true if anything changed."""
     name = template.get("templateName", "<unnamed>")
@@ -399,18 +448,8 @@ def restructure_template(template, new_map, log):
         replace_settings(template, STORAGE_SETTINGS, "storageAccount", storage)
         changed = True
 
-    ephemeral = template.get("ephemeralOSDisk", {})
-    if not isinstance(ephemeral, dict):
-        # the flag became the ephemeral OS disk's settings, which are left to Azure
-        if str(ephemeral).lower() == "true":
-            template["ephemeralOSDisk"] = new_map()
-            changed = True
-        elif str(ephemeral).lower() in ("false", "none", ""):
-            del template["ephemeralOSDisk"]
-            changed = True
-        else:
-            log(f"{name}: ephemeralOSDisk uses a variable, left unchanged: it is now ephemeralOSDisk: {{}} "
-                f"to use an ephemeral OS disk, or left out not to")
+    if migrate_os_disk(template, new_map, name, log):
+        changed = True
 
     # a script, not yet the source of one, which is a map
     if "initScript" in template and not isinstance(template["initScript"], dict):

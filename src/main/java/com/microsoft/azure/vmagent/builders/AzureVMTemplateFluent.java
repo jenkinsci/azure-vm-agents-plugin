@@ -1,11 +1,11 @@
 package com.microsoft.azure.vmagent.builders;
 
-import com.microsoft.azure.vmagent.EphemeralOSDisk;
 
 import com.microsoft.azure.vmagent.AzureTagPair;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudPoolRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.model.Node;
 

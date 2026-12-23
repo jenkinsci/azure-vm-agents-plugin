@@ -6,7 +6,6 @@ import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.ConfidentialVM;
 import com.microsoft.azure.vmagent.DataDisk;
-import com.microsoft.azure.vmagent.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudOnceRetentionStrategy;
@@ -19,6 +18,8 @@ import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
+import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -466,19 +467,29 @@ class TemplateConfigFormTest {
 
     @Test
     @LocalData
-    void ephemeralOsDiskRoundTrip(JenkinsRule j) throws Exception {
+    void osDiskRoundTrip(JenkinsRule j) throws Exception {
+        // a template without OS disk settings gets a managed disk with the default settings
         submit(j, "advanced-linux");
-        assertThat(template(j, "advanced-linux").hasEphemeralOSDisk(), is(false));
+        assertThat(template(j, "advanced-linux").getOsDisk(), is(new ManagedOSDisk()));
 
-        EphemeralOSDisk disk = new EphemeralOSDisk();
-        disk.setPlacement("NvmeDisk");
-        template(j, "advanced-linux").setEphemeralOSDisk(disk);
+        EphemeralOSDisk ephemeral = new EphemeralOSDisk();
+        ephemeral.setPlacement("NvmeDisk");
+        ephemeral.setSize(64);
+        template(j, "advanced-linux").setOsDisk(ephemeral);
         submit(j, "advanced-linux");
-        assertThat(template(j, "advanced-linux").getEphemeralOSDisk(), is(disk));
+        assertThat(template(j, "advanced-linux").getOsDisk(), is(ephemeral));
 
-        template(j, "advanced-linux").setEphemeralOSDisk(new EphemeralOSDisk());
+        template(j, "advanced-linux").setOsDisk(new EphemeralOSDisk());
         submit(j, "advanced-linux");
-        assertThat(template(j, "advanced-linux").getEphemeralOSDisk(), is(new EphemeralOSDisk()));
+        assertThat(template(j, "advanced-linux").getOsDisk(), is(new EphemeralOSDisk()));
+
+        ManagedOSDisk managed = new ManagedOSDisk();
+        managed.setStorageAccountType("Premium_LRS");
+        managed.setSize(100);
+        template(j, "advanced-linux").setOsDisk(managed);
+        submit(j, "advanced-linux");
+        assertThat(template(j, "advanced-linux").getOsDisk(), is(managed));
+        assertThat(template(j, "advanced-linux").getEffectiveOsDiskStorageAccountType(), is("Premium_LRS"));
     }
 
     @Test

@@ -55,7 +55,6 @@ jenkins:
                 name: "agent-storage"
             noOfParallelJobs: 1
             nsgName: "an-nsg"
-            osDiskSize: 40
             operatingSystem:
               windows:
                 autoLogon:
@@ -79,9 +78,10 @@ jenkins:
                   - minimumAgents: 1
             shutdownOnIdle: false
             storageAccountType: "Premium_LRS"
-            osDiskStorageAccountType: "Standard_LRS"
-            ephemeralOSDisk:
-              placement: "NvmeDisk"
+            osDisk:
+              ephemeral:
+                placement: "NvmeDisk"
+                size: 40
             confidentialVM:
               securityEncryptionType: "VMGuestStateOnly"
             subnetName: "jenkins"

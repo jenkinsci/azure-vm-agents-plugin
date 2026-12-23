@@ -3,4 +3,7 @@
   <f:entry title="${%Placement}" field="placement">
     <f:select/>
   </f:entry>
+  <f:entry title="${%Size}" field="size">
+    <f:number clazz="non-negative-number-required" min="0" default="0"/>
+  </f:entry>
 </j:jelly>

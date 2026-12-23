@@ -6,6 +6,8 @@ import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.ImageReferenceType;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
+import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
+import com.microsoft.azure.vmagent.osdisk.OSDisk;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
 import org.apache.commons.lang3.StringUtils;
@@ -31,7 +33,7 @@ public final class TemplateUtil {
                 && same(a.getStorageAccountNameReferenceType(), b.getStorageAccountNameReferenceType())
                 && same(a.getNewStorageAccountName(), b.getNewStorageAccountName())
                 && same(a.getExistingStorageAccountName(), b.getExistingStorageAccountName())
-                && a.getOsDiskSize() == b.getOsDiskSize()
+                && Objects.equals(osDisk(a), osDisk(b))
                 && Objects.equals(dataDisks(a), dataDisks(b))
                 && sameImage(a, b)
                 && same(a.getCredentialsId(), b.getCredentialsId())
@@ -41,8 +43,7 @@ public final class TemplateUtil {
                 // resource IDs are the same whatever their case
                 && StringUtils.equalsIgnoreCase(Util.fixEmptyAndTrim(a.getDiskEncryptionSetId()),
                         Util.fixEmptyAndTrim(b.getDiskEncryptionSetId()))
-                // which decide whether the OS disk uses the disk encryption set
-                && a.hasEphemeralOSDisk() == b.hasEphemeralOSDisk()
+                // which decides, with the OS disk, whether the OS disk uses the disk encryption set
                 && a.isEncryptionAtHost() == b.isEncryptionAtHost()
                 && same(a.getTerminateScript(), b.getTerminateScript())
                 && a.getExecuteInitScriptAsRoot() == b.getExecuteInitScriptAsRoot()
@@ -83,11 +84,20 @@ public final class TemplateUtil {
                 && dataDisks(deployedWith).equals(dataDisks(template))
                 && StringUtils.equalsIgnoreCase(Util.fixEmptyAndTrim(encryptionSet),
                         Util.fixEmptyAndTrim(template.getDiskEncryptionSetId()))
-                // which decide how its OS disk is encrypted, and which starting it doesn't change
+                // which decide how its OS disk is encrypted, and which starting it doesn't change, like the disk itself
                 && (deployedWith != null && deployedWith.isEncryptionAtHost()) == template.isEncryptionAtHost()
-                && (deployedWith != null && deployedWith.hasEphemeralOSDisk()) == template.hasEphemeralOSDisk()
+                && osDisk(deployedWith).equals(osDisk(template))
+                // a managed disk without a type of its own has the one of the template's storage account
+                && (deployedWith == null || template.hasEphemeralOSDisk()
+                        || deployedWith.getEffectiveOsDiskStorageAccountType().equals(
+                                template.getEffectiveOsDiskStorageAccountType()))
                 // a VM that isn't confidential, or is less so, is not one of a template's confidential VMs
                 && Objects.equals(confidential, template.getConfidentialVM());
+    }
+
+    /** A managed disk with the default settings when the template has none. */
+    private static OSDisk osDisk(@CheckForNull AzureVMAgentTemplate template) {
+        return template == null || template.getOsDisk() == null ? new ManagedOSDisk() : template.getOsDisk();
     }
 
     private static List<DataDisk> dataDisks(@CheckForNull AzureVMAgentTemplate template) {

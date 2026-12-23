@@ -27,7 +27,6 @@ jenkins:
               new:
                 name: "agent-storage"
             noOfParallelJobs: 1
-            osDiskSize: 0
             operatingSystem:
               linux:
                 executeInitScriptAsRoot: true

@@ -17,9 +17,11 @@
           <virtualMachineSize>Standard_DS2_v2</virtualMachineSize>
           <storageAccountNameReferenceType>new</storageAccountNameReferenceType>
           <diskType>managed</diskType>
-          <ephemeralOSDisk>false</ephemeralOSDisk>
+          <ephemeralOS>
+            <placement>NvmeDisk</placement>
+          </ephemeralOS>
           <encryptionAtHost>false</encryptionAtHost>
-          <osDiskSize>0</osDiskSize>
+          <osDiskSize>40</osDiskSize>
           <newStorageAccountName>storageaccount</newStorageAccountName>
           <storageAccountType>Standard_LRS</storageAccountType>
           <dataDisks/>
@@ -143,7 +145,8 @@
           <diskType>managed</diskType>
           <ephemeralOSDisk>false</ephemeralOSDisk>
           <encryptionAtHost>false</encryptionAtHost>
-          <osDiskSize>0</osDiskSize>
+          <osDiskSize>50</osDiskSize>
+          <osDiskStorageAccountType>Premium_LRS</osDiskStorageAccountType>
           <newStorageAccountName>storageaccount</newStorageAccountName>
           <storageAccountType>Standard_LRS</storageAccountType>
           <dataDisks/>

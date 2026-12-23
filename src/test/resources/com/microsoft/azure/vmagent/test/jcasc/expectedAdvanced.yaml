@@ -31,8 +31,6 @@
           premiumSSD:
             diskCache: "ReadOnly"
         sourceResourceId: "/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/snapshots/cache"
-      ephemeralOSDisk:
-        placement: "NvmeDisk"
       image:
         gallery:
           definition: "Windows"
@@ -59,8 +57,10 @@
             credentialsId: "domain-cred"
             domainName: "example.com"
           preInstallSsh: false
-      osDiskSize: 40
-      osDiskStorageAccountType: "Standard_LRS"
+      osDisk:
+        ephemeral:
+          placement: "NvmeDisk"
+          size: 40
       retentionStrategy:
         idle:
           idleTerminationMinutes: 40
