@@ -438,11 +438,14 @@ public final class AzureUtil {
      * @return true if it is valid else return false
      */
     public static boolean isValidTimeOut(String deploymentTimeout) {
-        if ((StringUtils.isBlank(deploymentTimeout) || !deploymentTimeout.matches(Constants.REG_EX_DIGIT)
-                || Integer.parseInt(deploymentTimeout) < Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC)) {
+        if (StringUtils.isBlank(deploymentTimeout) || !deploymentTimeout.matches(Constants.REG_EX_DIGIT)) {
             return false;
         }
-        return true;
+        try {
+            return Integer.parseInt(deploymentTimeout) >= Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC;
+        } catch (NumberFormatException e) {
+            return false; // more digits than an int holds
+        }
     }
 
     /**
