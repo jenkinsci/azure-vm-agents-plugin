@@ -163,7 +163,8 @@ public class ScaleSetService {
         List<ScaleSetInstance> added = new ArrayList<>();
         for (VirtualMachineScaleSetVM vm : after) {
             if (!before.contains(vmId(vm)) && !isDeleting(vm)) {
-                added.add(new ScaleSetInstance(subscriptionId, scaleSetId, resourceGroup, name, vm.instanceId()));
+                added.add(new ScaleSetInstance(subscriptionId, scaleSetId, resourceGroup, name, vm.instanceId(),
+                        recordedVmId(vm)));
             }
         }
         added.sort(Comparator.comparing((ScaleSetInstance instance) -> instance.getInstanceId().length())
@@ -197,12 +198,20 @@ public class ScaleSetService {
         return vmId != null ? vmId : vm.instanceId();
     }
 
-    private static Set<String> instanceIds(Iterable<VirtualMachineScaleSetVM> vms) {
-        Set<String> ids = new HashSet<>();
-        for (VirtualMachineScaleSetVM vm : vms) {
-            ids.add(vm.instanceId());
-        }
-        return ids;
+    /**
+     * @return the unique ID of the instance's VM, null if Azure gave none
+     */
+    @CheckForNull
+    private static String recordedVmId(VirtualMachineScaleSetVM vm) {
+        VirtualMachineScaleSetVMInner inner = vm.innerModel();
+        return inner == null ? null : inner.vmId();
+    }
+
+    /**
+     * @return whether the VM is the instance's, rather than one Azure gave its instance ID to after it was deleted
+     */
+    static boolean isVmOf(VirtualMachineScaleSetVM vm, ScaleSetInstance instance) {
+        return instance.getVmId() == null || instance.getVmId().equals(recordedVmId(vm));
     }
 
     /**
@@ -215,8 +224,9 @@ public class ScaleSetService {
         }
         String scaleSetId = uniqueId(scaleSet);
         Set<ScaleSetInstance> instances = new HashSet<>();
-        for (String id : instanceIds(scaleSet.virtualMachines().list())) {
-            instances.add(new ScaleSetInstance(subscriptionId(), scaleSetId, resourceGroup, name, id));
+        for (VirtualMachineScaleSetVM vm : scaleSet.virtualMachines().list()) {
+            instances.add(new ScaleSetInstance(subscriptionId(), scaleSetId, resourceGroup, name, vm.instanceId(),
+                    recordedVmId(vm)));
         }
         return instances;
     }
@@ -336,8 +346,11 @@ public class ScaleSetService {
         try {
             VirtualMachineScaleSet scaleSet = azureClient.virtualMachineScaleSets()
                     .getByResourceGroup(instance.getResourceGroup(), instance.getScaleSetName());
-            return scaleSet == null || !isScaleSetOf(scaleSet, instance)
-                    ? null : scaleSet.virtualMachines().getInstance(instance.getInstanceId());
+            if (scaleSet == null || !isScaleSetOf(scaleSet, instance)) {
+                return null;
+            }
+            VirtualMachineScaleSetVM vm = scaleSet.virtualMachines().getInstance(instance.getInstanceId());
+            return vm == null || !isVmOf(vm, instance) ? null : vm;
         } catch (ManagementException e) {
             if (isNotFound(e)) {
                 return null;
@@ -353,7 +366,13 @@ public class ScaleSetService {
     public void deleteInstance(ScaleSetInstance instance) throws AzureCloudException {
         LOGGER.log(Level.INFO, "Deleting scale set instance {0}", instance);
         try {
-            if (instance.getScaleSetId() != null) {
+            if (instance.getVmId() != null) {
+                // also checks the scale set
+                if (getInstance(instance) == null) {
+                    LOGGER.log(Level.INFO, "Scale set instance {0} was already deleted", instance);
+                    return;
+                }
+            } else if (instance.getScaleSetId() != null) {
                 VirtualMachineScaleSet scaleSet = azureClient.virtualMachineScaleSets()
                         .getByResourceGroup(instance.getResourceGroup(), instance.getScaleSetName());
                 if (scaleSet == null || !isScaleSetOf(scaleSet, instance)) {

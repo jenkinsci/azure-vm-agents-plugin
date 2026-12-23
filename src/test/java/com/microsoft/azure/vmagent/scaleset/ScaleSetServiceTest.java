@@ -153,8 +153,33 @@ class ScaleSetServiceTest {
         Set<String> before = Set.of(ScaleSetService.vmId(deleted));
 
         assertThat(ScaleSetService.newInstances("vmss-rg", "agents", before, List.of(replacement)),
-                contains(instance("1")));
+                contains(new ScaleSetInstance(null, null, "vmss-rg", "agents", "1", "vm-b")));
         assertThat(ScaleSetService.newInstances("vmss-rg", "agents", before, List.of(deleted)), empty());
+    }
+
+    @Test
+    void aVmGivenTheInstanceIdOfADeletedOneIsNotTakenForIt() throws Exception {
+        ScaleSetInstance deleted = new ScaleSetInstance(null, null, "vmss-rg", "agents", "1", "vm-a");
+        VirtualMachineScaleSetVM replacement = vm("1");
+        when(replacement.innerModel().vmId()).thenReturn("vm-b");
+        when(scaleSet.virtualMachines().getInstance("1")).thenReturn(replacement);
+        when(scaleSet.virtualMachines().list()).thenReturn(instances(replacement));
+        ScaleSetService service = new ScaleSetService(azure);
+
+        assertThat(service.exists(deleted), is(false));
+        assertThat(service.state(deleted), is(ScaleSetService.InstanceState.NOT_RUNNING));
+        assertThrows(AzureCloudException.class, () -> service.details(deleted));
+        // the clean up of the deleted instance finds it gone, and leaves the replacement alone
+        assertThat(service.instances("vmss-rg", "agents").stream().map(ScaleSetInstance::getVmId).toList(),
+                contains("vm-b"));
+        service.deleteInstance(deleted);
+        verify(azure.virtualMachineScaleSets(), never()).deleteInstances(anyString(), anyString(), any(),
+                anyBoolean());
+
+        ScaleSetInstance current = new ScaleSetInstance(null, null, "vmss-rg", "agents", "1", "vm-b");
+        assertThat(service.exists(current), is(true));
+        service.deleteInstance(current);
+        verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("1"), false);
     }
 
     @Test

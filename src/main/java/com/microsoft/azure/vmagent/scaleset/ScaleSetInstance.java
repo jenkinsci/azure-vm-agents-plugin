@@ -31,14 +31,28 @@ public final class ScaleSetInstance implements Serializable {
     @CheckForNull
     private final String scaleSetId;
 
+    /**
+     * The unique ID Azure gave the instance's VM, so that an instance added after this one was deleted, which Azure
+     * can give the same instance ID, is not taken for it.
+     */
+    @CheckForNull
+    private final String vmId;
+
     public ScaleSetInstance(@NonNull String resourceGroup, @NonNull String scaleSetName, @NonNull String instanceId) {
         this(null, null, resourceGroup, scaleSetName, instanceId);
     }
 
     public ScaleSetInstance(@CheckForNull String subscriptionId, @CheckForNull String scaleSetId,
                             @NonNull String resourceGroup, @NonNull String scaleSetName, @NonNull String instanceId) {
+        this(subscriptionId, scaleSetId, resourceGroup, scaleSetName, instanceId, null);
+    }
+
+    public ScaleSetInstance(@CheckForNull String subscriptionId, @CheckForNull String scaleSetId,
+                            @NonNull String resourceGroup, @NonNull String scaleSetName, @NonNull String instanceId,
+                            @CheckForNull String vmId) {
         this.subscriptionId = subscriptionId;
         this.scaleSetId = scaleSetId;
+        this.vmId = vmId;
         this.resourceGroup = resourceGroup;
         this.scaleSetName = scaleSetName;
         this.instanceId = instanceId;
@@ -52,6 +66,11 @@ public final class ScaleSetInstance implements Serializable {
     @CheckForNull
     public String getScaleSetId() {
         return scaleSetId;
+    }
+
+    @CheckForNull
+    public String getVmId() {
+        return vmId;
     }
 
     public String getResourceGroup() {
@@ -89,12 +108,12 @@ public final class ScaleSetInstance implements Serializable {
     public boolean equals(Object o) {
         return o instanceof ScaleSetInstance other && scaleSetKey().equals(other.scaleSetKey())
                 && instanceId.equals(other.instanceId) && Objects.equals(subscriptionId, other.subscriptionId)
-                && Objects.equals(scaleSetId, other.scaleSetId);
+                && Objects.equals(scaleSetId, other.scaleSetId) && Objects.equals(vmId, other.vmId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(scaleSetKey(), instanceId, subscriptionId, scaleSetId);
+        return Objects.hash(scaleSetKey(), instanceId, subscriptionId, scaleSetId, vmId);
     }
 
     @Override
