@@ -63,8 +63,7 @@
         "diskIOPSReadWrite" : 5000,
         "diskSizeGB" : 64,
         "encryption" : {
-          "diskEncryptionSetId" : "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents",
-          "type" : "EncryptionAtRestWithCustomerKey"
+          "diskEncryptionSetId" : "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents"
         }
       },
       "sku" : {

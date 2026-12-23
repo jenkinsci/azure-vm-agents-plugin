@@ -486,7 +486,7 @@ class DeploymentTemplateTest {
     }
 
     @Test
-    void theTemplatesDataDisksTakeTheLunsTheImagesLeaveFree() throws Exception {
+    void theTemplatesDataDisksGoAfterTheImagesOrTakeTheLunsTheyLeaveFree() throws Exception {
         AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
         AzureVMAgentTemplate template = new AzureVMAgentTemplate(
                 "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
@@ -512,6 +512,18 @@ class DeploymentTemplateTest {
         List<Integer> luns = new ArrayList<>();
         vm.path("properties").path("storageProfile").path("dataDisks").forEach(d -> luns.add(d.get("lun").asInt()));
         assertThat(luns, is(List.of(1, 63, 0, 2)));
+
+        // otherwise after the image's, as they always were, for scripts that mount them by LUN
+        inputs.imageDataDiskLuns.clear();
+        inputs.imageDataDiskLuns.add(1);
+        luns.clear();
+        for (JsonNode resource : DeploymentTemplate.build(template, inputs).template().get("resources")) {
+            if ("Microsoft.Compute/virtualMachines".equals(resource.get("type").asText())) {
+                resource.path("properties").path("storageProfile").path("dataDisks")
+                        .forEach(d -> luns.add(d.get("lun").asInt()));
+            }
+        }
+        assertThat(luns, is(List.of(1, 2, 3)));
     }
 
     @Test

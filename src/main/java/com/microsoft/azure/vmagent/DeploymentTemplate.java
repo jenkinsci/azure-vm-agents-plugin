@@ -21,6 +21,7 @@ import org.apache.commons.lang3.StringUtils;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -41,6 +42,8 @@ final class DeploymentTemplate {
 
     private static final String VM_API_VERSION = "2024-11-01";
     private static final String DISK_API_VERSION = "2024-03-02";
+    /** The highest LUN a data disk can have, on the sizes with the most data disks. */
+    private static final int MAX_LUN = 63;
     // diskEncryptionSet on the OS disk of an image needs 2019-07-01 or later
     private static final String IMAGE_API_VERSION = "2024-03-01";
     private static final String EXTENSION_API_VERSION = "2020-06-01";
@@ -662,9 +665,10 @@ final class DeploymentTemplate {
             }
         }
         List<DataDisk> templateDisks = template.getDataDisks() == null ? List.of() : template.getDataDisks();
-        // the template's disks take the LUNs the image's leave free, lowest first: Azure only allows LUNs up to the
-        // size's disk limit, so they can't go after an image disk with a high LUN
+        // the template's disks go after the image's, as they always have, so that scripts that mount them by LUN
+        // keep working; past the highest LUN Azure allows, they take the LUNs the image's leave free
         Set<Integer> usedLuns = new HashSet<>(imageLuns);
+        int[] nextLun = {imageLuns.isEmpty() ? 0 : Collections.max(imageLuns) + 1};
         for (int i = 0; i < templateDisks.size(); i++) {
             DataDisk dataDisk = templateDisks.get(i);
             ObjectNode disk = disks.addObject();
@@ -673,7 +677,7 @@ final class DeploymentTemplate {
                 disk.put("caching", CachingTypes.NONE.toString());
                 disk.put("createOption", DiskCreateOptionTypes.ATTACH.toString());
                 disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
-                disk.put("lun", freeLun(usedLuns));
+                disk.put("lun", freeLun(usedLuns, nextLun));
                 disk.putObject("managedDisk").put("id",
                         String.format("[resourceId('Microsoft.Compute/disks', %s)]", dataDiskName(i)));
                 continue;
@@ -683,7 +687,7 @@ final class DeploymentTemplate {
             disk.put("createOption", DiskCreateOptionTypes.EMPTY.toString());
             disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
             disk.put("diskSizeGB", dataDisk.getDiskSize());
-            disk.put("lun", freeLun(usedLuns));
+            disk.put("lun", freeLun(usedLuns, nextLun));
             putDiskEncryptionSet(disk.putObject("managedDisk")
                     .put("storageAccountType", dataDisk.getDiskType().getSku()));
         }
@@ -691,9 +695,12 @@ final class DeploymentTemplate {
     }
 
     /**
-     * @return the lowest LUN not yet used, now taken
+     * @return the next LUN, or once past the highest Azure allows, the lowest LUN not yet used; now taken
      */
-    private static int freeLun(Set<Integer> used) {
+    private static int freeLun(Set<Integer> used, int[] next) {
+        if (next[0] <= MAX_LUN && used.add(next[0])) {
+            return next[0]++;
+        }
         int lun = 0;
         while (!used.add(lun)) {
             lun++;
@@ -766,9 +773,9 @@ final class DeploymentTemplate {
                 diskProperties.put("diskMBpsReadWrite", dataDisk.getDiskType().getThroughputMBps());
             }
             if (template.getDiskEncryptionSetId() != null) {
+                // the type comes from the set, which can also encrypt with the platform's key
                 diskProperties.putObject("encryption")
-                        .put("diskEncryptionSetId", template.getDiskEncryptionSetId())
-                        .put("type", "EncryptionAtRestWithCustomerKey");
+                        .put("diskEncryptionSetId", template.getDiskEncryptionSetId());
             }
             disk.set("tags", tags(false));
             disks.add(disk);
