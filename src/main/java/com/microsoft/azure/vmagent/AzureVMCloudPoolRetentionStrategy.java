@@ -122,6 +122,7 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
             //template has changed
             LOGGER.log(Level.INFO, "Delete VM {0} for template {1} not found",
                     new Object[] {agentComputer, agentNode.getTemplate().getTemplateName()});
+            retireForChangedTemplate(agentComputer);
             Computer.threadPoolForRemoting.submit(new Runnable() {
                 @Override
                 public void run() {
@@ -131,10 +132,7 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
             return 1;
         }
 
-        if (retentionMillis != 0
-                && System.currentTimeMillis() - agentNode.getCreationTime() > retentionMillis) {
-            //exceed retention limit
-            LOGGER.log(Level.INFO, "Delete VM {0} for timeout", agentComputer);
+        if (retireIfRetentionTimeReached(agentComputer)) {
             Computer.threadPoolForRemoting.submit(new Runnable() {
                 @Override
                 public void run() {
@@ -168,6 +166,42 @@ public class AzureVMCloudPoolRetentionStrategy extends AzureVMCloudBaseRetention
         });
 
         return 1;
+    }
+
+    /**
+     * Retires an agent older than the retention time, so that it stops taking builds and is deleted once its
+     * builds finish. Without that an agent with several executors that is never fully idle was never replaced.
+     * An agent a user took offline is kept for them, as the cleanup task does.
+     *
+     * @return whether the agent is past the retention time, and is to be deleted once idle
+     */
+    boolean retireIfRetentionTimeReached(AzureVMComputer agentComputer) {
+        AzureVMAgent agentNode = agentComputer.getNode();
+        if (agentNode == null || retentionMillis == 0 || agentComputer.isSetOfflineByUser()
+                || System.currentTimeMillis() - agentNode.getCreationTime() <= retentionMillis) {
+            return false;
+        }
+        if (!agentNode.isRetired()) {
+            LOGGER.log(Level.INFO, "Agent {0} is past the pool retention time, deleting it when idle",
+                    agentComputer.getName());
+            agentComputer.setAcceptingTasks(false);
+            agentNode.retire(Messages._Pool_Retention_Reached(getRetentionInHours()));
+        }
+        return true;
+    }
+
+    /**
+     * Retires an agent whose template changed, so that it stops taking builds and is replaced once its builds finish:
+     * otherwise a busy pool keeps agents with the old settings for as long as it stays busy. An agent a user took
+     * offline is kept for them.
+     */
+    static void retireForChangedTemplate(AzureVMComputer agentComputer) {
+        AzureVMAgent agentNode = agentComputer.getNode();
+        if (agentNode == null || agentComputer.isSetOfflineByUser() || agentNode.isRetired()) {
+            return;
+        }
+        agentComputer.setAcceptingTasks(false);
+        agentNode.retire(Messages._Pool_Template_Changed());
     }
 
     private static void tryDeleteWhenIdle(final AzureVMComputer agentComputer) {
