@@ -3,6 +3,7 @@ package com.microsoft.azure.vmagent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,6 +41,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.microsoft.azure.vmagent.availability.AvailabilitySet;
+import com.microsoft.azure.vmagent.disktype.PerformanceDataDiskType;
+import com.microsoft.azure.vmagent.disktype.PremiumSSDv2;
+import com.microsoft.azure.vmagent.disktype.UltraDisk;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.availability.AvailabilityZone;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
@@ -279,6 +283,16 @@ class DeploymentTemplateTest {
                 })),
                 of("linux-public-ip-prefix", all(image(ubuntu()), linux(), t -> t.setPublicIPPrefix(
                         "/subscriptions/sub/resourceGroups/network-rg/providers/Microsoft.Network/publicIPPrefixes/ci"))),
+                of("linux-disk-performance", all(image(ubuntu()), linux(), t -> {
+                    t.setAvailabilityType(new AvailabilityZone("2"));
+                    t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
+                            performanceDisk(64, new UltraDisk(), 5000, 200),
+                            performanceDisk(128, new PremiumSSDv2(), 4000, null)));
+                })),
+                of("linux-ultra-disk", all(image(ubuntu()), linux(), t -> {
+                    t.setAvailabilityType(new AvailabilityZone("1"));
+                    t.setDataDisks(List.of(new DataDisk(64, "ReadOnly", "UltraSSD_LRS")));
+                })),
                 of("linux-network", all(image(ubuntu()), linux(), t -> {
                     t.setVirtualNetworkName("vnet");
                     t.setVirtualNetworkResourceGroupName("network-rg");
@@ -412,6 +426,37 @@ class DeploymentTemplateTest {
         assertThat(e.getMessage(), containsString("username with a password or an SSH key"));
     }
 
+    @Test
+    void rejectsDisksThatSetTheirPerformanceInAZoneChosenByAzure() {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        template.setAvailabilityType(new AvailabilityZone(AvailabilityZone.AZURE_SELECTED));
+        template.setDataDisks(List.of(performanceDisk(64, new UltraDisk(), 5000, null)));
+        cloud.setVmTemplates(List.of(template));
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.build(template, inputs));
+        assertThat(e.getMessage(), containsString("specific availability zone"));
+        // and before anything is uploaded for the deployment
+        e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyDataDisks(template));
+        assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void onlyTheDataDisksOfTheVirtualMachineAreItsOwn() {
+        assertThat(AzureVMCloud.isDataDiskOf("agent1", "Microsoft.Compute/disks", "agent1_DataDisk2"), is(true));
+        assertThat(AzureVMCloud.isDataDiskOf("agent1", "Microsoft.Compute/disks", "agent10_DataDisk2"), is(false));
+        assertThat(AzureVMCloud.isDataDiskOf("agent1", "Microsoft.Compute/virtualMachines", "agent1_DataDisk2"),
+                is(false));
+    }
+
     /**
      * Checks that every variable and parameter the template refers to is defined, and every parameter but the
      * count has a value.
@@ -486,5 +531,14 @@ class DeploymentTemplateTest {
         return json.replace(info.getDeploymentName(), "<deployment>")
                 .replace(jenkins.model.Jenkins.get().getRootUrl(), "<jenkins url>/")
                 .replace(info.getVmBaseName(), "<vm>") + "\n";
+    }
+
+    private static DataDisk performanceDisk(int size, PerformanceDataDiskType type, Integer iops,
+                                            Integer throughputMBps) {
+        type.setIops(iops);
+        type.setThroughputMBps(throughputMBps);
+        DataDisk disk = new DataDisk(size);
+        disk.setDiskType(type);
+        return disk;
     }
 }

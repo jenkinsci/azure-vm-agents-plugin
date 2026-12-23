@@ -1,11 +1,13 @@
 package com.microsoft.azure.vmagent.util;
 
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.ImageReferenceType;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
 import org.apache.commons.lang3.StringUtils;
 
+import java.util.List;
 import java.util.Objects;
 
 public final class TemplateUtil {
@@ -27,6 +29,7 @@ public final class TemplateUtil {
                 && same(a.getNewStorageAccountName(), b.getNewStorageAccountName())
                 && same(a.getExistingStorageAccountName(), b.getExistingStorageAccountName())
                 && a.getOsDiskSize() == b.getOsDiskSize()
+                && Objects.equals(dataDisks(a), dataDisks(b))
                 && sameImage(a, b)
                 && same(a.getCredentialsId(), b.getCredentialsId())
                 && same(a.getOsType(), b.getOsType())
@@ -59,7 +62,13 @@ public final class TemplateUtil {
      */
     public static boolean canStartAgainFor(@CheckForNull AzureVMAgentTemplate deployedWith,
                                            AzureVMAgentTemplate template) {
-        return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix());
+        return same(deployedWith == null ? null : deployedWith.getPublicIPPrefix(), template.getPublicIPPrefix())
+                // nor the disks it has, or their type and performance
+                && dataDisks(deployedWith).equals(dataDisks(template));
+    }
+
+    private static List<DataDisk> dataDisks(@CheckForNull AzureVMAgentTemplate template) {
+        return template == null || template.getDataDisks() == null ? List.of() : template.getDataDisks();
     }
 
     /**

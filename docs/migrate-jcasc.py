@@ -7,6 +7,7 @@ Migrates Configuration as Code (JCasC) YAML for the Azure VM Agents plugin to th
 * the storage account settings become `storageAccount`, the resource group settings `resourceGroup`,
 * the retention strategies use their short names (idle, pool, once),
 * `ephemeralOSDisk: true` becomes `ephemeralOSDisk: {}`, and `ephemeralOSDisk: false` is dropped,
+* the `storageAccountType`, `diskCache`, `iops` and `throughputMBps` of a data disk become its `diskType`,
 * settings whose default changed are written with the value that was used before.
 
 Running it on migrated YAML changes nothing.
@@ -314,6 +315,50 @@ def build_image(template, new_map, log):
     return image
 
 
+# data disk SKU: its type, and whether that type is cached (others set their IOPS and throughput)
+DATA_DISK_TYPES = {
+    "standard_lrs": ("standardHDD", True),
+    "standardssd_lrs": ("standardSSD", True),
+    "premium_lrs": ("premiumSSD", True),
+    "standardssd_zrs": ("standardSSD", True),
+    "premium_zrs": ("premiumSSD", True),
+    "premiumv2_lrs": ("premiumSSDv2", False),
+    "ultrassd_lrs": ("ultraDisk", False),
+}
+DATA_DISK_SETTINGS = ["storageAccountType", "diskCache", "iops", "throughputMBps"]
+
+
+def migrate_data_disk(disk, new_map, name, log):
+    """Moves the SKU, caching and performance of a data disk into its diskType; true if anything changed."""
+    if not any(key in disk for key in DATA_DISK_SETTINGS):
+        return False
+    if "diskType" in disk:
+        log(f"{name}: a data disk has both diskType and old disk settings, the old ones are dropped")
+        for key in DATA_DISK_SETTINGS:
+            disk.pop(key, None)
+        return True
+    sku = disk.get("storageAccountType")
+    sku = "Standard_LRS" if is_blank(sku) else str(sku)
+    if sku.lower() not in DATA_DISK_TYPES:
+        log(f"{name}: data disk type {sku} is unknown or uses a variable, left unchanged")
+        return False
+    symbol, cached = DATA_DISK_TYPES[sku.lower()]
+    settings = new_map()
+    if cached:
+        copy_if_set(disk, "diskCache", settings)
+        if sku.lower().endswith("_zrs"):
+            settings["zoneRedundant"] = True
+    else:
+        copy_if_set(disk, "iops", settings)
+        copy_if_set(disk, "throughputMBps", settings)
+    disk_type = new_map()
+    disk_type[symbol] = settings
+    for key in DATA_DISK_SETTINGS:
+        disk.pop(key, None)
+    disk["diskType"] = disk_type
+    return True
+
+
 def restructure_template(template, new_map, log):
     """Moves the image and storage account settings into their own types; true if anything changed."""
     name = template.get("templateName", "<unnamed>")
@@ -365,6 +410,10 @@ def restructure_template(template, new_map, log):
         else:
             log(f"{name}: ephemeralOSDisk uses a variable, left unchanged: it is now ephemeralOSDisk: {{}} "
                 f"to use an ephemeral OS disk, or left out not to")
+
+    for disk in template.get("dataDisks") or []:
+        if isinstance(disk, dict) and migrate_data_disk(disk, new_map, name, log):
+            changed = True
 
     if "diskType" in template:
         if template.pop("diskType") != "managed":

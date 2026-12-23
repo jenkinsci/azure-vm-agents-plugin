@@ -128,6 +128,9 @@ template and the resource group of a cloud work the same way: `new` or `existing
 | `storageAccountNameReferenceType: "existing"`, `existingStorageAccountName`, `useEntraIdForStorageAccount` | `storageAccount: existing: name`, `useEntraId` |
 | `ephemeralOSDisk: true` (from the release after 1139)                 | `ephemeralOSDisk: {}`, or `ephemeralOSDisk: placement: "NvmeDisk"` |
 | `ephemeralOSDisk: false`                                               | left out                                                     |
+| data disk `storageAccountType: "Standard_LRS"`, `"StandardSSD_LRS"` or `"Premium_LRS"`, `diskCache` | `diskType: standardHDD`, `standardSSD` or `premiumSSD`, with `diskCache` |
+| data disk `storageAccountType: "StandardSSD_ZRS"` or `"Premium_ZRS"`, `diskCache` | `diskType: standardSSD` or `premiumSSD`, with `diskCache` and `zoneRedundant: true` |
+| data disk `storageAccountType: "PremiumV2_LRS"` or `"UltraSSD_LRS"`, `iops`, `throughputMBps` | `diskType: premiumSSDv2` or `ultraDisk`, with `iops`, `throughputMBps` |
 | cloud `resourceGroupReferenceType: "new"`, `newResourceGroupName`     | cloud `resourceGroup: new: name`                             |
 | cloud `resourceGroupReferenceType: "existing"`, `existingResourceGroupName` | cloud `resourceGroup: existing: name`                  |
 | `retentionStrategy: azureVMCloudRetentionStrategy`                    | `retentionStrategy: idle` (the old name still works)         |
