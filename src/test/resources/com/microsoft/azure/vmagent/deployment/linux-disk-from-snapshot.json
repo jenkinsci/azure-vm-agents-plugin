@@ -62,8 +62,7 @@
           "sourceResourceId" : "/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/snapshots/cache"
         },
         "encryption" : {
-          "diskEncryptionSetId" : "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents",
-          "type" : "EncryptionAtRestWithCustomerKey"
+          "diskEncryptionSetId" : "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents"
         }
       },
       "sku" : {
@@ -93,8 +92,7 @@
         "diskMBpsReadWrite" : 250,
         "diskSizeGB" : 256,
         "encryption" : {
-          "diskEncryptionSetId" : "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents",
-          "type" : "EncryptionAtRestWithCustomerKey"
+          "diskEncryptionSetId" : "/subscriptions/sub/resourceGroups/keys-rg/providers/Microsoft.Compute/diskEncryptionSets/agents"
         }
       },
       "sku" : {
