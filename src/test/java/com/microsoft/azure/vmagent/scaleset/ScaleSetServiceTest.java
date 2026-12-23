@@ -365,7 +365,8 @@ class ScaleSetServiceTest {
     }
 
     private static String decodedScript(List<String> lines) {
-        Matcher matcher = Pattern.compile("'([A-Za-z0-9+/=]{8,})'").matcher(String.join("\n", lines));
+        Matcher matcher = Pattern.compile("(?:FromBase64String\\(|echo )'([A-Za-z0-9+/=]+)'")
+                .matcher(String.join("\n", lines));
         assertThat(matcher.find(), is(true));
         return new String(Base64.getDecoder().decode(matcher.group(1)), StandardCharsets.UTF_8);
     }
@@ -415,6 +416,7 @@ class ScaleSetServiceTest {
         assertThat(decodedScript(script),
                 is("\uFEFF& {\n" + init + "\n} 'https://jenkins.example.com/' 'it''s' 'abc123'\n"));
         assertThat(script, hasItem("$dir = Join-Path $env:TEMP ('jenkins-agent-init-' + [guid]::NewGuid())"));
+        assertThat(script, hasItem("  Set-Acl -Path $dir -AclObject $acl"));
         assertThat(String.join("\n", script), not(containsString("abc123")));
         assertThat(script, hasItem("& powershell.exe -ExecutionPolicy Unrestricted -File $script"));
         assertThat(script.get(script.size() - 1), is("Write-Output ('jenkins-init-script-exit=' + $rc)"));

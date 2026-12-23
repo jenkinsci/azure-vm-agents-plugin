@@ -555,6 +555,17 @@ public class ScaleSetService {
                     // in a new folder that can't be guessed, so that no other user can have created the file first
                     "$dir = Join-Path $env:TEMP ('jenkins-agent-init-' + [guid]::NewGuid())",
                     "New-Item -ItemType Directory -Path $dir | Out-Null",
+                    // readable only by SYSTEM and administrators, whatever the image allows in the temporary directory
+                    "if ($IsWindows -ne $false) {",
+                    "  $acl = New-Object System.Security.AccessControl.DirectorySecurity",
+                    "  $acl.SetAccessRuleProtection($true, $false)",
+                    "  foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {",
+                    "    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule("
+                            + "(New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', "
+                            + "'ContainerInherit, ObjectInherit', 'None', 'Allow')))",
+                    "  }",
+                    "  Set-Acl -Path $dir -AclObject $acl",
+                    "}",
                     "$script = Join-Path $dir 'jenkins-agent-init.ps1'",
                     "[System.IO.File]::WriteAllBytes($script, [System.Convert]::FromBase64String('" + encoded + "'))",
                     "& powershell.exe -ExecutionPolicy Unrestricted -File $script",
