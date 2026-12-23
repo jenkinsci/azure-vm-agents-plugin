@@ -35,6 +35,7 @@ import com.microsoft.azure.vmagent.builders.AdvancedImage;
 import com.microsoft.azure.vmagent.builders.AdvancedImageBuilder;
 import com.microsoft.azure.vmagent.builders.BuiltInImageBuilder;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.identity.UserAssignedIdentity;
 import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.image.GalleryImage;
@@ -54,6 +55,10 @@ import com.microsoft.azure.vmagent.resources.AzureStorageAccount;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewStorageAccount;
 import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
+import com.microsoft.azure.vmagent.security.ConfidentialVM;
+import com.microsoft.azure.vmagent.security.SecurityType;
+import com.microsoft.azure.vmagent.security.StandardSecurity;
+import com.microsoft.azure.vmagent.security.TrustedLaunch;
 import com.microsoft.azure.vmagent.util.AzureClientHolder;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -220,9 +225,14 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @XStreamDeserializable
     private transient boolean installQemu;
 
-    private boolean trustedLaunch;
+    @Deprecated
+    @XStreamDeserializable
+    private transient boolean trustedLaunch;
+    @Deprecated
+    @XStreamDeserializable
+    private transient ConfidentialVM confidentialVM;
+    private SecurityType securityType; // null for a standard VM; replaces trustedLaunch and confidentialVM
     private boolean bootDiagnostics; // serial log and screenshot kept in storage Azure manages
-    private ConfidentialVM confidentialVM; // null for a VM that isn't confidential; takes the place of trustedLaunch
 
     private AzureOSConfiguration operatingSystem;
 
@@ -280,7 +290,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @XStreamDeserializable
     private transient String sshConfig;
 
-    private String initScript; // only read, from templates saved before initScriptSource
+    @Deprecated
+    @XStreamDeserializable
+    private transient String initScript; // from templates saved before initScriptSource
 
     private String terminateScript;
 
@@ -338,9 +350,15 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean enableMSI;
 
-    private boolean enableUAMI;
+    @Deprecated
+    @XStreamDeserializable
+    private transient boolean enableUAMI;
 
-    private String uamiID;
+    @Deprecated
+    @XStreamDeserializable
+    private transient String uamiID;
+
+    private UserAssignedIdentity userAssignedIdentity; // null for none; replaces enableUAMI and uamiID
 
     private boolean useUppercaseComputerName;
 
@@ -594,15 +612,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.spotInstance = spotInstance;
     }
 
-    public boolean isTrustedLaunch() {
-        return trustedLaunch;
-    }
-
-    @DataBoundSetter
-    public void setTrustedLaunch(boolean trustedLaunch) {
-        this.trustedLaunch = trustedLaunch;
-    }
-
     public boolean isBootDiagnostics() {
         return bootDiagnostics;
     }
@@ -611,12 +620,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.bootDiagnostics = bootDiagnostics;
     }
 
-    @CheckForNull public ConfidentialVM getConfidentialVM() {
-        return confidentialVM;
+    /**
+     * @return the security type, null for a standard VM
+     */
+    @CheckForNull public SecurityType getSecurityType() {
+        return securityType;
     }
 
-    @DataBoundSetter public void setConfidentialVM(ConfidentialVM confidentialVM) {
-        this.confidentialVM = confidentialVM;
+    @DataBoundSetter public void setSecurityType(SecurityType securityType) {
+        // kept as none, so that a standard VM is the same whether it was chosen or left out
+        this.securityType = securityType instanceof StandardSecurity ? null : securityType;
     }
 
     /**
@@ -704,7 +717,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         labelDataSet = Label.parse(labels);
         if (initScript != null) {
             setInitScript(new InlineInitScript(initScript));
-            initScript = null;
+        }
+        if (securityType == null) {
+            securityType = confidentialVM != null ? confidentialVM : trustedLaunch ? new TrustedLaunch() : null;
+        }
+        if (userAssignedIdentity == null && enableUAMI) {
+            userAssignedIdentity = new UserAssignedIdentity(uamiID);
         }
         if (osDisk == null) {
             boolean ephemeral = ephemeralOS != null || Boolean.TRUE.equals(ephemeralOSDisk);
@@ -1235,22 +1253,25 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return enableMSI;
     }
 
+    /**
+     * @return the user assigned managed identity of the VMs, null for none
+     */
+    @CheckForNull
+    public UserAssignedIdentity getUserAssignedIdentity() {
+        return userAssignedIdentity;
+    }
+
     @DataBoundSetter
-    public void setEnableUAMI(boolean enableUAMI) {
-        this.enableUAMI = enableUAMI;
+    public void setUserAssignedIdentity(UserAssignedIdentity userAssignedIdentity) {
+        this.userAssignedIdentity = userAssignedIdentity;
     }
 
-    public boolean isEnableUAMI() {
-        return enableUAMI;
-    }
-
-    @DataBoundSetter
-    public void setUamiID(String uamiID) {
-        this.uamiID = uamiID;
-    }
-
-    public String getUamiID() {
-        return uamiID;
+    /**
+     * @return the resource ID of the VMs' user assigned managed identity, null for none
+     */
+    @CheckForNull
+    public String getUserAssignedIdentityId() {
+        return userAssignedIdentity == null ? null : userAssignedIdentity.getId();
     }
 
     public boolean getUseUppercaseComputerName() {
@@ -1302,8 +1323,8 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 .withRunScriptAsRoot(getExecuteInitScriptAsRoot())
                 .withDoNotUseMachineIfInitFails(getDoNotUseMachineIfInitFails())
                 .withEnableMSI(isEnableMSI())
-                .withEnableUAMI(isEnableUAMI())
-                .withGetUamiID(getUamiID())
+                .withEnableUAMI(userAssignedIdentity != null)
+                .withGetUamiID(getUserAssignedIdentityId())
                 .build();
     }
 
@@ -1651,6 +1672,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return new NewStorageAccount(null);
         }
 
+        public SecurityType getDefaultSecurityType() {
+            return new StandardSecurity();
+        }
+
         public OSDisk getDefaultOsDisk() {
             return new ManagedOSDisk();
         }
@@ -1857,7 +1882,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             if (template.getScaleSet() != null) {
                 return ScaleSetAgents.verifyForm(template, delegate, cloud.getResourceGroupName());
             }
-            if (template.isUseEntraIdForStorageAccount() && StringUtils.isBlank(template.getUamiID())) {
+            if (template.isUseEntraIdForStorageAccount() && template.getUserAssignedIdentityId() == null) {
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
 

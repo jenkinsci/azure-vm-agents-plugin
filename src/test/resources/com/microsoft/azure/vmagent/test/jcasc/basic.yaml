@@ -20,7 +20,6 @@ jenkins:
             credentialsId: "admin-cred"
             doNotUseMachineIfInitFails: true
             enableMSI: false
-            enableUAMI: false
             labels: "ubuntu"
             location: "East US"
             storageAccount:
@@ -41,7 +40,7 @@ jenkins:
                 value: "test"
             templateDisabled: false
             templateName: "ubuntu"
-            trustedLaunch: true
+            securityType: trustedLaunch
             usageMode: "NORMAL"
             usePrivateIP: false
             virtualMachineSize: "Standard_DS2_v2"

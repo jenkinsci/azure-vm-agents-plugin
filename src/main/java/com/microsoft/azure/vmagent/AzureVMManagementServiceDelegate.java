@@ -226,7 +226,8 @@ public final class AzureVMManagementServiceDelegate {
                 inputs.startupScriptUri = scriptUri;
                 inputs.startupScriptName = scriptName;
                 if (template.isUseEntraIdForStorageAccount()) {
-                    inputs.storageIdentityClientId = azureClient.identities().getById(template.getUamiID()).clientId();
+                    inputs.storageIdentityClientId = azureClient.identities()
+                            .getById(template.getUserAssignedIdentityId()).clientId();
                 } else {
                     List<StorageAccountKey> storageKeys = azureClient.storageAccounts()
                             .getByResourceGroup(template.getResourceGroupName(), storageAccountName)

@@ -24,6 +24,7 @@
       operatingSystem:
         linux:
           licenseType: "RHEL_BYOS"
+      securityType: "trustedLaunch"
       storageAccount:
         new:
           name: "agent-storage"
@@ -31,5 +32,4 @@
       - name: "env"
         value: "test"
       templateName: "ubuntu"
-      trustedLaunch: true
       virtualMachineSize: "Standard_DS2_v2"

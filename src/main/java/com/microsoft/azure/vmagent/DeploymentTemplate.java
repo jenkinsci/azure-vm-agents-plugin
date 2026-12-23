@@ -20,6 +20,8 @@ import com.microsoft.azure.vmagent.image.ManagedImage;
 import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.image.VhdImage;
 import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
+import com.microsoft.azure.vmagent.security.ConfidentialVM;
+import com.microsoft.azure.vmagent.security.SecurityType;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.InitScriptFetcher;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
@@ -274,8 +276,7 @@ final class DeploymentTemplate {
      */
     static List<String> confidentialVMProblems(AzureVMAgentTemplate template) {
         List<String> problems = new ArrayList<>();
-        ConfidentialVM confidential = template.getConfidentialVM();
-        if (confidential == null) {
+        if (!(template.getSecurityType() instanceof ConfidentialVM confidential)) {
             return problems;
         }
         String encryptionType = confidential.getSecurityEncryptionType();
@@ -313,8 +314,7 @@ final class DeploymentTemplate {
         if (!problems.isEmpty()) {
             throw AzureCloudException.create(problems.get(0));
         }
-        ConfidentialVM confidential = template.getConfidentialVM();
-        if (confidential != null && confidential.encryptsOSDisk()
+        if (template.getSecurityType() instanceof ConfidentialVM confidential && confidential.encryptsOSDisk()
                 && template.getDiskEncryptionSetId() != null && !inputs.imageDataDiskLuns.isEmpty()) {
             throw AzureCloudException.create(Messages.Confidential_VM_Disk_Encryption_Set_OS_Disk_Only());
         }
@@ -585,18 +585,18 @@ final class DeploymentTemplate {
      */
     private void putIdentity(ObjectNode vm) {
         boolean system = template.isEnableMSI();
-        boolean user = template.isEnableUAMI();
-        if (!system && !user) {
+        String user = template.getUserAssignedIdentityId();
+        if (!system && user == null) {
             return;
         }
         ObjectNode identity = vm.putObject("identity");
-        if (system && user) {
+        if (system && user != null) {
             identity.put("type", "SystemAssigned, UserAssigned");
         } else {
             identity.put("type", system ? "SystemAssigned" : "UserAssigned");
         }
-        if (user) {
-            identity.putObject("userAssignedIdentities").putObject(template.getUamiID());
+        if (user != null) {
+            identity.putObject("userAssignedIdentities").putObject(user);
         }
     }
 
@@ -702,8 +702,7 @@ final class DeploymentTemplate {
         osDisk.put("createOption", "FromImage");
         ObjectNode osManagedDisk = osDisk.putObject("managedDisk")
                 .put("storageAccountType", "[variables('osDiskStorageAccountType')]");
-        ConfidentialVM confidential = template.getConfidentialVM();
-        if (confidential != null) {
+        if (template.getSecurityType() instanceof ConfidentialVM confidential) {
             ObjectNode diskSecurity = osManagedDisk.putObject("securityProfile")
                     .put("securityEncryptionType", confidential.getSecurityEncryptionType());
             // the disk encryption set encrypts the OS disk confidentially, instead of at rest
@@ -926,9 +925,9 @@ final class DeploymentTemplate {
 
     private void putSecurityProfile(ObjectNode vmProperties) {
         ObjectNode securityProfile = MAPPER.createObjectNode();
-        // a confidential VM takes the place of trusted launch, which the form refuses alongside it
-        String securityType = template.getConfidentialVM() != null ? "ConfidentialVM"
-                : template.isTrustedLaunch() ? "TrustedLaunch" : null;
+        // a standard VM has none
+        SecurityType kind = template.getSecurityType();
+        String securityType = kind == null ? null : kind.getAzureSecurityType();
         if (securityType != null) {
             securityProfile.put("securityType", securityType);
             ObjectNode uefi = securityProfile.putObject("uefiSettings");

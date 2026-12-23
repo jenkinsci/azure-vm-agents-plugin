@@ -13,8 +13,6 @@
         availabilitySet:
           name: "vm-agents"
       bootDiagnostics: true
-      confidentialVM: {
-        }
       credentialsId: "admin-cred"
       dataDisks:
       - diskSize: 10
@@ -73,6 +71,7 @@
             timeZone: "Europe/London"
             to: "18:00"
           - minimumAgents: 1
+      securityType: "confidentialVM"
       storageAccount:
         new:
           name: "agent-storage"
@@ -81,6 +80,8 @@
       templateDesc: "desc"
       templateName: "azure"
       usePrivateIP: true
+      userAssignedIdentity:
+        id: "/subscriptions/sub/resourceGroups/ids/providers/Microsoft.ManagedIdentity/userAssignedIdentities/agents"
       virtualMachineSize: "Standard_A2"
       virtualNetworkName: "vm-agent"
       virtualNetworkResourceGroupName: "vm-agent"

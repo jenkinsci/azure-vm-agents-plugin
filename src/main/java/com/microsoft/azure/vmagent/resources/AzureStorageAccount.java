@@ -49,11 +49,11 @@ public abstract class AzureStorageAccount extends AbstractDescribableImpl<AzureS
 
         @POST
         public FormValidation doCheckUseEntraId(
-                @QueryParameter boolean value, @RelativePath("..") @QueryParameter boolean enableUAMI) {
+                @QueryParameter boolean value, @RelativePath("..") @QueryParameter boolean userAssignedIdentity) {
             if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
                 return FormValidation.ok();
             }
-            if (value && !enableUAMI) {
+            if (value && !userAssignedIdentity) {
                 return FormValidation.error(Messages.AzureVMAgentTemplate_EntraIdNeedsUami());
             }
             return FormValidation.ok();

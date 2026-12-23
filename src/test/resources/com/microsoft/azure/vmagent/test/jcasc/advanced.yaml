@@ -42,7 +42,8 @@ jenkins:
                     diskCache: "ReadOnly"
             doNotUseMachineIfInitFails: true
             enableMSI: false
-            enableUAMI: false
+            userAssignedIdentity:
+              id: "/subscriptions/sub/resourceGroups/ids/providers/Microsoft.ManagedIdentity/userAssignedIdentities/agents"
             initScript:
               inline:
                 script: "yum install -y java\nyum install -y nodejs\ncat /etc/hosts"
@@ -82,8 +83,9 @@ jenkins:
               ephemeral:
                 placement: "NvmeDisk"
                 size: 40
-            confidentialVM:
-              securityEncryptionType: "VMGuestStateOnly"
+            securityType:
+              confidentialVM:
+                securityEncryptionType: "VMGuestStateOnly"
             subnetName: "jenkins"
             templateDesc: "desc"
             templateDisabled: false

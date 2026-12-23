@@ -95,6 +95,9 @@ import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
+import com.microsoft.azure.vmagent.security.ConfidentialVM;
+import com.microsoft.azure.vmagent.security.TrustedLaunch;
+import com.microsoft.azure.vmagent.identity.UserAssignedIdentity;
 
 /**
  * Checks the ARM template and parameters that a deployment sends to Azure, for templates covering the images,
@@ -313,7 +316,7 @@ class DeploymentTemplateTest {
                 // virtual machine options
                 of("linux-options", all(image(ubuntu()), linux(), t -> {
                     t.setSpotInstance(true);
-                    t.setTrustedLaunch(true);
+                    t.setSecurityType(new TrustedLaunch());
                     t.setAcceleratedNetworking(true);
                     EphemeralOSDisk osDisk = new EphemeralOSDisk();
                     osDisk.setSize(64);
@@ -339,13 +342,13 @@ class DeploymentTemplateTest {
                 // confidential VMs, encrypting only the guest state by default
                 of("linux-confidential", all(image(ubuntuConfidential()), linux(), t -> {
                     size(t, "Standard_DC2as_v5");
-                    t.setConfidentialVM(new ConfidentialVM());
+                    t.setSecurityType(new ConfidentialVM());
                     t.setEncryptionAtHost(true);
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS")));
                 })),
                 of("linux-confidential-ephemeral", all(image(ubuntuConfidential()), linux(), t -> {
                     size(t, "Standard_DC2ads_v5");
-                    t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY));
+                    t.setSecurityType(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY));
                     EphemeralOSDisk disk = new EphemeralOSDisk();
                     disk.setPlacement("ResourceDisk");
                     t.setOsDisk(disk);
@@ -353,7 +356,7 @@ class DeploymentTemplateTest {
                 // the OS disk encrypted confidentially with a customer-managed key
                 of("linux-confidential-disk-encryption-set", all(image(ubuntuConfidential()), linux(), t -> {
                     size(t, "Standard_DC2as_v5");
-                    t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
+                    t.setSecurityType(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
                     t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
                 })),
                 of("linux-public-ip-prefix", all(image(ubuntu()), linux(), t -> t.setPublicIPPrefix(
@@ -422,9 +425,8 @@ class DeploymentTemplateTest {
                 })),
                 of("linux-managed-identities", all(image(ubuntu()), linux(), t -> {
                     t.setEnableMSI(true);
-                    t.setEnableUAMI(true);
-                    t.setUamiID("/subscriptions/sub/resourceGroups/ids/providers/"
-                            + "Microsoft.ManagedIdentity/userAssignedIdentities/agent");
+                    t.setUserAssignedIdentity(new UserAssignedIdentity("/subscriptions/sub/resourceGroups/ids/providers/"
+                            + "Microsoft.ManagedIdentity/userAssignedIdentities/agent"));
                 })),
                 of("linux-system-identity", all(image(ubuntu()), linux(), t -> t.setEnableMSI(true))),
                 of("linux-availability-set", all(image(ubuntu()), linux(),
@@ -444,9 +446,8 @@ class DeploymentTemplateTest {
                     ExistingStorageAccount storage = new ExistingStorageAccount("agentstore");
                     storage.setUseEntraId(true);
                     t.setStorageAccount(storage);
-                    t.setEnableUAMI(true);
-                    t.setUamiID("/subscriptions/sub/resourceGroups/ids/providers/"
-                            + "Microsoft.ManagedIdentity/userAssignedIdentities/agent");
+                    t.setUserAssignedIdentity(new UserAssignedIdentity("/subscriptions/sub/resourceGroups/ids/providers/"
+                            + "Microsoft.ManagedIdentity/userAssignedIdentities/agent"));
                 }), azure -> when(azure.identities().getById(anyString()).clientId()).thenReturn("uami-client")),
                 of("windows-options", all(image(windowsServer()), password(), inbound(),
                         t -> t.setInitScript(new InlineInitScript("Write-Output hello")), windows(w -> {
@@ -606,11 +607,8 @@ class DeploymentTemplateTest {
     }
 
     @Test
-    void aConfidentialVMTakesThePlaceOfTrustedLaunch() throws Exception {
-        AzureVMAgentTemplate template = confidentialTemplate(t -> {
-            t.setTrustedLaunch(true);
-            t.setConfidentialVM(new ConfidentialVM());
-        });
+    void aConfidentialVMHasItsOwnSecurityType() throws Exception {
+        AzureVMAgentTemplate template = confidentialTemplate(t -> t.setSecurityType(new ConfidentialVM()));
         JsonNode vm = null;
         for (JsonNode resource : DeploymentTemplate.build(template, inputs()).template().get("resources")) {
             if ("Microsoft.Compute/virtualMachines".equals(resource.get("type").asText())) {
@@ -625,7 +623,7 @@ class DeploymentTemplateTest {
     @Test
     void refusesConfidentialVMsWithAcceleratedNetworking() {
         AzureVMAgentTemplate template = confidentialTemplate(t -> {
-            t.setConfidentialVM(new ConfidentialVM());
+            t.setSecurityType(new ConfidentialVM());
             t.setAcceleratedNetworking(true);
         });
         assertThat(refusal(template, inputs()), containsString("accelerated networking"));
@@ -634,7 +632,7 @@ class DeploymentTemplateTest {
     @Test
     void refusesAnEphemeralOSDiskEncryptedConfidentially() {
         AzureVMAgentTemplate template = confidentialTemplate(t -> {
-            t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
+            t.setSecurityType(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
             t.setOsDisk(new EphemeralOSDisk());
         });
         assertThat(refusal(template, inputs()), containsString("ephemeral OS disk"));
@@ -643,7 +641,7 @@ class DeploymentTemplateTest {
     @Test
     void refusesADiskEncryptionSetWhenOnlyTheGuestStateIsEncrypted() {
         AzureVMAgentTemplate template = confidentialTemplate(t -> {
-            t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY));
+            t.setSecurityType(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY));
             t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
         });
         assertThat(refusal(template, inputs()), containsString("DiskWithVMGuestState"));
@@ -652,7 +650,7 @@ class DeploymentTemplateTest {
     @Test
     void refusesOtherDisksForTheConfidentialDiskEncryptionSet() {
         Consumer<AzureVMAgentTemplate> withSet = t -> {
-            t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
+            t.setSecurityType(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
             t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
         };
         AzureVMAgentTemplate dataDisks = confidentialTemplate(all(withSet,
@@ -672,7 +670,7 @@ class DeploymentTemplateTest {
     @Test
     void refusesAnUnknownConfidentialEncryptionType() {
         AzureVMAgentTemplate template = confidentialTemplate(
-                t -> t.setConfidentialVM(confidential("NonPersistedTPM")));
+                t -> t.setSecurityType(confidential("NonPersistedTPM")));
         assertThat(refusal(template, inputs()), containsString("NonPersistedTPM"));
     }
 
@@ -750,7 +748,7 @@ class DeploymentTemplateTest {
     @Test
     void theSettingsAConfidentialVMCantHaveAreFoundWhenTheTemplateIsVerified() {
         AzureVMAgentTemplate template = confidentialTemplate(t -> {
-            t.setConfidentialVM(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
+            t.setSecurityType(confidential(ConfidentialVM.DISK_WITH_VM_GUEST_STATE));
             t.setOsDisk(new EphemeralOSDisk());
             t.setDiskEncryptionSetId(DISK_ENCRYPTION_SET_ID);
             image(new VhdImage("https://store.blob.core.windows.net/vhds/a.vhd")).accept(t);
@@ -762,7 +760,7 @@ class DeploymentTemplateTest {
         assertThat(problems.get(0), containsString("ephemeral OS disk"));
         assertThat(problems.get(1), containsString("ConfidentialVmEncryptedWithCustomerKey"));
         assertThat(DeploymentTemplate.confidentialVMProblems(confidentialTemplate(
-                t -> t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY)))), is(empty()));
+                t -> t.setSecurityType(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY)))), is(empty()));
     }
 
     @Test

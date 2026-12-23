@@ -34,6 +34,7 @@ import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
+import com.microsoft.azure.vmagent.security.ConfidentialVM;
 
 @WithJenkins
 class StoppedAndOfflineAgentsTest {
@@ -139,11 +140,11 @@ class StoppedAndOfflineAgentsTest {
         AzureVMAgentTemplate deployedWith = template();
         ConfidentialVM guestStateOnly = new ConfidentialVM();
         guestStateOnly.setSecurityEncryptionType(ConfidentialVM.VM_GUEST_STATE_ONLY);
-        deployedWith.setConfidentialVM(guestStateOnly);
+        deployedWith.setSecurityType(guestStateOnly);
         AzureVMAgentTemplate template = template();
         ConfidentialVM encryptedDisk = new ConfidentialVM();
         encryptedDisk.setSecurityEncryptionType(ConfidentialVM.DISK_WITH_VM_GUEST_STATE);
-        template.setConfidentialVM(encryptedDisk);
+        template.setSecurityType(encryptedDisk);
         AzureVMAgentTemplate plain = template();
         AzureVMCloud cloud = cloud(template, stopped("pool-1", deployedWith), stopped("pool-2", plain));
         List<NodeProvisioner.PlannedNode> planned = new ArrayList<>();

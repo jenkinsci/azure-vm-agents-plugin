@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
+import com.microsoft.azure.vmagent.security.ConfidentialVM;
 
 import static io.jenkins.plugins.casc.misc.Util.getJenkinsRoot;
 import static io.jenkins.plugins.casc.misc.Util.toYamlString;
@@ -62,7 +63,8 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.isAutoLogonEnabled(), is(true));
         assertThat(template.getAutoLogon().getScript(), is("Write-Output hello"));
         assertThat(template.isEnableMSI(), is(false));
-        assertThat(template.isEnableUAMI(), is(false));
+        assertThat(template.getUserAssignedIdentityId(), is("/subscriptions/sub/resourceGroups/ids/providers/"
+                + "Microsoft.ManagedIdentity/userAssignedIdentities/agents"));
         assertThat(template.getExecuteInitScriptAsRoot(), is(false));
         assertThat(template.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
         assertThat(template.getDomainName(), is("example.com"));
@@ -120,8 +122,7 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.getStorageAccountType(), is("Premium_LRS"));
         assertThat(template.getOsDiskStorageAccountType(), nullValue());
         assertThat(template.getEphemeralOSDisk().getPlacement(), is("NvmeDisk"));
-        assertThat(template.getConfidentialVM().getSecurityEncryptionType(), is("VMGuestStateOnly"));
-        assertThat(template.isTrustedLaunch(), is(false));
+        assertThat(((ConfidentialVM) template.getSecurityType()).getSecurityEncryptionType(), is("VMGuestStateOnly"));
 
         assertThat(template.isTemplateDisabled(), is(false));
         assertThat(template.getTemplateName(), is("azure"));

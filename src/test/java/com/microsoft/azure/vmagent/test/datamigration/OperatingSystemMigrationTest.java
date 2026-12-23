@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.jvnet.hudson.test.recipes.LocalData;
+import com.microsoft.azure.vmagent.identity.UserAssignedIdentity;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -79,8 +80,7 @@ class OperatingSystemMigrationTest {
         assertThat(template.getDoNotUseMachineIfInitFails(), is(true));
         // the deployment always applied managed identity to built-in images, so it is kept
         assertThat(template.isEnableMSI(), is(true));
-        assertThat(template.isEnableUAMI(), is(true));
-        assertThat(template.getUamiID(), is("/subscriptions/x/uami"));
+        assertThat(template.getUserAssignedIdentity(), is(new UserAssignedIdentity("/subscriptions/x/uami")));
         // the flag moved to the Windows settings, and must not make the launcher look changed
         assertThat(((AzureSSHLauncher) template.getLauncher()).isPreInstallSsh(), is(false));
         Map<String, Object> properties = TemplateProperties.of(template);
@@ -204,8 +204,7 @@ class OperatingSystemMigrationTest {
     void copyingABuiltInTemplateKeepsItsSettings(JenkinsRule j) {
         AzureVMAgentTemplate template = template("original", "windows", "basic", 4, "-Xmx1g");
         template.setImage(new BuiltInImage("Windows Server 2022"));
-        template.setEnableUAMI(true);
-        template.setUamiID("/subscriptions/x/uami");
+        template.setUserAssignedIdentity(new UserAssignedIdentity("/subscriptions/x/uami"));
         WindowsOSConfiguration windows = new WindowsOSConfiguration();
         windows.setDisableWindowsUpdates(true);
         DomainJoin domainJoin = new DomainJoin("example.com", "domain-join");
@@ -219,8 +218,7 @@ class OperatingSystemMigrationTest {
         assertThat(copy.getImage(), not(sameInstance(template.getImage())));
         assertThat(copy.getNoOfParallelJobs(), is(4));
         assertThat(copy.getJvmOptions(), is("-Xmx1g"));
-        assertThat(copy.isEnableUAMI(), is(true));
-        assertThat(copy.getUamiID(), is("/subscriptions/x/uami"));
+        assertThat(copy.getUserAssignedIdentity(), is(new UserAssignedIdentity("/subscriptions/x/uami")));
         assertThat(copy.getOperatingSystem(), is(windows));
         assertThat(copy.getOperatingSystem(), not(sameInstance(windows)));
         // no launcher means SSH

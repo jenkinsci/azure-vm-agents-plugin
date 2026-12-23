@@ -67,10 +67,10 @@ public final class TemplateProperties {
         properties.put("executeInitScriptAsRoot", template.getExecuteInitScriptAsRoot());
         properties.put("doNotUseMachineIfInitFails", template.getDoNotUseMachineIfInitFails());
         properties.put("enableMSI", template.isEnableMSI());
-        properties.put("enableUAMI", template.isEnableUAMI());
+        properties.put("enableUAMI", template.getUserAssignedIdentity() != null);
         properties.put("ephemeralOSDisk", template.hasEphemeralOSDisk());
         properties.put("encryptionAtHost", template.isEncryptionAtHost());
-        properties.put("uamiID", template.getUamiID());
+        properties.put("uamiID", template.getUserAssignedIdentityId());
         properties.put("disableWindowsUpdates", template.isDisableWindowsUpdates());
         return properties;
     }

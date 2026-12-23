@@ -102,7 +102,6 @@ class ITAzureVMCloud extends IntegrationTest {
             when(templateMock.getExecuteInitScriptAsRoot()).thenReturn(executeInitScriptAsRoot);
             when(templateMock.getDoNotUseMachineIfInitFails()).thenReturn(doNotUseMachineIfInitFails);
             when(templateMock.isEnableMSI()).thenReturn(enableMSI);
-            when(templateMock.isEnableUAMI()).thenReturn(enableUAMI);
             when(templateMock.hasEphemeralOSDisk()).thenReturn(ephemeralOSDisk);
             when(templateMock.isDisableWindowsUpdates()).thenReturn(disableWindowsUpdates);
 

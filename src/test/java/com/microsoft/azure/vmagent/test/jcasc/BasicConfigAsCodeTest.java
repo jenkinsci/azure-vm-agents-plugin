@@ -20,6 +20,7 @@ import io.jenkins.plugins.casc.model.CNode;
 import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import com.microsoft.azure.vmagent.security.TrustedLaunch;
 
 import static io.jenkins.plugins.casc.misc.Util.getJenkinsRoot;
 import static io.jenkins.plugins.casc.misc.Util.toYamlString;
@@ -58,11 +59,10 @@ class BasicConfigAsCodeTest {
         assertThat(template.isDisableWindowsUpdates(), is(false));
         assertThat(template.getLicenseType(), is("RHEL_BYOS"));
         assertThat(template.isEnableMSI(), is(false));
-        assertThat(template.isEnableUAMI(), is(false));
+        assertThat(template.getUserAssignedIdentity(), nullValue());
         assertThat(template.hasEphemeralOSDisk(), is(false));
         // configurations from before confidential VMs keep using trusted launch
-        assertThat(template.isTrustedLaunch(), is(true));
-        assertThat(template.getConfidentialVM(), nullValue());
+        assertThat(template.getSecurityType(), is(new TrustedLaunch()));
         assertThat(template.getExecuteInitScriptAsRoot(), is(true));
         assertThat(template.getTags(), contains(new AzureTagPair("env", "test")));
 

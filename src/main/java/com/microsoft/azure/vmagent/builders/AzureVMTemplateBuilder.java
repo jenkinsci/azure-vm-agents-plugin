@@ -4,6 +4,7 @@ import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.BuiltInImages;
+import com.microsoft.azure.vmagent.identity.UserAssignedIdentity;
 import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
@@ -141,8 +142,10 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setTemplateDisabled(fluent.getAdvancedImage().isTemplateDisabled());
         azureVMAgentTemplate.setUsePrivateIP(fluent.getAdvancedImage().isUsePrivateIP());
         azureVMAgentTemplate.setEnableMSI(fluent.getAdvancedImage().isEnableMSI());
-        azureVMAgentTemplate.setEnableUAMI(fluent.getAdvancedImage().isEnableUAMI());
-        azureVMAgentTemplate.setUamiID(fluent.getAdvancedImage().getUamiID());
+        if (fluent.getAdvancedImage().isEnableUAMI()) {
+            azureVMAgentTemplate.setUserAssignedIdentity(
+                    new UserAssignedIdentity(fluent.getAdvancedImage().getUamiID()));
+        }
         azureVMAgentTemplate.setMaxVirtualMachinesLimit(fluent.getMaxVirtualMachinesLimit());
         azureVMAgentTemplate.setMaximumDeploymentSize(fluent.getMaximumDeploymentSize());
         azureVMAgentTemplate.setTags(fluent.getCloudTags());

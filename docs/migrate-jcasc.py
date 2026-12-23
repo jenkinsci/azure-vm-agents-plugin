@@ -9,6 +9,8 @@ Migrates Configuration as Code (JCasC) YAML for the Azure VM Agents plugin to th
 * `ephemeralOSDisk`, `osDiskSize` and `osDiskStorageAccountType` become `osDisk: managed` or `osDisk: ephemeral`,
 * the `storageAccountType`, `diskCache`, `iops` and `throughputMBps` of a data disk become its `diskType`,
 * the script of `initScript` becomes `initScript: inline: script`,
+* `trustedLaunch` and `confidentialVM` become `securityType: trustedLaunch` or `securityType: confidentialVM`,
+* `enableUAMI` and `uamiID` become `userAssignedIdentity: id`,
 * settings whose default changed are written with the value that was used before.
 
 Running it on migrated YAML changes nothing.
@@ -230,6 +232,8 @@ RETENTION_SYMBOLS = {
 
 
 OS_DISK_SETTINGS = ["ephemeralOSDisk", "osDiskSize", "osDiskStorageAccountType"]
+SECURITY_SETTINGS = ["trustedLaunch", "confidentialVM"]
+IDENTITY_SETTINGS = ["enableUAMI", "uamiID"]
 # the spellings of a boolean JCasC reads (YAML 1.1), and blank, which leaves the setting out
 YAML_BOOLEANS = {
     "true": True, "yes": True, "y": True, "on": True,
@@ -409,6 +413,70 @@ def migrate_os_disk(template, new_map, name, log):
     return True
 
 
+def is_true(value):
+    """Whether JCasC reads the setting as true; None for a variable or a value it would refuse."""
+    return YAML_BOOLEANS.get(str(value).strip().lower()) if value is not None else False
+
+
+def migrate_security_type(template, new_map, name, log):
+    """Replaces trustedLaunch and confidentialVM with securityType; true if anything changed."""
+    if not any(key in template for key in SECURITY_SETTINGS):
+        return False
+    if "securityType" in template:
+        log(f"{name}: has both securityType and trustedLaunch or confidentialVM, the old ones are dropped")
+        replace_settings(template, SECURITY_SETTINGS, "securityType", None)
+        return True
+    trusted = is_true(template.get("trustedLaunch"))
+    if "confidentialVM" in template:
+        confidential = template.get("confidentialVM")
+        if confidential is not None and not isinstance(confidential, dict):
+            log(f"{name}: confidentialVM is {confidential!r}, left unchanged: use securityType: confidentialVM")
+            return False
+        if trusted:
+            log(f"{name}: trustedLaunch is dropped, a confidential VM has secure boot and a vTPM already")
+        if confidential:
+            settings = new_map()
+            settings.update(confidential)
+            security = new_map()
+            security["confidentialVM"] = settings
+        else:
+            security = "confidentialVM"
+    elif trusted is None:
+        log(f"{name}: trustedLaunch is {template['trustedLaunch']!r}, left unchanged: use securityType: "
+            f"trustedLaunch, or leave it out for a standard VM")
+        return False
+    else:
+        # a standard VM is the default
+        security = "trustedLaunch" if trusted else None
+    replace_settings(template, SECURITY_SETTINGS, "securityType", security)
+    return True
+
+
+def migrate_identity(template, new_map, name, log):
+    """Replaces enableUAMI and uamiID with userAssignedIdentity; true if anything changed."""
+    if not any(key in template for key in IDENTITY_SETTINGS):
+        return False
+    if "userAssignedIdentity" in template:
+        log(f"{name}: has both userAssignedIdentity and enableUAMI or uamiID, the old ones are dropped")
+        replace_settings(template, IDENTITY_SETTINGS, "userAssignedIdentity", None)
+        return True
+    enabled = is_true(template.get("enableUAMI"))
+    if enabled is None:
+        log(f"{name}: enableUAMI is {template['enableUAMI']!r}, left unchanged: use userAssignedIdentity: id, "
+            f"or leave it out for none")
+        return False
+    identity = None
+    if enabled:
+        identity = new_map()
+        identity["id"] = template.get("uamiID") or ""
+        if is_blank(template.get("uamiID")):
+            log(f"{name}: enableUAMI is set without a uamiID: set userAssignedIdentity: id to its resource ID")
+    elif not is_blank(template.get("uamiID")):
+        log(f"{name}: uamiID is dropped, enableUAMI is not set")
+    replace_settings(template, IDENTITY_SETTINGS, "userAssignedIdentity", identity)
+    return True
+
+
 def restructure_template(template, new_map, log):
     """Moves the image and storage account settings into their own types; true if anything changed."""
     name = template.get("templateName", "<unnamed>")
@@ -449,6 +517,10 @@ def restructure_template(template, new_map, log):
         changed = True
 
     if migrate_os_disk(template, new_map, name, log):
+        changed = True
+    if migrate_security_type(template, new_map, name, log):
+        changed = True
+    if migrate_identity(template, new_map, name, log):
         changed = True
 
     # a script, not yet the source of one, which is a map

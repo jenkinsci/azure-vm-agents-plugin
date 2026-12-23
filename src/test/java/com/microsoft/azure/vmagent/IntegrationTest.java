@@ -64,6 +64,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import com.microsoft.azure.vmagent.identity.UserAssignedIdentity;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -416,7 +417,7 @@ class IntegrationTest {
         when(templateMock.getEffectiveOsDiskStorageAccountType()).thenReturn(storageType);
         when(templateMock.getOsDiskSize()).thenReturn(testEnv.osDiskSize);
         when(templateMock.isEnableMSI()).thenReturn(enableMSI);
-        when(templateMock.isEnableUAMI()).thenReturn(enableUAMI);
+        when(templateMock.getUserAssignedIdentity()).thenReturn(enableUAMI ? new UserAssignedIdentity(null) : null);
         when(templateMock.hasEphemeralOSDisk()).thenReturn(ephemeralOSDisk);
 
         AzureVMDeploymentInfo ret = delegate.createDeployment(templateMock, numberOfAgents, deploymentRegistrar);
