@@ -1,18 +1,40 @@
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:dd="/lib/layout/dropdowns"
          xmlns:f="/lib/form">
-  <l:layout title="${it.name} - ${%Agent templates}" type="two-column">
-    <st:include page="sidepanel.jelly"/>
-
-    <l:main-panel>
+  <l:cloud-subpage cloud="${it}" title="${%Agent templates}">
       <st:adjunct includes="com.microsoft.azure.vmagent.AzureVMCloud.template-list"/>
       <st:adjunct includes="lib.form.confirm"/>
-      <l:app-bar title="${it.name} - ${%Agent templates}">
+      <l:app-bar title="${%Agent templates}" headingLevel="h2">
         <l:isAdmin>
-          <a name="newTemplate" class="jenkins-button jenkins-button--primary" href="new">
+          <l:dialog title="${%New agent template}">
+            <f:form method="post" action="create" name="newTemplate">
+              <f:entry title="${%Name}">
+                <f:textbox name="name"/>
+              </f:entry>
+              <j:if test="${!empty it.vmTemplates}">
+                <f:entry title="${%Copy an existing template}">
+                  <div class="jenkins-select">
+                    <select name="from" class="jenkins-select__input">
+                      <option value="">${%None}</option>
+                      <j:forEach var="template" items="${it.vmTemplates}">
+                        <option value="${template.templateName}">${template.templateName}</option>
+                      </j:forEach>
+                    </select>
+                  </div>
+                </f:entry>
+              </j:if>
+              <input type="hidden" name="${h.getCrumbRequestField()}" value="${h.getCrumb(request2)}"/>
+              <f:bottomButtonBar borderless="true">
+                <button data-id="cancel" type="button" class="jenkins-button">${%Cancel}</button>
+                <f:submit value="${%Create}"/>
+              </f:bottomButtonBar>
+            </f:form>
+          </l:dialog>
+          <button name="newTemplate" type="button" class="jenkins-button jenkins-button--primary"
+                  data-type="dialog-opener" data-dialog-id="${dialogId}">
             <l:icon src="symbol-add"/>
             ${%Add an agent template}
-          </a>
+          </button>
         </l:isAdmin>
       </l:app-bar>
       <j:set var="admin" value="${app.hasPermission(app.ADMINISTER)}"/>
@@ -124,6 +146,5 @@
           </f:form>
         </j:otherwise>
       </j:choose>
-    </l:main-panel>
-  </l:layout>
+  </l:cloud-subpage>
 </j:jelly>

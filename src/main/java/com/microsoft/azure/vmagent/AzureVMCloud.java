@@ -1480,7 +1480,8 @@ public class AzureVMCloud extends Cloud {
         Jenkins j = Jenkins.get();
         j.checkPermission(Jenkins.ADMINISTER);
 
-        if (mode != null && mode.equals("on")) {
+        // the dialog on the templates page copies when a template is chosen, the old page when its box is ticked
+        if ("on".equals(mode) || Util.fixEmpty(from) != null) {
             name = checkName(name);
 
             if (Util.fixEmpty(from) == null) {
@@ -1555,9 +1556,9 @@ public class AzureVMCloud extends Cloud {
             StaplerRequest2 req,
             StaplerResponse2 rsp) throws IOException, ServletException {
         checkName(name);
-        JSONObject formData = req.getSubmittedForm();
+        // the dialog on the templates page posts its fields, not a structured form
+        JSONObject formData = new JSONObject();
         formData.put("templateName", name);
-        formData.remove("mode");
         req.setAttribute("instance", formData);
         req.getView(this, "_new.jelly").forward(req, rsp);
     }
