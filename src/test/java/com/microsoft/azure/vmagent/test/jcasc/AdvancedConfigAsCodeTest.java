@@ -4,13 +4,15 @@ import com.microsoft.azure.vmagent.AzureTagPair;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
-import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.image.GalleryImage;
 import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
+import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
+import com.microsoft.azure.vmagent.resources.NewStorageAccount;
+import com.microsoft.azure.vmagent.schedule.AgentSchedule;
 import hudson.model.Node;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.ConfiguratorRegistry;
@@ -47,9 +49,7 @@ class AdvancedConfigAsCodeTest {
         assertThat(cloud.getDeploymentTimeout(), is(1200));
         assertThat(cloud.getMaxVirtualMachinesLimit(), is(10));
 
-        assertThat(cloud.getNewResourceGroupName(), nullValue());
-        assertThat(cloud.getExistingResourceGroupName(), is("vm-agents"));
-        assertThat(cloud.getResourceGroupReferenceType(), is("existing"));
+        assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("vm-agents")));
 
         // vmTemplate
         AzureVMAgentTemplate template = cloud.getVmTemplates().get(0);
@@ -79,7 +79,8 @@ class AdvancedConfigAsCodeTest {
 
         assertThat(template.getLabels(), is("linux"));
         assertThat(template.getLocation(), is("UK South"));
-        assertThat(template.getNewStorageAccountName(), is("agent-storage"));
+        assertThat(template.getStorageAccountName(), is("agent-storage"));
+        assertThat(template.getStorageAccount(), instanceOf(NewStorageAccount.class));
 
         assertThat(template.getNoOfParallelJobs(), is(1));
         assertThat(template.getOsDiskSize(), is(40));
@@ -116,7 +117,6 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.isShutdownOnIdle(), is(false));
         assertThat(template.isBootDiagnostics(), is(true));
 
-        assertThat(template.getStorageAccountNameReferenceType(), is("new"));
         assertThat(template.getStorageAccountType(), is("Premium_LRS"));
         assertThat(template.getOsDiskStorageAccountType(), nullValue());
         assertThat(template.getEphemeralOSDisk().getPlacement(), is("NvmeDisk"));

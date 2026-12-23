@@ -41,6 +41,7 @@ import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
 import com.microsoft.azure.vmagent.util.PoolLock;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
+import com.microsoft.azure.vmagent.util.XStreamDeserializable;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -126,12 +127,21 @@ public class AzureVMCloud extends Cloud {
 
     private int maxVirtualMachinesLimit;
 
-    private String resourceGroupReferenceType;
+    /** The resource group of the virtual machines. */
+    private AzureResourceGroup resourceGroup;
 
-    private String newResourceGroupName;
-
-    private String existingResourceGroupName;
-
+    /** Read from configurations from before the cloud kept an {@link AzureResourceGroup}, and moved to it. */
+    @Deprecated
+    @XStreamDeserializable
+    private transient String resourceGroupReferenceType;
+    @Deprecated
+    @XStreamDeserializable
+    private transient String newResourceGroupName;
+    @Deprecated
+    @XStreamDeserializable
+    private transient String existingResourceGroupName;
+    @Deprecated
+    @XStreamDeserializable
     private transient String resourceGroupName;
 
     // Current set of VM templates.
@@ -143,6 +153,7 @@ public class AzureVMCloud extends Cloud {
     private List<AzureVMAgentTemplate> vmTemplates;
 
     @Deprecated
+    @XStreamDeserializable
     private transient List<AzureVMAgentTemplate> instTemplates;
 
     private int deploymentTimeout;
@@ -175,13 +186,7 @@ public class AzureVMCloud extends Cloud {
     public AzureVMCloud(String name, String azureCredentialsId, AzureResourceGroup resourceGroup) {
         super(getOrGenerateCloudName(name, azureCredentialsId, resourceGroupOrDefault(resourceGroup).getName()));
         this.credentialsId = azureCredentialsId;
-        AzureResourceGroup group = resourceGroupOrDefault(resourceGroup);
-        boolean existing = group instanceof ExistingResourceGroup;
-        this.resourceGroupReferenceType = existing
-                ? Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING : Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
-        this.newResourceGroupName = existing ? null : group.getName();
-        this.existingResourceGroupName = existing ? group.getName() : null;
-        this.resourceGroupName = group.getName();
+        this.resourceGroup = resourceGroupOrDefault(resourceGroup);
         this.maxVirtualMachinesLimit = Constants.DEFAULT_MAX_VM_LIMIT;
         this.deploymentTimeout = Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC;
         this.configurationStatus = Constants.UNVERIFIED;
@@ -214,15 +219,20 @@ public class AzureVMCloud extends Cloud {
     }
 
     /**
-     * @return the resource group, built from the fields the cloud stores it in; null for a new resource group
-     *         with the default name, which is what null means to the constructor, so that it is not exported
+     * @return the resource group; null for a new resource group with the default name, which is what null means
+     *         to the constructor, so that it is not exported
      */
     @CheckForNull
     public AzureResourceGroup getResourceGroup() {
-        AzureResourceGroup group =
-                resourceGroup(resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
-        return group instanceof NewResourceGroup && Constants.DEFAULT_RESOURCE_GROUP_NAME.equals(group.getName())
-                ? null : group;
+        return resourceGroup instanceof NewResourceGroup
+                && Constants.DEFAULT_RESOURCE_GROUP_NAME.equals(resourceGroup.getName()) ? null : resourceGroup;
+    }
+
+    /**
+     * @return whether the plugin creates the resource group, rather than using an existing one
+     */
+    public boolean isNewResourceGroup() {
+        return !(resourceGroup instanceof ExistingResourceGroup);
     }
 
     /**
@@ -232,14 +242,13 @@ public class AzureVMCloud extends Cloud {
      * @param existingResourceGroupName the name of an existing group
      * @return the resource group of the older settings
      */
-    public static AzureResourceGroup resourceGroup(String referenceType, String newResourceGroupName,
-                                                   String existingResourceGroupName) {
+    private static AzureResourceGroup resourceGroup(String referenceType, String newResourceGroupName,
+                                                    String existingResourceGroupName) {
         boolean existing = StringUtils.isBlank(referenceType)
                 ? StringUtils.isBlank(newResourceGroupName) && StringUtils.isNotBlank(existingResourceGroupName)
                 : Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(referenceType);
         return existing ? new ExistingResourceGroup(existingResourceGroupName)
-                : new NewResourceGroup(getResourceGroupName(referenceType, newResourceGroupName,
-                        existingResourceGroupName));
+                : new NewResourceGroup(newResourceGroupName);
     }
 
     @DataBoundSetter
@@ -260,14 +269,13 @@ public class AzureVMCloud extends Cloud {
 
     @SuppressWarnings("unused") // read resolve is called by xstream
     private Object readResolve() {
-        if (StringUtils.isBlank(newResourceGroupName) && StringUtils.isBlank(existingResourceGroupName)
-                && StringUtils.isNotBlank(resourceGroupName)) {
-            newResourceGroupName = resourceGroupName;
-            resourceGroupReferenceType = "new";
+        if (resourceGroup == null) {
+            // saved before the cloud kept a resource group, maybe with only the name of the group it uses
+            resourceGroup = StringUtils.isAllBlank(newResourceGroupName, existingResourceGroupName)
+                    && StringUtils.isNotBlank(resourceGroupName)
+                    ? new NewResourceGroup(resourceGroupName)
+                    : resourceGroup(resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
         }
-        //resourceGroupName is transient so we need to restore it for future using
-        resourceGroupName = getResourceGroupName(
-                resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
         configurationStatus = Constants.UNVERIFIED;
         setDeploymentTimeout(deploymentTimeout);
 
@@ -314,29 +322,12 @@ public class AzureVMCloud extends Cloud {
         return AzureVMCloud.threadPool;
     }
 
-    @SuppressWarnings("unused") // called by jelly
-    public Boolean isResourceGroupReferenceTypeEquals(String type) {
-        if (this.resourceGroupReferenceType == null && type.equalsIgnoreCase("new")) {
-            return true;
-        }
-        return type != null && type.equalsIgnoreCase(this.resourceGroupReferenceType);
-    }
-
     public int getMaxVirtualMachinesLimit() {
         return maxVirtualMachinesLimit;
     }
 
     public int getEffectiveCloudMaxVirtualMachinesLimit() {
         return maxVirtualMachinesLimit > 0 ? maxVirtualMachinesLimit : Integer.MAX_VALUE;
-    }
-
-    public static String getResourceGroupName(String type, String newName, String existingName) {
-        //type maybe null in this version, so we can guess according to whether newName is blank or not
-        if (StringUtils.isBlank(type) && StringUtils.isNotBlank(newName)
-                || StringUtils.isNotBlank(type) && type.equalsIgnoreCase("new")) {
-            return newName;
-        }
-        return existingName;
     }
 
     public String getCloudName() {
@@ -349,20 +340,8 @@ public class AzureVMCloud extends Cloud {
                 : name;
     }
 
-    public String getNewResourceGroupName() {
-        return newResourceGroupName;
-    }
-
-    public String getExistingResourceGroupName() {
-        return existingResourceGroupName;
-    }
-
-    public String getResourceGroupReferenceType() {
-        return resourceGroupReferenceType;
-    }
-
     public String getResourceGroupName() {
-        return resourceGroupName;
+        return resourceGroup.getName();
     }
 
     public int getDeploymentTimeout() {
@@ -770,7 +749,7 @@ public class AzureVMCloud extends Cloud {
                                 LOGGER.log(Level.FINE, "VM available: {0}", resource);
 
                                 final VirtualMachine vm = newAzureClient.virtualMachines()
-                                        .getByResourceGroup(resourceGroupName, resource);
+                                        .getByResourceGroup(getResourceGroupName(), resource);
                                 final OperatingSystemTypes osType = vm.storageProfile().osDisk().osType();
 
                                 AzureVMAgent newAgent = getServiceDelegate().parseResponse(

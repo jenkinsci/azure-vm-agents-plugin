@@ -3,6 +3,8 @@ package com.microsoft.azure.vmagent.builders;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.resources.AzureResourceGroup;
+import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
+import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.util.Constants;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
@@ -25,11 +27,7 @@ public class AzureVMCloudBuilder {
 
     private String deploymentTimeout;
 
-    private String resourceGroupReferenceType;
-
-    private String newResourceGroupName;
-
-    private String existingResourceGroupName;
+    private AzureResourceGroup resourceGroup;
 
     private List<AzureVMAgentTemplate> vmTemplates;
 
@@ -37,7 +35,7 @@ public class AzureVMCloudBuilder {
     public AzureVMCloudBuilder() {
         maxVirtualMachinesLimit = DEFAULT_MAX_VIRTUAL_MACHINES_LIMIT;
         deploymentTimeout = "1200";
-        resourceGroupReferenceType = "new";
+        resourceGroup = new NewResourceGroup(null);
         vmTemplates = new ArrayList<>();
     }
 
@@ -46,9 +44,7 @@ public class AzureVMCloudBuilder {
         azureCredentialsId = cloud.getAzureCredentialsId();
         maxVirtualMachinesLimit = cloud.getMaxVirtualMachinesLimit();
         deploymentTimeout = String.valueOf(cloud.getDeploymentTimeout());
-        resourceGroupReferenceType = cloud.getResourceGroupReferenceType();
-        newResourceGroupName = cloud.getNewResourceGroupName();
-        existingResourceGroupName = cloud.getExistingResourceGroupName();
+        resourceGroup = cloud.getResourceGroup();
         // getVmTemplates returns unmodifiableList
         vmTemplates = new ArrayList<>();
         vmTemplates.addAll(cloud.getVmTemplates());
@@ -89,16 +85,17 @@ public class AzureVMCloudBuilder {
         return this;
     }
 
-    public AzureVMCloudBuilder withNewResourceGroupName(String resourceGroupName) {
-        this.resourceGroupReferenceType = "new";
-        this.newResourceGroupName = resourceGroupName;
+    public AzureVMCloudBuilder withResourceGroup(AzureResourceGroup resourceGroup) {
+        this.resourceGroup = resourceGroup;
         return this;
     }
 
+    public AzureVMCloudBuilder withNewResourceGroupName(String resourceGroupName) {
+        return withResourceGroup(new NewResourceGroup(resourceGroupName));
+    }
+
     public AzureVMCloudBuilder withExistingResourceGroupName(String resourceGroupName) {
-        this.resourceGroupReferenceType = "existing";
-        this.existingResourceGroupName = resourceGroupName;
-        return this;
+        return withResourceGroup(new ExistingResourceGroup(resourceGroupName));
     }
 
     public AzureVMCloudBuilder withDisableNoDelayProvisioning(boolean disableNoDelayProvisioning) {
@@ -132,8 +129,6 @@ public class AzureVMCloudBuilder {
     //CHECKSTYLE:ON
 
     public AzureVMCloud build() {
-        AzureResourceGroup resourceGroup = AzureVMCloud.resourceGroup(
-                resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
         AzureVMCloud cloud = new AzureVMCloud(StringUtils.defaultString(cloudName),
                 StringUtils.defaultString(azureCredentialsId), resourceGroup);
         cloud.setMaxVirtualMachinesLimit(maxVirtualMachinesLimit);

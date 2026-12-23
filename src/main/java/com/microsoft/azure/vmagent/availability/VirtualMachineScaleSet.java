@@ -80,17 +80,12 @@ public class VirtualMachineScaleSet extends AzureAvailabilityType {
                 return model;
             }
 
-            String resourceGroupReferenceType = cloud.getResourceGroupReferenceType();
-            String newResourceGroupName = cloud.getNewResourceGroupName();
-            String existingResourceGroupName = cloud.getExistingResourceGroupName();
-
             try {
                 AzureResourceManager azureClient = AzureResourceManagerCache.get(azureCredentialsId);
                 if (azureClient == null) {
                     return model;
                 }
-                String resourceGroupName = AzureVMCloud.getResourceGroupName(
-                        resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
+                String resourceGroupName = cloud.getResourceGroupName();
                 PagedIterable<com.azure.resourcemanager.compute.models.VirtualMachineScaleSet> scaleSets =
                         azureClient.virtualMachineScaleSets()
                         .listByResourceGroup(resourceGroupName);

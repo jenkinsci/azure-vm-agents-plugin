@@ -17,10 +17,14 @@ import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
 import com.microsoft.azure.vmagent.resources.NewStorageAccount;
 import com.microsoft.azure.vmagent.util.Constants;
+import com.microsoft.azure.vmagent.util.XStreamDeserializable;
 import org.apache.commons.lang3.reflect.FieldUtils;
+import org.apache.commons.lang3.reflect.MethodUtils;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -38,10 +42,10 @@ class TemplateSettingsTest {
     void storageAccountWithoutTypeUsesTheExistingName(JenkinsRule j) throws Exception {
         AzureVMAgentTemplate template = template(new BuiltInImage(null));
         // older configuration has only the name of the account it uses
-        FieldUtils.writeField(template, "storageAccountNameReferenceType", null, true);
-        FieldUtils.writeField(template, "newStorageAccountName", null, true);
+        FieldUtils.writeField(template, "storageAccount", null, true);
         FieldUtils.writeField(template, "existingStorageAccountName", "existingacct", true);
         FieldUtils.writeField(template, "useEntraIdForStorageAccount", true, true);
+        MethodUtils.invokeMethod(template, true, "readResolve");
 
         ExistingStorageAccount account = (ExistingStorageAccount) template.getStorageAccount();
         assertThat(account.getName(), is("existingacct"));
@@ -51,11 +55,52 @@ class TemplateSettingsTest {
     @Test
     void resourceGroupWithoutTypeUsesTheExistingName(JenkinsRule j) throws Exception {
         AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", new NewResourceGroup("unused"));
-        FieldUtils.writeField(cloud, "resourceGroupReferenceType", null, true);
-        FieldUtils.writeField(cloud, "newResourceGroupName", null, true);
+        FieldUtils.writeField(cloud, "resourceGroup", null, true);
         FieldUtils.writeField(cloud, "existingResourceGroupName", "existing-rg", true);
+        MethodUtils.invokeMethod(cloud, true, "readResolve");
 
         assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
+    }
+
+    @Test
+    void anAccountSavedWithOnlyItsNameIsKeptWhateverItsType(JenkinsRule j) throws Exception {
+        AzureVMAgentTemplate template = template(new BuiltInImage(null));
+        // the oldest configuration has a single name, and the type was not used with it
+        FieldUtils.writeField(template, "storageAccount", null, true);
+        FieldUtils.writeField(template, "storageAccountName", "oldstore", true);
+        FieldUtils.writeField(template, "storageAccountNameReferenceType", "existing", true);
+        MethodUtils.invokeMethod(template, true, "readResolve");
+
+        assertThat(template.getStorageAccount(), instanceOf(NewStorageAccount.class));
+        assertThat(template.getStorageAccountName(), is("oldstore"));
+    }
+
+    @Test
+    void anExistingResourceGroupWithoutANameStaysExisting(JenkinsRule j) throws Exception {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", new NewResourceGroup("unused"));
+        FieldUtils.writeField(cloud, "resourceGroup", null, true);
+        FieldUtils.writeField(cloud, "resourceGroupReferenceType", "existing", true);
+        MethodUtils.invokeMethod(cloud, true, "readResolve");
+
+        // which verification reports, rather than deploying to a new group
+        assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup(null)));
+        assertThat(cloud.isNewResourceGroup(), is(false));
+    }
+
+    /**
+     * Jenkins can be told to skip transient fields that aren't marked as read, and is to do so by default.
+     */
+    @Test
+    void theFieldsReadFromOlderSettingsAreMarkedAsRead(JenkinsRule j) {
+        for (Class<?> type : List.of(AzureVMAgentTemplate.class, AzureVMCloud.class)) {
+            for (Field field : type.getDeclaredFields()) {
+                if (Modifier.isTransient(field.getModifiers())
+                        && field.isAnnotationPresent(Deprecated.class)) {
+                    assertThat(type.getSimpleName() + "." + field.getName(),
+                            field.isAnnotationPresent(XStreamDeserializable.class), is(true));
+                }
+            }
+        }
     }
 
     @Test
@@ -64,8 +109,6 @@ class TemplateSettingsTest {
         AzureVMCloud cloud = new AzureVMCloud("azure", "credentials", "5", "1200", null, null, "existing-rg", null);
         assertThat(cloud.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
 
-        // a copy of a cloud loaded from older configuration, without the type
-        FieldUtils.writeField(cloud, "resourceGroupReferenceType", null, true);
         AzureVMCloud copy = new AzureVMCloudBuilder(cloud).build();
         assertThat(copy.getResourceGroup(), is(new ExistingResourceGroup("existing-rg")));
         assertThat(new AzureVMCloudBuilder().withCloudName("new").build().getResourceGroupName(),

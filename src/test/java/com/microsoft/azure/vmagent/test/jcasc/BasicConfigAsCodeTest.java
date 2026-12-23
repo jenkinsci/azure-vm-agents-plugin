@@ -7,6 +7,8 @@ import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.resources.NewResourceGroup;
+import com.microsoft.azure.vmagent.resources.NewStorageAccount;
 import hudson.model.Node;
 import hudson.slaves.EnvironmentVariablesNodeProperty;
 import io.jenkins.plugins.casc.ConfigurationContext;
@@ -43,8 +45,7 @@ class BasicConfigAsCodeTest {
         assertThat(cloud.getDeploymentTimeout(), is(1200));
         assertThat(cloud.getMaxVirtualMachinesLimit(), is(10));
 
-        assertThat(cloud.getNewResourceGroupName(), is("vm-agent"));
-        assertThat(cloud.getResourceGroupReferenceType(), is("new"));
+        assertThat(cloud.getResourceGroup(), is(new NewResourceGroup("vm-agent")));
 
         // vmTemplate
         AzureVMAgentTemplate template = cloud.getVmTemplates().get(0);
@@ -75,7 +76,7 @@ class BasicConfigAsCodeTest {
 
         assertThat(template.getLabels(), is("ubuntu"));
         assertThat(template.getLocation(), is("East US"));
-        assertThat(template.getNewStorageAccountName(), is("agent-storage"));
+        assertThat(template.getStorageAccount(), is(new NewStorageAccount("agent-storage")));
 
         assertThat(template.getNoOfParallelJobs(), is(1));
         assertThat(template.getOsDiskSize(), is(0));
@@ -86,7 +87,6 @@ class BasicConfigAsCodeTest {
 
         assertThat(template.isShutdownOnIdle(), is(false));
 
-        assertThat(template.getStorageAccountNameReferenceType(), is("new"));
         assertThat(template.getStorageAccountType(), is("Standard_LRS"));
 
         assertThat(template.isTemplateDisabled(), is(false));

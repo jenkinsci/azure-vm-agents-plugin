@@ -83,7 +83,8 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
         when(templateMock.getInitScript()).thenReturn(new InlineInitScript(writtenData));
         when(templateMock.getTerminateScript()).thenReturn(writtenData);
         when(templateMock.getStorageAccountType()).thenReturn(SkuName.STANDARD_LRS.toString());
-        when(templateMock.getResourceGroupReferenceType()).thenReturn(testEnv.azureResourceGroupReferenceType);
+        when(templateMock.isNewResourceGroup()).thenReturn(
+                Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW.equals(testEnv.azureResourceGroupReferenceType));
         AzureVMCloud cloudMock = mock(AzureVMCloud.class);
         when(cloudMock.getCloudName()).thenReturn("testCloudName");
         when(templateMock.retrieveAzureCloudReference()).thenReturn(cloudMock);

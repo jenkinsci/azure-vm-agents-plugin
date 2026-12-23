@@ -262,6 +262,15 @@ For scripts and plugins using the Java API:
   `ExistingResourceGroup` in `com.microsoft.azure.vmagent.resources`). The old constructor is deprecated.
 * Image settings are set with `setImage`, the storage account with `setStorageAccount(new NewStorageAccount(...))`
   or `ExistingStorageAccount`.
+* The template keeps its storage account and the cloud its resource group, and `getStorageAccount` and
+  `getResourceGroup` return them: check their class, for example `cloud.isNewResourceGroup()` or
+  `template.getStorageAccount() instanceof ExistingStorageAccount`. `getStorageAccountName` and
+  `getResourceGroupName` still exist. The template's `getStorageAccountNameReferenceType`,
+  `getNewStorageAccountName`, `getExistingStorageAccountName`, `setUseEntraIdForStorageAccount`,
+  `getResourceGroupReferenceType` and the static `getStorageAccountName(...)` were removed, as were the cloud's
+  `getResourceGroupReferenceType`, `getNewResourceGroupName`, `getExistingResourceGroupName`,
+  `isResourceGroupReferenceTypeEquals` and the static `resourceGroup(...)` and `getResourceGroupName(...)`.
+  `isUseEntraIdForStorageAccount` still exists, and reads the storage account.
 * The template keeps its image, and `getImage` returns it: check its class, for example
   `template.getImage() instanceof GalleryImage`, and read its settings from it. `getImageReference`,
   `getImageTopLevelType`, `isTopLevelType`, `getBuiltInImage`, `setBuiltInImage`, `isInstallGit` and the other
@@ -282,8 +291,13 @@ For scripts and plugins using the Java API:
   any `AzureImage`. `AdvancedImage.getImage` returns the image, and replaces `getImageReferenceType`, `getImageId`,
   `getImagePublisher`, `getImageOffer`, `getImageSku`, `getImageVersion` and the `getGallery...` getters.
   Copying a template with `addNewAdvancedImageLike` now keeps a gallery image.
+  `AzureVMTemplateBuilder.withStorageAccount` and `AzureVMCloudBuilder.withResourceGroup` take the describable,
+  and copying a template now keeps whether its storage account uses Entra ID.
 
 ### Downgrading
 
 After a template is saved in the new format, older versions of the plugin do not read its operating system
-specific settings or its image. Back up `$JENKINS_HOME/config.xml` before upgrading if you might need to downgrade.
+specific settings, its image, its storage account or the cloud's resource group. Agents keep a copy of their
+template in `$JENKINS_HOME/nodes/<agent>/config.xml`, saved in the new format too, so restoring the global
+`config.xml` is not enough. Back up the whole `$JENKINS_HOME`, or at least `config.xml` and the `nodes` directory,
+before upgrading if you might need to downgrade, and restore both together.

@@ -7,6 +7,7 @@ import com.microsoft.azure.vmagent.initscript.InitScriptSource;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
 import com.microsoft.azure.vmagent.osdisk.OSDisk;
+import com.microsoft.azure.vmagent.resources.AzureStorageAccount;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
 import org.apache.commons.lang3.StringUtils;
@@ -29,9 +30,7 @@ public final class TemplateUtil {
                 b.getAvailabilityType())
                 && same(a.getVirtualMachineSize(), b.getVirtualMachineSize())
                 && same(a.getStorageAccountType(), b.getStorageAccountType())
-                && same(a.getStorageAccountNameReferenceType(), b.getStorageAccountNameReferenceType())
-                && same(a.getNewStorageAccountName(), b.getNewStorageAccountName())
-                && same(a.getExistingStorageAccountName(), b.getExistingStorageAccountName())
+                && sameStorageAccount(a.getStorageAccount(), b.getStorageAccount())
                 && Objects.equals(osDisk(a), osDisk(b))
                 && Objects.equals(dataDisks(a), dataDisks(b))
                 && Objects.equals(a.getImage(), b.getImage())
@@ -108,6 +107,14 @@ public final class TemplateUtil {
      */
     private static boolean same(String a, String b) {
         return StringUtils.equals(Util.fixEmptyAndTrim(a), Util.fixEmptyAndTrim(b));
+    }
+
+    /**
+     * The kind and name of the account, not how the plugin accesses it, which doesn't change the agents.
+     */
+    private static boolean sameStorageAccount(AzureStorageAccount a, AzureStorageAccount b) {
+        return a == null || b == null ? a == b
+                : a.getClass() == b.getClass() && same(a.getName(), b.getName());
     }
 
     private TemplateUtil() {

@@ -58,6 +58,7 @@ import com.microsoft.azure.vmagent.util.AzureClientHolder;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.FailureStage;
+import com.microsoft.azure.vmagent.util.XStreamDeserializable;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -136,9 +137,25 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private final String virtualMachineSize;
 
-    private String storageAccountNameReferenceType;
+    /** The storage account for the scripts the agents run. */
+    private AzureStorageAccount storageAccount;
 
+    /** Read from configurations from before the template kept an {@link AzureStorageAccount}, and moved to it. */
+    @Deprecated
+    @XStreamDeserializable
+    private transient String storageAccountNameReferenceType;
+    @Deprecated
+    @XStreamDeserializable
     private transient String storageAccountName;
+    @Deprecated
+    @XStreamDeserializable
+    private transient String newStorageAccountName;
+    @Deprecated
+    @XStreamDeserializable
+    private transient String existingStorageAccountName;
+    @Deprecated
+    @XStreamDeserializable
+    private transient boolean useEntraIdForStorageAccount;
 
     /** Read from configurations from before unmanaged disks were removed, and ignored: every disk is managed. */
     @SuppressWarnings("unused")
@@ -146,12 +163,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     /** Read from configurations from before the OS disk had settings of its own, and moved to osDisk. */
     @Deprecated
+    @XStreamDeserializable
     private transient Boolean ephemeralOSDisk;
     @Deprecated
+    @XStreamDeserializable
     private transient EphemeralOSDisk ephemeralOS;
     @Deprecated
+    @XStreamDeserializable
     private transient int osDiskSize;
     @Deprecated
+    @XStreamDeserializable
     private transient String osDiskStorageAccountType;
 
     /** The OS disk; null for a managed disk with the default settings. */
@@ -165,8 +186,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean encryptionAtHost;
 
-    private String newStorageAccountName;
-    private String existingStorageAccountName;
     private String storageAccountType;
     private List<DataDisk> dataDisks;
 
@@ -180,18 +199,25 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     /** Read from configurations from before the template kept an {@link AzureImage}, and moved to image. */
     @Deprecated
+    @XStreamDeserializable
     private transient String imageTopLevelType;
     @Deprecated
+    @XStreamDeserializable
     private transient LegacyImageReference imageReference;
     @Deprecated
+    @XStreamDeserializable
     private transient String builtInImage;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean installGit;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean installMaven;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean installDocker;
     @Deprecated
+    @XStreamDeserializable
     private transient boolean installQemu;
 
     private boolean trustedLaunch;
@@ -213,30 +239,45 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     // Settings from before configVersion 1, only read to migrate them to operatingSystem.
     @Deprecated
-    private String osType;
+    @XStreamDeserializable
+    private transient String osType;
     @Deprecated
-    private Boolean disableWindowsUpdates;
+    @XStreamDeserializable
+    private transient Boolean disableWindowsUpdates;
     @Deprecated
-    private AutoLogon autoLogon;
+    @XStreamDeserializable
+    private transient AutoLogon autoLogon;
     @Deprecated
-    private String domainName;
+    @XStreamDeserializable
+    private transient String domainName;
     @Deprecated
-    private String domainOUPath;
+    @XStreamDeserializable
+    private transient String domainOUPath;
     @Deprecated
-    private String domainJoinCredentialsId;
+    @XStreamDeserializable
+    private transient String domainJoinCredentialsId;
     @Deprecated
-    private String agentServiceCredentialsId;
+    @XStreamDeserializable
+    private transient String agentServiceCredentialsId;
     @Deprecated
-    private Boolean executeInitScriptAsRoot;
+    @XStreamDeserializable
+    private transient Boolean executeInitScriptAsRoot;
     @Deprecated
-    private String licenseType;
+    @XStreamDeserializable
+    private transient String licenseType;
 
+    @Deprecated
+    @XStreamDeserializable
     private transient String agentLaunchMethod;
 
     private AzureComputerLauncher launcher;
 
+    @Deprecated
+    @XStreamDeserializable
     private transient boolean preInstallSsh;
 
+    @Deprecated
+    @XStreamDeserializable
     private transient String sshConfig;
 
     private String initScript; // only read, from templates saved before initScriptSource
@@ -298,7 +339,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private boolean enableMSI;
 
     private boolean enableUAMI;
-    private boolean useEntraIdForStorageAccount;
 
     private String uamiID;
 
@@ -339,7 +379,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         // the defaults, as in the form
         this.availabilityType = new NoAvailabilityRequired();
         this.storageAccountType = SkuName.STANDARD_LRS.toString();
-        this.storageAccountNameReferenceType = Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
+        this.storageAccount = new NewStorageAccount(null);
         this.noOfParallelJobs = 1;
         this.usageMode = Node.Mode.NORMAL;
         this.launcher = new AzureSSHLauncher();
@@ -387,31 +427,13 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
     }
 
-    /**
-     * @return the storage account, built from the fields the template stores it in
-     */
     public AzureStorageAccount getStorageAccount() {
-        // without a type, older configuration has only the name of the account it uses
-        boolean existing = StringUtils.isBlank(storageAccountNameReferenceType)
-                ? StringUtils.isBlank(newStorageAccountName) && StringUtils.isNotBlank(existingStorageAccountName)
-                : Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(storageAccountNameReferenceType);
-        // a generated name is kept too, so renaming the template does not move it to another account
-        AzureStorageAccount account = existing
-                ? new ExistingStorageAccount(existingStorageAccountName) : new NewStorageAccount(newStorageAccountName);
-        account.setUseEntraId(useEntraIdForStorageAccount);
-        return account;
+        return storageAccount;
     }
 
     @DataBoundSetter
     public void setStorageAccount(AzureStorageAccount storageAccount) {
-        boolean existing = storageAccount instanceof ExistingStorageAccount;
-        this.storageAccountNameReferenceType = existing
-                ? Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING : Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
-        this.newStorageAccountName = existing || storageAccount == null ? null : storageAccount.getName();
-        this.existingStorageAccountName = existing ? storageAccount.getName() : null;
-        this.useEntraIdForStorageAccount = storageAccount != null && storageAccount.isUseEntraId();
-        this.storageAccountName = getStorageAccountName(
-                storageAccountNameReferenceType, newStorageAccountName, existingStorageAccountName);
+        this.storageAccount = storageAccount == null ? new NewStorageAccount(null) : storageAccount;
     }
 
     @DataBoundSetter
@@ -538,12 +560,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return Math.min(getEffectiveTemplateMaxVirtualMachinesLimit(), effectiveCloudMax);
     }
 
+    /**
+     * @return whether the storage account is accessed with the template's user assigned managed identity
+     */
     public boolean isUseEntraIdForStorageAccount() {
-        return useEntraIdForStorageAccount;
-    }
-
-    public void setUseEntraIdForStorageAccount(boolean useEntraIdForStorageAccount) {
-        this.useEntraIdForStorageAccount = useEntraIdForStorageAccount;
+        return storageAccount != null && storageAccount.isUseEntraId();
     }
 
     public String getJavaPath() {
@@ -718,13 +739,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             agentLaunchMethod = null;
         }
 
-        if (StringUtils.isBlank(newStorageAccountName) && StringUtils.isBlank(existingStorageAccountName)
-                && StringUtils.isNotBlank(storageAccountName)) {
-            newStorageAccountName = storageAccountName;
-            storageAccountNameReferenceType = "new";
+        if (storageAccount == null) {
+            storageAccount = legacyStorageAccount();
         }
-        storageAccountName = getStorageAccountName(
-                storageAccountNameReferenceType, newStorageAccountName, existingStorageAccountName);
 
         if (retentionStrategy == null) {
             retentionStrategy = new AzureVMCloudRetensionStrategy(0);
@@ -792,16 +809,28 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             ssh.setPreInstallSsh(false);
         }
 
-        osType = null;
-        disableWindowsUpdates = null;
-        autoLogon = null;
-        domainName = null;
-        domainOUPath = null;
-        domainJoinCredentialsId = null;
-        agentServiceCredentialsId = null;
-        executeInitScriptAsRoot = null;
-        licenseType = null;
         configVersion = CURRENT_CONFIG_VERSION;
+    }
+
+    /**
+     * @return the storage account of a template saved before it kept one, from the fields it was saved in
+     */
+    @SuppressWarnings("deprecation")
+    private AzureStorageAccount legacyStorageAccount() {
+        if (StringUtils.isAllBlank(newStorageAccountName, existingStorageAccountName)
+                && StringUtils.isNotBlank(storageAccountName)) {
+            // saved with only the name of the account it uses, which is kept whatever the type says
+            newStorageAccountName = storageAccountName;
+            storageAccountNameReferenceType = Constants.RESOURCE_GROUP_REFERENCE_TYPE_NEW;
+        }
+        // without a type, by which name is set
+        boolean existing = StringUtils.isBlank(storageAccountNameReferenceType)
+                ? StringUtils.isBlank(newStorageAccountName) && StringUtils.isNotBlank(existingStorageAccountName)
+                : Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equalsIgnoreCase(storageAccountNameReferenceType);
+        AzureStorageAccount account = existing
+                ? new ExistingStorageAccount(existingStorageAccountName) : new NewStorageAccount(newStorageAccountName);
+        account.setUseEntraId(useEntraIdForStorageAccount);
+        return account;
     }
 
     /**
@@ -897,17 +926,13 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.dataDisks = dataDisks;
     }
 
+    /**
+     * @return the name of the storage account; null until the template is added to a cloud, for a new storage
+     * account whose name is generated
+     */
+    @CheckForNull
     public String getStorageAccountName() {
-        return storageAccountName;
-    }
-
-    public static String getStorageAccountName(String type, String newName, String existingName) {
-        //type maybe null in this version, so we can guess according to whether newName is blank or not
-        if (StringUtils.isBlank(type) && StringUtils.isNotBlank(newName)
-                || StringUtils.isNotBlank(type) && type.equalsIgnoreCase("new")) {
-            return newName;
-        }
-        return existingName;
+        return storageAccount == null ? null : storageAccount.getName();
     }
 
     /**
@@ -953,18 +978,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     public boolean isAutoLogonEnabled() {
         return getAutoLogon() != null;
-    }
-
-    public String getStorageAccountNameReferenceType() {
-        return storageAccountNameReferenceType;
-    }
-
-    public String getNewStorageAccountName() {
-        return newStorageAccountName;
-    }
-
-    public String getExistingStorageAccountName() {
-        return existingStorageAccountName;
     }
 
     public Node.Mode getUsageMode() {
@@ -1086,12 +1099,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     public void addAzureCloudReference(AzureVMCloud cloud) {
         azureCloud = cloud;
-        if (StringUtils.isBlank(storageAccountName)) {
-            storageAccountName = AzureVMAgentTemplate.generateUniqueStorageAccountName(
-                    azureCloud.getResourceGroupName(), templateName);
-            newStorageAccountName = storageAccountName;
-            //if storageAccountNameReferenceType equals existing, we help to choose new directly
-            storageAccountNameReferenceType = "new";
+        if (StringUtils.isBlank(getStorageAccountName())) {
+            // a new account, even if an existing one without a name was chosen
+            NewStorageAccount generated = new NewStorageAccount(
+                    generateUniqueStorageAccountName(azureCloud.getResourceGroupName(), templateName));
+            generated.setUseEntraId(isUseEntraIdForStorageAccount());
+            storageAccount = generated;
         }
     }
 
@@ -1193,8 +1206,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return retrieveAzureCloudReference().getResourceGroupName();
     }
 
-    public String getResourceGroupReferenceType() {
-        return retrieveAzureCloudReference().getResourceGroupReferenceType();
+    /**
+     * @return whether the plugin creates the cloud's resource group, rather than using an existing one
+     */
+    public boolean isNewResourceGroup() {
+        return retrieveAzureCloudReference().isNewResourceGroup();
     }
 
     public int getRetentionTimeInMin() {
@@ -1374,7 +1390,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         if (scaleSet != null) {
             return ScaleSetAgents.verify(this, getServiceDelegate(), getResourceGroupName());
         }
-        List<String> errors = getServiceDelegate().getVerifier().verifyTemplate(this, storageAccountName,
+        List<String> errors = getServiceDelegate().getVerifier().verifyTemplate(this, getStorageAccountName(),
                 (AzureVMCloudBaseRetentionStrategy) retentionStrategy, getResourceGroupName(), true);
         errors.addAll(DeploymentTemplate.confidentialVMProblems(this));
         return errors;
@@ -1483,18 +1499,13 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 return model;
             }
 
-            String resourceGroupReferenceType = cloud.getResourceGroupReferenceType();
-            String newResourceGroupName = cloud.getNewResourceGroupName();
-            String existingResourceGroupName = cloud.getExistingResourceGroupName();
-
             try {
                 AzureResourceManager azureClient = AzureResourceManagerCache.get(azureCredentialsId);
                 if (azureClient == null) {
                     return model;
                 }
 
-                String resourceGroupName = AzureVMCloud.getResourceGroupName(
-                        resourceGroupReferenceType, newResourceGroupName, existingResourceGroupName);
+                String resourceGroupName = cloud.getResourceGroupName();
                 PagedIterable<NetworkSecurityGroup> nsgs =
                         azureClient.networkSecurityGroups()
                                 .listByResourceGroup(resourceGroupName);
@@ -1836,7 +1847,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             }
 
             String result = delegate.getVerifier().verifyConfiguration(cloud.getResourceGroupName(),
-                    Constants.RESOURCE_GROUP_REFERENCE_TYPE_EXISTING.equals(cloud.getResourceGroupReferenceType()),
+                    !cloud.isNewResourceGroup(),
                     String.valueOf(cloud.getDeploymentTimeout()));
             if (!result.equals(Constants.OP_SUCCESS)) {
                 return FormValidation.error(result);
