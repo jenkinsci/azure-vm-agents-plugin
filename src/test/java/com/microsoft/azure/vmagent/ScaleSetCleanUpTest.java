@@ -269,6 +269,24 @@ class ScaleSetCleanUpTest {
     }
 
     @Test
+    void theInstancesOfTwoAbandonedScaleOutsOfAScaleSetAreEachTheirOwn() throws Exception {
+        ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
+        registry.abandon(registry.startScaleOut("azure", "vmss", "vmss-rg", "agents", null, Set.of("0"), false));
+        Thread.sleep(5);
+        // a later one, whose template keeps the instances of a failed scale out
+        registry.abandon(registry.startScaleOut("azure", "vmss", "vmss-rg", "agents", null, Set.of("0", "1"), true));
+        instancesInAzure("0", "1", "2");
+
+        ScaleSetAgents.cleanUp(List.of(cloud), Set.of(), registry, System.currentTimeMillis()
+                + ScaleSetAgents.ORPHAN_GRACE_MILLIS + 1);
+
+        verify(azure.virtualMachineScaleSets()).deleteInstances("vmss-rg", "agents", List.of("1"), false);
+        verify(azure.virtualMachineScaleSets(), never()).deleteInstances(eq("vmss-rg"), eq("agents"),
+                eq(List.of("2")), anyBoolean());
+        assertThat(registry.getAbandonedScaleOuts(), empty());
+    }
+
+    @Test
     void theInstancesOfAScaleSetThatWasCreatedAgainAreForgottenNotDeleted() {
         ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(null);
         registry.register("azure", "vmss", List.of(new ScaleSetInstance(null, "set-1", "vmss-rg", "agents", "0")));

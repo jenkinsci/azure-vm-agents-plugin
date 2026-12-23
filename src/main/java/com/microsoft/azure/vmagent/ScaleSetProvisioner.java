@@ -206,6 +206,8 @@ class ScaleSetProvisioner {
                 agent.setInitializing(!ScaleSetAgents.isSsh(template));
                 Jenkins.get().addNode(agent);
                 added = true;
+                // so that it has its grace period as an orphan if its node is removed before a clean up sees it
+                registry.hasAgent(instance);
                 connect(agent, instance, details.osType(), initScript);
                 agent.setInitializing(false);
                 agent.clearCleanUpAction();

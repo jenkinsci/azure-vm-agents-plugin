@@ -153,6 +153,13 @@ public final class ScaleSetInstanceRegistry {
     }
 
     /**
+     * @return the scale outs recorded, running or not
+     */
+    public synchronized List<PendingScaleOut> getPendingScaleOuts() {
+        return List.copyOf(pendingScaleOuts());
+    }
+
+    /**
      * Records the instances an abandoned scale out added that are not recorded already, as added when it started,
      * so that the clean up deletes those without an agent; and forgets the scale out.
      */
@@ -314,6 +321,13 @@ public final class ScaleSetInstanceRegistry {
         @CheckForNull
         public String getScaleSetId() {
             return scaleSetId;
+        }
+
+        /**
+         * @return when it started, in milliseconds since the epoch
+         */
+        public long getStarted() {
+            return started;
         }
 
         public Set<String> getBefore() {

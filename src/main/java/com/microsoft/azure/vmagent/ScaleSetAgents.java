@@ -11,6 +11,7 @@ import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.InitScriptFetcher;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Util;
 import hudson.model.Descriptor;
 import hudson.model.Node;
@@ -178,6 +179,37 @@ final class ScaleSetAgents {
      * Records the instances that scale outs added that were never seen to finish, such as when Jenkins stopped while
      * they ran, so that those without an agent are deleted like any other.
      */
+    /**
+     * @return the instances a scale out added, without those a later scale out of the same scale set added, which
+     *         are that one's; null while the scale set is changing
+     */
+    @CheckForNull
+    static List<ScaleSetInstance> addedBy(AzureVMCloud cloud, ScaleSetInstanceRegistry.PendingScaleOut scaleOut,
+                                          ScaleSetInstanceRegistry registry) {
+        ScaleSetService scaleSets = cloud.getServiceDelegate().getScaleSets();
+        List<ScaleSetInstance> added = scaleSets.instancesAddedSince(scaleOut.getResourceGroup(),
+                scaleOut.getScaleSetName(), scaleOut.getScaleSetId(), scaleOut.getBefore());
+        if (added == null) {
+            return null;
+        }
+        List<ScaleSetInstance> own = new ArrayList<>(added);
+        for (ScaleSetInstanceRegistry.PendingScaleOut later : registry.getPendingScaleOuts()) {
+            if (later == scaleOut || later.getStarted() <= scaleOut.getStarted()
+                    || !later.getCloudName().equals(scaleOut.getCloudName())
+                    || !later.getResourceGroup().equalsIgnoreCase(scaleOut.getResourceGroup())
+                    || !later.getScaleSetName().equalsIgnoreCase(scaleOut.getScaleSetName())) {
+                continue;
+            }
+            List<ScaleSetInstance> addedLater = scaleSets.instancesAddedSince(later.getResourceGroup(),
+                    later.getScaleSetName(), later.getScaleSetId(), later.getBefore());
+            if (addedLater == null) {
+                return null;
+            }
+            own.removeAll(addedLater);
+        }
+        return own;
+    }
+
     private static void findInstancesOfAbandonedScaleOuts(Collection<AzureVMCloud> clouds,
                                                           ScaleSetInstanceRegistry registry) {
         for (ScaleSetInstanceRegistry.PendingScaleOut scaleOut : registry.getAbandonedScaleOuts()) {
@@ -186,9 +218,7 @@ final class ScaleSetAgents {
                     continue;
                 }
                 try {
-                    List<ScaleSetInstance> added = cloud.getServiceDelegate().getScaleSets().instancesAddedSince(
-                            scaleOut.getResourceGroup(), scaleOut.getScaleSetName(), scaleOut.getScaleSetId(),
-                            scaleOut.getBefore());
+                    List<ScaleSetInstance> added = addedBy(cloud, scaleOut, registry);
                     if (added == null) {
                         LOGGER.log(Level.FINE, "Scale set {0} is still changing, looking for the instances it "
                                 + "added later", scaleOut.getScaleSetName());
