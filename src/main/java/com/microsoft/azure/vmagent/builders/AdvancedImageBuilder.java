@@ -58,7 +58,8 @@ public class AdvancedImageBuilder extends AdvancedImageFluent<AdvancedImageBuild
     }
 
     public AdvancedImage build() {
-        return new AdvancedImage(fluent.getImage(),
+        // a copy for each result, so that changing the builder or another result does not change it
+        return new AdvancedImage(fluent.getImage() == null ? null : fluent.getImage().copy(),
                 fluent.getOsType(),
                 fluent.getAgentLaunchMethod(),
                 fluent.isPreInstallSsh(),

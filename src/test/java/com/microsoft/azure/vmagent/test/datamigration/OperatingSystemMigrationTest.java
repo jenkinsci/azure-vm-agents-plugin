@@ -10,6 +10,8 @@ import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.BuiltInImages;
 import com.microsoft.azure.vmagent.TemplateProperties;
+import com.microsoft.azure.vmagent.builders.AdvancedImage;
+import com.microsoft.azure.vmagent.builders.AdvancedImageBuilder;
 import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
@@ -353,6 +355,23 @@ class OperatingSystemMigrationTest {
         // changing the copy in the builder doesn't change the template
         ((GalleryImage) template.getAdvancedImageInside().getImage()).setVersion("2.0.0");
         assertThat(template.getImage(), is(gallery()));
+
+        // nor does changing what the builder made, or the image it was given
+        AdvancedImageBuilder builder = new AdvancedImageBuilder().withImage(template.getImage());
+        AdvancedImage built = builder.build();
+        ((GalleryImage) built.getImage()).setVersion("3.0.0");
+        ((GalleryImage) template.getImage()).setVersion("4.0.0");
+        assertThat(builder.build().getImage(), is(gallery()));
+        ((GalleryImage) template.getImage()).setVersion("1.0.0");
+
+        // a built-in image is copied too
+        AzureVMAgentTemplate builtIn = template("built-in", "linux", "basic", 1, null);
+        BuiltInImage ubuntu = new BuiltInImage("Ubuntu 24.04 LTS");
+        ubuntu.setInstallGit(true);
+        builtIn.setImage(ubuntu);
+        AzureVMAgentTemplate builtInLike = new AzureVMTemplateBuilder().withName("built-in-like")
+                .addNewAdvancedImageLike(builtIn.getAdvancedImageInside()).endAdvancedImage().build();
+        assertThat(builtInLike.getImage(), is(ubuntu));
     }
 
     @Test

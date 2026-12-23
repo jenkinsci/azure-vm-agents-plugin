@@ -1268,12 +1268,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         // a template without a launcher uses SSH
         boolean isSSH = launcher == null || launcher instanceof AzureSSHLauncher;
         String sshConfigLocal = launcher instanceof AzureSSHLauncher ssh ? ssh.getSshConfig() : null;
-        AdvancedImageBuilder builder = new AdvancedImageBuilder();
-        if (!(image instanceof BuiltInImage)) {
-            // a copy, so that changing it in the builder does not change this template
-            builder.withImage((AzureImage) Jenkins.XSTREAM2.fromXML(Jenkins.XSTREAM2.toXML(image)));
-        }
-        return builder
+        return new AdvancedImageBuilder().withImage(image)
                 .withNumberOfExecutors(String.valueOf(getNoOfParallelJobs()))
                 .withOsType(getOsType())
                 .withOSDiskStorageAccountType(getEffectiveOsDiskStorageAccountType())

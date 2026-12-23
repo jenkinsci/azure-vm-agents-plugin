@@ -83,8 +83,11 @@ public class AdvancedImageFluent<T extends AdvancedImageFluent<T>> {
     }
 
     //CHECKSTYLE:OFF
+    /**
+     * @param image the image, of which the builder keeps a copy
+     */
     public T withImage(AzureImage image) {
-        this.image = image;
+        this.image = image == null ? null : image.copy();
         return (T) this;
     }
 

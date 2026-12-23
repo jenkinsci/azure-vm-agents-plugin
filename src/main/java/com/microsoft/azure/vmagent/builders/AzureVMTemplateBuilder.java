@@ -168,7 +168,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
             return image;
         }
         // a copy for each template built, so that they do not share it
-        return (AzureImage) Jenkins.XSTREAM2.fromXML(Jenkins.XSTREAM2.toXML(fluent.getAdvancedImage().getImage()));
+        return fluent.getAdvancedImage().getImage().copy();
     }
 
     /**
