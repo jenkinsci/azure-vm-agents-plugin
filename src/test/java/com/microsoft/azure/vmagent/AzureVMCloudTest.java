@@ -2,7 +2,11 @@ package com.microsoft.azure.vmagent;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import java.util.Collections;
 import java.util.Map;
@@ -302,5 +306,22 @@ class AzureVMCloudTest {
 
     private static AzureVMCloud mkInstance() {
         return mkInstance(0);
+    }
+
+    @Test
+    void aTemplateThatWasReplacedAlreadyIsNotReplacedAgain() {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate original = new AzureVMAgentTemplate("linux", null, null, "admin", null);
+        AzureVMAgentTemplate other = new AzureVMAgentTemplate("windows", null, null, "admin", null);
+        cloud.setVmTemplates(java.util.List.of(original, other));
+
+        // two saves of the same template at the same time
+        assertTrue(cloud.replaceTemplate(original, new AzureVMAgentTemplate("linux", null, null, "admin", null)));
+        assertFalse(cloud.replaceTemplate(original, new AzureVMAgentTemplate("linux", null, null, "admin", null)));
+        // nor renamed to another template's name
+        assertFalse(cloud.replaceTemplate(other, new AzureVMAgentTemplate("linux", null, null, "admin", null)));
+
+        assertEquals(java.util.List.of("linux", "windows"),
+                cloud.getVmTemplates().stream().map(AzureVMAgentTemplate::getTemplateName).toList());
     }
 }

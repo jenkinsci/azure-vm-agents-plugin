@@ -398,6 +398,34 @@ public class AzureVMCloud extends Cloud {
         this.vmTemplates.remove(t);
     }
 
+    /**
+     * Replaces a template with its new settings, unless it was replaced already, such as by a save of the same
+     * template at the same time, or its new name is another template's.
+     *
+     * @return whether it was replaced
+     */
+    synchronized boolean replaceTemplate(AzureVMAgentTemplate old, AzureVMAgentTemplate replacement) {
+        ensureVmTemplateList();
+        boolean present = vmTemplates.stream().anyMatch(t -> t == old);
+        boolean nameTaken = vmTemplates.stream().anyMatch(t -> t != old
+                && replacement.getTemplateName().equals(t.getTemplateName()));
+        if (!present || nameTaken) {
+            return false;
+        }
+        replacement.addAzureCloudReference(this);
+        vmTemplates.set(indexOf(old), replacement);
+        return true;
+    }
+
+    private int indexOf(AzureVMAgentTemplate template) {
+        for (int i = 0; i < vmTemplates.size(); i++) {
+            if (vmTemplates.get(i) == template) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     public List<AzureTagPair> getCloudTags() {
         return cloudTags;
     }

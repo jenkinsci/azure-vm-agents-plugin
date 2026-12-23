@@ -1663,8 +1663,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             throw new Descriptor.FormException("Agent template name must be unique", "templateName");
         }
 
-        azureVMCloud.removeTemplate(this);
-        azureVMCloud.addTemplate(newTemplate);
+        if (!azureVMCloud.replaceTemplate(this, newTemplate)) {
+            throw new Descriptor.FormException("The template was changed or renamed while it was being edited;"
+                    + " open it again to edit it", "templateName");
+        }
         j.save();
         // take the user back.
         return FormApply.success("../../templates");
