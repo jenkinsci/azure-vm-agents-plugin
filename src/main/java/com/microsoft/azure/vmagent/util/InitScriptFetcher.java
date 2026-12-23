@@ -183,15 +183,29 @@ public final class InitScriptFetcher {
      * @throws AzureCloudException if it can't be fetched
      */
     public static String forAgent(AzureVMAgentTemplate template) throws AzureCloudException {
+        return forAgent(template, sourceScript(template));
+    }
+
+    /**
+     * @param script the script of the template's source, see {@link #sourceScript}
+     * @return the script the template's agents run, with the setup of a built-in image first
+     */
+    public static String forAgent(AzureVMAgentTemplate template, @CheckForNull String script) {
+        return template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
+                ? AzureVMAgentTemplate.getBasicInitScript(template, script) : script;
+    }
+
+    /**
+     * @return the script of the template's source, fetched if it is from a URL
+     */
+    @CheckForNull
+    public static String sourceScript(AzureVMAgentTemplate template) throws AzureCloudException {
         InitScriptSource source = template.getInitScript();
-        String script;
         try {
-            script = source == null ? null : source.getScript();
+            return source == null ? null : source.getScript();
         } catch (IOException e) {
             throw AzureCloudException.create(e.getMessage(), e);
         }
-        return template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
-                ? AzureVMAgentTemplate.getBasicInitScript(template, script) : script;
     }
 
     /**

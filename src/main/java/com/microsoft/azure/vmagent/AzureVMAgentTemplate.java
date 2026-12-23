@@ -1705,12 +1705,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 && azureVMCloud.templateNameExists(newTemplate.getTemplateName())) {
             throw new Descriptor.FormException("Agent template name must be unique", "templateName");
         }
-        // the form's check can't tell which script source is chosen, as it's also sent the fields of the others
-        if (newTemplate.getAgentServiceCredentialsId() != null
-                && !DeploymentTemplate.usesCustomScriptExtension(newTemplate)) {
-            throw new Descriptor.FormException(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript(),
-                    "agentServiceCredentialsId");
-        }
+        verifyAgentService(newTemplate);
 
         if (!azureVMCloud.replaceTemplate(this, newTemplate)) {
             throw new Descriptor.FormException("The template was changed or renamed while it was being edited;"
@@ -1719,6 +1714,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         j.save();
         // take the user back.
         return FormApply.success("../../templates");
+    }
+
+    /**
+     * Refuses agent service credentials without an init script to set the service up with, when a template is saved:
+     * the form's check can't tell which script source is chosen, as it's also sent the fields of the others.
+     */
+    static void verifyAgentService(AzureVMAgentTemplate template) throws Descriptor.FormException {
+        if (template.getAgentServiceCredentialsId() != null
+                && !DeploymentTemplate.usesCustomScriptExtension(template)) {
+            throw new Descriptor.FormException(Messages.WindowsOSConfiguration_AgentServiceNeedsInboundScript(),
+                    "agentServiceCredentialsId");
+        }
     }
 
     private AzureVMAgentTemplate reconfigure(@NonNull final StaplerRequest2 req, JSONObject form)

@@ -65,6 +65,7 @@ import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
+import hudson.model.Descriptor;
 import hudson.util.Secret;
 import jenkins.slaves.JnlpAgentReceiver;
 import java.io.IOException;
@@ -506,6 +507,25 @@ class DeploymentTemplateTest {
         // and before anything is uploaded for the deployment
         e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyDataDisks(template));
         assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void agentServiceCredentialsNeedAScriptToSetTheServiceUpWith() throws Exception {
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        all(image(windowsServer()), password(), inbound(), t -> t.setInitScript(new UrlInitScript(
+                "https://example.com/init.ps1")), windows(w -> w.setAgentServiceCredentialsId("agent-service")))
+                .accept(template);
+
+        // a URL that returns an empty script
+        assertThrows(AzureCloudException.class,
+                () -> AzureVMManagementServiceDelegate.verifyFetchedScript(template, " "));
+        AzureVMManagementServiceDelegate.verifyFetchedScript(template, "Write-Output hello");
+        AzureVMAgentTemplate.verifyAgentService(template);
+
+        // saved, when it's created as when it's edited, without a script
+        template.setInitScript(new InlineInitScript(""));
+        assertThrows(Descriptor.FormException.class, () -> AzureVMAgentTemplate.verifyAgentService(template));
     }
 
     @Test

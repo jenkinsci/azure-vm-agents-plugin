@@ -147,8 +147,14 @@ public final class AzureVMManagementServiceDelegate {
             Map<String, Object> properties = AzureVMAgentTemplate.getTemplateProperties(template);
 
             // fetched before deploying anything, so that a script that can't be fetched doesn't cost a deployment
-            final String agentInitScript = !InitScriptFetcher.isFetched(template)
-                    ? (String) properties.get("initScript") : InitScriptFetcher.forAgent(template);
+            final String agentInitScript;
+            if (InitScriptFetcher.isFetched(template)) {
+                String fetched = InitScriptFetcher.sourceScript(template);
+                verifyFetchedScript(template, fetched);
+                agentInitScript = InitScriptFetcher.forAgent(template, fetched);
+            } else {
+                agentInitScript = (String) properties.get("initScript");
+            }
 
             final Date timestamp = new Date(System.currentTimeMillis());
             final String deploymentName = AzureUtil.getDeploymentName(template.getTemplateName(), timestamp);
@@ -470,6 +476,18 @@ public final class AzureVMManagementServiceDelegate {
         }
         return storage.uploadScript(resourceGroupName, targetStorageAccount, template.isUseEntraIdForStorageAccount(),
                 targetScriptName, localInitScript);
+    }
+
+    /**
+     * Refuses an empty fetched script for a template with agent service credentials, which the script sets the
+     * service up with: the service would be left as the image has it.
+     */
+    static void verifyFetchedScript(AzureVMAgentTemplate template, @CheckForNull String fetched)
+            throws AzureCloudException {
+        if (template.getAgentServiceCredentialsId() != null && StringUtils.isBlank(fetched)) {
+            throw AzureCloudException.create("The initialization script fetched for template "
+                    + template.getTemplateName() + " is empty, and agent service credentials need a script");
+        }
     }
 
     public String uploadCustomScript(

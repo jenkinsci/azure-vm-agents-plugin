@@ -1484,6 +1484,7 @@ public class AzureVMCloud extends Cloud {
         if (templateNameExists) {
             throw new Descriptor.FormException("Agent template name must be unique", "templateName");
         }
+        AzureVMAgentTemplate.verifyAgentService(newTemplate);
 
         addTemplate(newTemplate);
         j.save();
