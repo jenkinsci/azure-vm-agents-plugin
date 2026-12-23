@@ -447,8 +447,9 @@ public final class TemplateVerifier {
                 return Messages.Azure_GC_Template_ImageReference_Not_Valid(e.getMessage());
             }
         }
-        // an image of another plugin, which the plugin cannot check
-        return Constants.OP_SUCCESS;
+        // verifyImageParameters refuses other kinds of image, which the deployment does not know
+        return Messages.Azure_GC_Template_ImageReference_Not_Valid(
+                "Unsupported kind of image: " + (image == null ? null : image.getClass().getName()));
     }
 
     public String verifyStorageAccountName(
@@ -547,7 +548,7 @@ public final class TemplateVerifier {
      * Verify the validity of the image parameters (does not verify actual
      * values).
      */
-    private static String verifyImageParameters(AzureImage image) {
+    static String verifyImageParameters(AzureImage image) {
         if (image instanceof BuiltInImage builtIn) {
             return BuiltInImages.PROPERTIES.containsKey(builtIn.getName())
                     ? Constants.OP_SUCCESS : Messages.Azure_GC_Template_BuiltIn_Not_Valid();
@@ -571,7 +572,9 @@ public final class TemplateVerifier {
             complete = StringUtils.isNoneBlank(gallery.getGalleryName(), gallery.getDefinition(),
                     gallery.getResourceGroup());
         } else {
-            complete = image != null;
+            // the deployment only knows the plugin's own kinds of image
+            return Messages.Azure_GC_Template_ImageReference_Not_Valid(
+                    "Unsupported kind of image: " + (image == null ? null : image.getClass().getName()));
         }
         return complete ? Constants.OP_SUCCESS
                 : Messages.Azure_GC_Template_ImageReference_Not_Valid("Image parameters should not be blank.");

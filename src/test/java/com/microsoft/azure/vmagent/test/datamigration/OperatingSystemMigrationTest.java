@@ -349,6 +349,20 @@ class OperatingSystemMigrationTest {
         AzureVMAgentTemplate like = new AzureVMTemplateBuilder().withName("like")
                 .addNewAdvancedImageLike(template.getAdvancedImageInside()).endAdvancedImage().build();
         assertThat(like.getImage(), is(gallery()));
+
+        // changing the copy in the builder doesn't change the template
+        ((GalleryImage) template.getAdvancedImageInside().getImage()).setVersion("2.0.0");
+        assertThat(template.getImage(), is(gallery()));
+    }
+
+    @Test
+    void aBuiltInImageGivenToTheAdvancedImageDecidesTheOperatingSystem(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMTemplateBuilder().withName("windows")
+                .withDisableWindowsUpdates(true)
+                .addNewAdvancedImage().withImage(new BuiltInImage("Windows Server 2022")).endAdvancedImage()
+                .build();
+        assertThat(template.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
+        assertThat(template.isDisableWindowsUpdates(), is(true));
     }
 
     private static GalleryImage gallery() {

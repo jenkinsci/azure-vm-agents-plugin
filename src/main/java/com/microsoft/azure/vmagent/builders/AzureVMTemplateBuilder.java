@@ -120,8 +120,9 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         }
 
         AdvancedImage advanced = fluent.getAdvancedImage();
+        AzureImage image = buildImage();
         AzureVMAgentTemplate azureVMAgentTemplate = new AzureVMAgentTemplate(fluent.getName(), fluent.getLocation(),
-                fluent.getVirtualMachineSize(), fluent.getCredentialsId(), buildImage());
+                fluent.getVirtualMachineSize(), fluent.getCredentialsId(), image);
         azureVMAgentTemplate.setTemplateDesc(fluent.getDescription());
         azureVMAgentTemplate.setLabels(fluent.getLabels());
         azureVMAgentTemplate.setStorageAccountType(fluent.getStorageAccountType());
@@ -142,7 +143,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setJvmOptions(advanced.getJvmOptions());
         azureVMAgentTemplate.setRetentionStrategy(fluent.getRetentionStrategy());
         azureVMAgentTemplate.setDoNotUseMachineIfInitFails(advanced.isDoNotUseMachineIfInitFails());
-        azureVMAgentTemplate.setOperatingSystem(mergeOperatingSystem(buildOperatingSystem()));
+        azureVMAgentTemplate.setOperatingSystem(mergeOperatingSystem(buildOperatingSystem(image)));
         azureVMAgentTemplate.setShutdownOnIdle(fluent.isShutdownOnIdle());
         azureVMAgentTemplate.setOsDisk(osDisk());
         azureVMAgentTemplate.setTemplateDisabled(fluent.getAdvancedImage().isTemplateDisabled());
@@ -190,11 +191,13 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         return merged;
     }
 
-    private AzureOSConfiguration buildOperatingSystem() {
+    /**
+     * @param image the image of the template built, whose operating system a built-in image decides
+     */
+    private AzureOSConfiguration buildOperatingSystem(AzureImage image) {
         String osType = fluent.getAdvancedImage().getOsType();
-        if (Constants.IMAGE_TOP_LEVEL_BASIC.equals(fluent.getImageTopLevelType())) {
-            Map<String, String> defaults = BuiltInImages.PROPERTIES
-                    .get(fluent.getBuiltInImage().getBuiltInImage());
+        if (image instanceof com.microsoft.azure.vmagent.image.BuiltInImage builtIn) {
+            Map<String, String> defaults = BuiltInImages.PROPERTIES.get(builtIn.getName());
             if (defaults != null) {
                 osType = defaults.get(Constants.DEFAULT_OS_TYPE);
             }

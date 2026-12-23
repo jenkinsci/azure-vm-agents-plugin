@@ -1,11 +1,16 @@
 package com.microsoft.azure.vmagent;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.Mockito.mock;
 
 import com.azure.resourcemanager.AzureResourceManager;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.util.Secret;
 import java.io.IOException;
@@ -56,6 +61,20 @@ class TemplateVerifierTest {
                 equalTo("Error: " + Messages.Azure_GC_Template_ResourceGroupName_Err()));
         // an existing resource group was named in Azure already
         assertThat(verifier.verifyConfiguration("bad name!", true, "1200"), equalTo(OK));
+    }
+
+    @Test
+    void imagesMustBeOfAKindTheDeploymentKnows() {
+        assertThat(TemplateVerifier.verifyImageParameters(new BuiltInImage(null)), equalTo(OK));
+        assertThat(TemplateVerifier.verifyImageParameters(new BuiltInImage("Debian 3")),
+                equalTo(Messages.Azure_GC_Template_BuiltIn_Not_Valid()));
+        assertThat(TemplateVerifier.verifyImageParameters(new ManagedImage("/images/x")), equalTo(OK));
+        assertThat(TemplateVerifier.verifyImageParameters(new MarketplaceImage("p", null, "s")),
+                startsWith("Failed to validate the provided image reference"));
+        assertThat(TemplateVerifier.verifyImageParameters(new AzureImage() {
+        }), containsString("Unsupported kind of image"));
+        assertThat(verifier.verifyVirtualMachineImage("UK South", "storage", new AzureImage() {
+        }), containsString("Unsupported kind of image"));
     }
 
     @Test
