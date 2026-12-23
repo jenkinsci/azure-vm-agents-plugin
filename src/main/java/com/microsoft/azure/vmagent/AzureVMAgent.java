@@ -40,7 +40,6 @@ import hudson.slaves.OfflineCause;
 import hudson.slaves.RetentionStrategy;
 import hudson.slaves.SlaveComputer;
 import hudson.util.DescribableList;
-import hudson.util.FormValidation;
 import hudson.util.LogTaskListener;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -57,8 +56,6 @@ import org.jenkinsci.plugins.cloudstats.ProvisioningActivity;
 import org.jenkinsci.plugins.cloudstats.TrackedItem;
 import org.jvnet.localizer.Localizable;
 import org.kohsuke.stapler.DataBoundConstructor;
-import org.kohsuke.stapler.QueryParameter;
-import org.kohsuke.stapler.interceptor.RequirePOST;
 
 public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
 
@@ -922,29 +919,6 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         }
     }
 
-    private final Object publicIPAttachLock = new Object();
-
-    public String attachPublicIP() {
-        if (!publicIP.isEmpty()) {
-            return publicIP;
-        }
-        //attachPublicIP will try and provision a public IP or will return if one already exists
-        // because of that we can just wait here until we have a public IP
-        synchronized (publicIPAttachLock) {
-            try {
-                AzureVMCloud azureVMCloud = getCloud();
-                AzureVMManagementServiceDelegate serviceDelegate = this.getServiceDelegate();
-                if (azureVMCloud != null && serviceDelegate != null) {
-                    serviceDelegate.attachPublicIP(this, azureVMCloud.getAzureAgentTemplate(templateName));
-                }
-            } catch (Exception e) {
-                LOGGER.log(Level.SEVERE,
-                        String.format("Error while trying to attach a public IP to %s", getNodeName()), e);
-            }
-            return publicIP;
-        }
-    }
-
     @Override
     public String toString() {
         return "AzureVMAgent ["
@@ -982,23 +956,6 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
         @Override
         public boolean isInstantiable() {
             return false;
-        }
-
-        //abusing a bit of f:validateButton because it has nice progress
-        @RequirePOST
-        public FormValidation doAttachPublicIP(@QueryParameter String vmAgentName) {
-            Jenkins.get().checkPermission(Computer.CONFIGURE);
-            AzureVMAgent vmAgent = (AzureVMAgent) Jenkins.get().getNode(vmAgentName);
-            String publicIP = "";
-            if (vmAgent != null) {
-                publicIP = vmAgent.attachPublicIP();
-            }
-
-            if (publicIP.isEmpty()) {
-                return FormValidation.error(Messages.Azure_VM_Agent_Attach_Public_IP_Failure());
-            } else {
-                return FormValidation.ok(Messages.Azure_VM_Agent_Attach_Public_IP_Success() + " ( " + publicIP + " ) ");
-            }
         }
     }
 }

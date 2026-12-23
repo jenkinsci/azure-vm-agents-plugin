@@ -52,7 +52,6 @@ import static org.hamcrest.text.IsEqualIgnoringCase.equalToIgnoringCase;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -539,78 +538,6 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     .getPrimaryNetworkInterface().primaryPrivateIP();
 
             setVirtualMachineDetailsCommonVerification(nodeName, ip, ip, "");
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, null, e);
-            fail(e.getMessage());
-        }
-    }
-
-    @Test
-    void attachPublicIP() {
-        try {
-            final AzureVMDeploymentInfo deploymentInfo = createDefaultDeployment(1, false, null);
-            final String nodeName = deploymentInfo.getVmBaseName() + "0";
-            final String privateIP = azureClient
-                    .virtualMachines().getByResourceGroup(testEnv.azureResourceGroup, nodeName)
-                    .getPrimaryNetworkInterface().primaryPrivateIP();
-            AzureVMAgent agentMock = mock(AzureVMAgent.class);
-            AzureVMAgentTemplate templateMock = mock(AzureVMAgentTemplate.class);
-            AzureVMCloud cloudMock = mock(AzureVMCloud.class);
-            when(templateMock.retrieveAzureCloudReference()).thenReturn(cloudMock);
-            when(templateMock.getResourceGroupName()).thenReturn(testEnv.azureResourceGroup);
-            when(templateMock.getLocation()).thenReturn(testEnv.azureLocation);
-            when(agentMock.getNodeName()).thenReturn(nodeName);
-
-            delegate.attachPublicIP(agentMock, templateMock);
-
-            final PublicIpAddress publicIP = azureClient
-                    .virtualMachines()
-                    .getByResourceGroup(testEnv.azureResourceGroup, nodeName)
-                    .getPrimaryPublicIPAddress();
-            assertNotNull(publicIP);
-            verify(agentMock).setPublicDNSName(publicIP.fqdn());
-            verify(agentMock).setSshPort(Constants.DEFAULT_SSH_PORT);
-            verify(agentMock).setPublicIP(publicIP.ipAddress());
-            verify(agentMock).setPrivateIP(privateIP);
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, null, e);
-            fail(e.getMessage());
-        }
-    }
-
-    @Test
-    void attachPublicIPIsNoOpWhenAlreadyExists() {
-        try {
-            final AzureVMDeploymentInfo deploymentInfo = createDefaultDeployment(1, true, null);
-            final String nodeName = deploymentInfo.getVmBaseName() + "0";
-
-            AzureVMAgent agentMock = mock(AzureVMAgent.class);
-            AzureVMAgentTemplate templateMock = mock(AzureVMAgentTemplate.class);
-            AzureVMCloud cloudMock = mock(AzureVMCloud.class);
-            when(templateMock.retrieveAzureCloudReference()).thenReturn(cloudMock);
-            when(templateMock.getResourceGroupName()).thenReturn(testEnv.azureResourceGroup);
-            when(templateMock.getLocation()).thenReturn(testEnv.azureLocation);
-            when(agentMock.getNodeName()).thenReturn(nodeName);
-
-            final String initialPublicIPId = azureClient
-                    .virtualMachines()
-                    .getByResourceGroup(testEnv.azureResourceGroup, nodeName)
-                    .getPrimaryPublicIPAddress().id();
-
-            delegate.attachPublicIP(agentMock, templateMock);
-
-            final PublicIpAddress publicIP = azureClient
-                    .virtualMachines()
-                    .getByResourceGroup(testEnv.azureResourceGroup, nodeName)
-                    .getPrimaryPublicIPAddress();
-
-            assertNotNull(publicIP);
-            assertEquals(initialPublicIPId, publicIP.id());
-
-            verify(agentMock, never()).setPublicDNSName(any(String.class));
-            verify(agentMock, never()).setSshPort(any(int.class));
-            verify(agentMock, never()).setPublicIP(any(String.class));
-            verify(agentMock, never()).setPrivateIP(any(String.class));
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, null, e);
             fail(e.getMessage());
