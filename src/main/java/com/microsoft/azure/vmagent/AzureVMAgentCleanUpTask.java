@@ -22,6 +22,9 @@ import com.azure.resourcemanager.resources.models.Deployment;
 import com.azure.resourcemanager.resources.models.GenericResource;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.retry.DefaultRetryStrategy;
+import com.microsoft.azure.vmagent.retry.NoRetryStrategy;
+import com.microsoft.azure.vmagent.retry.RetryStrategy;
+import com.microsoft.azure.vmagent.retry.RetryTask;
 import com.microsoft.azure.vmagent.util.AzureUtil;
 import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -55,15 +58,18 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -127,6 +133,11 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
 
     private static final int CLEAN_TIMEOUT_IN_MINUTES = 15;
     private static final int RECURRENCE_PERIOD_IN_MILLIS = 5 * MILLIS_IN_MINUTE;  // 5 minutes
+
+    /**
+     * Whether a clean up is running, which can outlast the timeout {@link #execute} waits for.
+     */
+    private final AtomicBoolean running = new AtomicBoolean();
 
     private static final long SUCCESSFUL_DEPLOYMENT_TIMEOUT_IN_MINUTES = 60;
     private static final long FAILING_DEPLOYMENT_TIMEOUT_IN_MINUTES = 60 * 8;
@@ -493,7 +504,45 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         };
     }
 
-    private void cleanVMs(ExecutionEngine executionEngine) {
+    /** The agents whose shutdown or deletion is queued or running. */
+    private static final Set<String> AGENTS_BEING_CLEANED = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Runs an agent's shutdown or deletion, with its retries, unless the previous one for that agent hasn't
+     * finished: it may be waiting for the agent, and a later clean up must not queue it again.
+     *
+     * @return the queued task, or null if the agent's previous one hasn't finished
+     */
+    static Future<Void> submitOnce(ExecutionEngine executionEngine, String agentName, Callable<Void> task,
+                                   RetryStrategy retryStrategy) throws AzureCloudException {
+        if (!AGENTS_BEING_CLEANED.add(agentName)) {
+            return null;
+        }
+        try {
+            Callable<Void> retried = new RetryTask<>(task, retryStrategy);
+            // retried here rather than by the engine, so that the agent is released once all the attempts are done
+            return executionEngine.executeAsync(() -> {
+                try {
+                    return retried.call();
+                } finally {
+                    AGENTS_BEING_CLEANED.remove(agentName);
+                }
+            }, new NoRetryStrategy());
+        } catch (AzureCloudException | RuntimeException | Error e) {
+            // such as no thread for the task: the agent must not stay claimed by a task that never runs
+            AGENTS_BEING_CLEANED.remove(agentName);
+            throw e;
+        }
+    }
+
+    /**
+     * @return whether the agent's shutdown or deletion is queued or running
+     */
+    static boolean isBeingCleanedUp(String agentName) {
+        return AGENTS_BEING_CLEANED.contains(agentName);
+    }
+
+    void cleanVMs(ExecutionEngine executionEngine) {
         LOGGER.log(getNormalLoggingLevel(), "Beginning");
         for (Computer computer : Jenkins.get().getComputers()) {
             if (computer instanceof AzureVMComputer azureComputer) {
@@ -521,6 +570,13 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                 // If the machine is in "keep" state, skip
                 if (agentNode.isCleanUpBlocked()) {
                     LOGGER.log(getNormalLoggingLevel(), "Node {0} blocked to cleanup", agentNode.getDisplayName());
+                    continue;
+                }
+
+                // nor while its previous shutdown or deletion runs: the node must stay until that finishes, even if
+                // its VM looks gone
+                if (isBeingCleanedUp(agentNode.getNodeName())) {
+                    LOGGER.log(getNormalLoggingLevel(), "{0} is still being cleaned up", agentNode.getDisplayName());
                     continue;
                 }
 
@@ -555,11 +611,14 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                     final int maxRetries = 3;
                     final int waitInterval = 10;
                     final int defaultTimeOutInSeconds = 30 * 60;
-                    executionEngine.executeAsync(task, new DefaultRetryStrategy(
+                    if (submitOnce(executionEngine, agentNode.getNodeName(), task, new DefaultRetryStrategy(
                             maxRetries,
                             waitInterval,
                             defaultTimeOutInSeconds
-                    ));
+                    )) == null) {
+                        LOGGER.log(getNormalLoggingLevel(), "{0} is still being cleaned up",
+                                agentNode.getDisplayName());
+                    }
                 } catch (AzureCloudException exception) {
                     // No need to throw exception back, just log and move on.
                     LOGGER.log(Level.WARNING, "Failed to shutdown/delete " + agentNode.getDisplayName(),
@@ -625,28 +684,53 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
 
     @Override
     public void execute(TaskListener arg0) throws InterruptedException {
+        execute(this::clean, CLEAN_TIMEOUT_IN_MINUTES, TimeUnit.MINUTES);
+    }
+
+    /**
+     * Runs the clean up and waits for it, for at most the timeout. A clean up still running after the timeout
+     * is left to finish, rather than interrupted halfway through deleting something, and runs that start before
+     * it finishes are skipped, so that two clean ups never work on the same agents and deployments.
+     */
+    void execute(Runnable cleanUp, long timeout, TimeUnit unit) throws InterruptedException {
+        if (!running.compareAndSet(false, true)) {
+            LOGGER.log(Level.WARNING, "The previous clean up is still running, skipping this one");
+            return;
+        }
         LOGGER.log(getNormalLoggingLevel(), "Start");
 
         Callable<Void> callClean = () -> {
-            clean();
+            try {
+                cleanUp.run();
+            } finally {
+                running.set(false);
+            }
             return null;
         };
 
-        Future<Void> result = AzureVMCloud.getThreadPool().submit(callClean);
+        Future<Void> result;
+        try {
+            result = AzureVMCloud.getThreadPool().submit(callClean);
+        } catch (RuntimeException | Error e) {
+            running.set(false);
+            throw e;
+        }
 
         try {
-            LOGGER.log(getNormalLoggingLevel(), String.format("Running clean with %s"
-                    + " minute timeout", CLEAN_TIMEOUT_IN_MINUTES));
+            LOGGER.log(getNormalLoggingLevel(), String.format("Running clean with %s %s timeout", timeout,
+                    unit.toString().toLowerCase(Locale.ROOT)));
             // Get will block until time expires or until task completes
-            result.get(CLEAN_TIMEOUT_IN_MINUTES, TimeUnit.MINUTES);
+            result.get(timeout, unit);
         } catch (ExecutionException executionException) {
             LOGGER.log(Level.SEVERE,
                     "Got execution exception while cleaning",
                     executionException);
         } catch (TimeoutException timeoutException) {
             LOGGER.log(Level.SEVERE,
-                    "Hit timeout while cleaning",
+                    "Hit timeout while cleaning, later clean ups are skipped until it finishes",
                     timeoutException);
+        } catch (InterruptedException e) {
+            throw e;
         } catch (Exception others) {
             LOGGER.log(Level.SEVERE, "Hit other exception while cleaning", others);
         }
