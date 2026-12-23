@@ -16,14 +16,6 @@
         </l:isAdmin>
       </l:app-bar>
       <j:set var="admin" value="${app.hasPermission(app.ADMINISTER)}"/>
-      <j:if test="${!empty it.vmTemplates}">
-        <p class="jenkins-page-description">
-          ${%order}
-          <j:if test="${admin and it.vmTemplates.size() > 1}">
-            ${%order.admin}
-          </j:if>
-        </p>
-      </j:if>
 
       <j:choose>
         <j:when test="${empty it.vmTemplates}">
