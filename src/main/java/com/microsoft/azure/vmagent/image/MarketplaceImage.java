@@ -1,6 +1,5 @@
 package com.microsoft.azure.vmagent.image;
 
-import com.microsoft.azure.vmagent.AzureVMAgentTemplate.ImageReferenceTypeClass;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.Extension;
@@ -51,11 +50,6 @@ public class MarketplaceImage extends AzureImage {
     @DataBoundSetter
     public void setVersion(String version) {
         this.version = Util.fixEmptyAndTrim(version) == null ? Constants.VERSION_LATEST : version.trim();
-    }
-
-    @Override
-    public ImageReferenceTypeClass toImageReference() {
-        return reference(null, null, publisher, offer, sku, version);
     }
 
     @Override

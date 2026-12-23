@@ -26,6 +26,7 @@ import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.network.models.PublicIpAddress;
 import com.azure.resourcemanager.storage.models.SkuName;
 import com.azure.resourcemanager.storage.models.StorageAccount;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.retry.RetryStrategy;
 import com.microsoft.azure.vmagent.util.AzureUtil;
@@ -760,6 +761,12 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
         }
     }
 
+    private static MarketplaceImage marketplace(String publisher, String offer, String sku, String version) {
+        MarketplaceImage image = new MarketplaceImage(publisher, offer, sku);
+        image.setVersion(version);
+        return image;
+    }
+
     @Test
     void verifyVirtualMachineImageTest() {
         try {
@@ -767,168 +774,56 @@ class ITAzureVMManagementServiceDelegate extends IntegrationTest {
                     .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
-                            Constants.IMAGE_TOP_LEVEL_ADVANCED,
-                            new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                                    "",
-                                    "",
-                                    testEnv.azureImagePublisher,
-                                    testEnv.azureImageOffer,
-                                    testEnv.azureImageSku,
-                                    "latest",
-                                    testEnv.galleryName,
-                                    testEnv.galleryImageDefinition,
-                                    testEnv.galleryImageVersion,
-                                    testEnv.gallerySubscriptionId,
-                                    testEnv.galleryResourceGroup
-                            ),
-                            ""
+                            marketplace(testEnv.azureImagePublisher, testEnv.azureImageOffer, testEnv.azureImageSku, "latest")
                     ));
 
             assertEquals(Constants.OP_SUCCESS, delegate
                     .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
-                            Constants.IMAGE_TOP_LEVEL_ADVANCED,
-                            new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                                    "",
-                                    "",
-                                    testEnv.azureImagePublisher,
-                                    testEnv.azureImageOffer,
-                                    testEnv.azureImageSku,
-                                    "",
-                                    testEnv.galleryName,
-                                    testEnv.galleryImageDefinition,
-                                    testEnv.galleryImageVersion,
-                                    testEnv.gallerySubscriptionId,
-                                    testEnv.galleryResourceGroup
-                            ),
-                            ""
+                            marketplace(testEnv.azureImagePublisher, testEnv.azureImageOffer, testEnv.azureImageSku, "")
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
                     .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
-                            Constants.IMAGE_TOP_LEVEL_ADVANCED,
-                            new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                                    "",
-                                    "",
-                                    testEnv.azureImagePublisher,
-                                    testEnv.azureImageOffer,
-                                    testEnv.azureImageSku,
-                                    "wrong_version",
-                                    testEnv.galleryName,
-                                    testEnv.galleryImageDefinition,
-                                    testEnv.galleryImageVersion,
-                                    testEnv.gallerySubscriptionId,
-                                    testEnv.galleryResourceGroup
-                            ),
-                            ""
+                            marketplace(testEnv.azureImagePublisher, testEnv.azureImageOffer, testEnv.azureImageSku, "wrong_version")
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
                     .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation + "wrong",
                             "",
-                            Constants.IMAGE_TOP_LEVEL_ADVANCED,
-                            new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                                    "",
-                                    "",
-                                    testEnv.azureImagePublisher,
-                                    testEnv.azureImageOffer,
-                                    testEnv.azureImageSku,
-                                    "",
-                                    testEnv.galleryName,
-                                    testEnv.galleryImageDefinition,
-                                    testEnv.galleryImageVersion,
-                                    testEnv.gallerySubscriptionId,
-                                    testEnv.galleryResourceGroup
-                            ),
-                            ""
+                            marketplace(testEnv.azureImagePublisher, testEnv.azureImageOffer, testEnv.azureImageSku, "")
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
                     .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
-                            Constants.IMAGE_TOP_LEVEL_ADVANCED,
-                            new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                                    "",
-                                    "",
-                                    testEnv.azureImagePublisher + "wrong",
-                                    testEnv.azureImageOffer,
-                                    testEnv.azureImageSku,
-                                    "latest",
-                                    testEnv.galleryName,
-                                    testEnv.galleryImageDefinition,
-                                    testEnv.galleryImageVersion,
-                                    testEnv.gallerySubscriptionId,
-                                    testEnv.galleryResourceGroup
-                            ),
-                            ""
+                            marketplace(testEnv.azureImagePublisher + "wrong", testEnv.azureImageOffer, testEnv.azureImageSku, "latest")
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
                     .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
-                            Constants.IMAGE_TOP_LEVEL_ADVANCED,
-                            new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                                    "",
-                                    "",
-                                    testEnv.azureImagePublisher,
-                                    testEnv.azureImageOffer + "wrong",
-                                    testEnv.azureImageSku,
-                                    "",
-                                    testEnv.galleryName,
-                                    testEnv.galleryImageDefinition,
-                                    testEnv.galleryImageVersion,
-                                    testEnv.gallerySubscriptionId,
-                                    testEnv.galleryResourceGroup
-                            ),
-                            ""
+                            marketplace(testEnv.azureImagePublisher, testEnv.azureImageOffer + "wrong", testEnv.azureImageSku, "")
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
                     .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
-                            Constants.IMAGE_TOP_LEVEL_ADVANCED,
-                            new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                                    "",
-                                    "",
-                                    testEnv.azureImagePublisher,
-                                    testEnv.azureImageOffer,
-                                    testEnv.azureImageSku + "wrong",
-                                    "latest",
-                                    testEnv.galleryName,
-                                    testEnv.galleryImageDefinition,
-                                    testEnv.galleryImageVersion,
-                                    testEnv.gallerySubscriptionId,
-                                    testEnv.galleryResourceGroup
-                            ),
-                            ""
+                            marketplace(testEnv.azureImagePublisher, testEnv.azureImageOffer, testEnv.azureImageSku + "wrong", "latest")
                     ));
 
             assertNotEquals(Constants.OP_SUCCESS, delegate
                     .getVerifier().verifyVirtualMachineImage(
                             testEnv.azureLocation,
                             "",
-                            Constants.IMAGE_TOP_LEVEL_ADVANCED,
-                            new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                                    "",
-                                    "",
-                                    "",
-                                    "",
-                                    "",
-                                    "",
-                                    testEnv.galleryName,
-                                    testEnv.galleryImageDefinition,
-                                    testEnv.galleryImageVersion,
-                                    testEnv.gallerySubscriptionId,
-                                    testEnv.galleryResourceGroup
-                            ),
-                            ""
+                            marketplace("", "", "", "")
                     ));
 
         } catch (Exception e) {

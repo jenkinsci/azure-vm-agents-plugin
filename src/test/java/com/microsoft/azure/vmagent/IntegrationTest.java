@@ -40,8 +40,12 @@ import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredenti
 import com.cloudbees.plugins.credentials.domains.Domain;
 import com.microsoft.azure.util.AzureCredentials;
 import com.microsoft.azure.vmagent.availability.AvailabilitySet;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.util.Secret;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -388,23 +392,19 @@ class IntegrationTest {
         when(templateMock.getOsType()).thenReturn(osType);
         when(templateMock.getInlineInitScript()).thenReturn(initScript);
         when(templateMock.getTerminateScript()).thenReturn(terminateScript);
-        when(templateMock.getImageTopLevelType()).thenReturn(Constants.IMAGE_TOP_LEVEL_ADVANCED);
-        when(templateMock.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)).thenReturn(false);
         when(templateMock.getTags()).thenReturn(testEnv.templateTags);
 
-        when(templateMock.getImageReference()).thenReturn(new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                null,
-                testEnv.azureImageId,
-                testEnv.azureImagePublisher,
-                testEnv.azureImageOffer,
-                testEnv.azureImageSku,
-                testEnv.azureImageVersion,
-                null,
-                null,
-                null,
-                null,
-                null
-        ));
+        // a managed image when one is configured, otherwise the marketplace image
+        AzureImage image;
+        if (StringUtils.isNotBlank(testEnv.azureImageId)) {
+            image = new ManagedImage(testEnv.azureImageId);
+        } else {
+            MarketplaceImage marketplace = new MarketplaceImage(
+                    testEnv.azureImagePublisher, testEnv.azureImageOffer, testEnv.azureImageSku);
+            marketplace.setVersion(testEnv.azureImageVersion);
+            image = marketplace;
+        }
+        when(templateMock.getImage()).thenReturn(image);
 
         when(templateMock.getVirtualMachineSize()).thenReturn(testEnv.azureImageSize);
         when(templateMock.getVMCredentials()).thenReturn(vmCredentials);

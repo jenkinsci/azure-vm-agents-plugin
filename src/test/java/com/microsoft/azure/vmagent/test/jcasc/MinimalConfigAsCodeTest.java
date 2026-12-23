@@ -4,6 +4,7 @@ import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
 import com.microsoft.azure.vmagent.availability.NoAvailabilityRequired;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
@@ -45,7 +46,7 @@ class MinimalConfigAsCodeTest {
         assertThat(cloud.getDeploymentTimeout(), is(Constants.DEFAULT_DEPLOYMENT_TIMEOUT_SEC));
 
         AzureVMAgentTemplate template = cloud.getVmTemplates().get(0);
-        assertThat(template.getBuiltInImage(), is("Ubuntu 24.04 LTS"));
+        assertThat(((BuiltInImage) template.getImage()).getName(), is("Ubuntu 24.04 LTS"));
         assertThat(template.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
         assertThat(template.getLauncher(), instanceOf(AzureSSHLauncher.class));
         assertThat(template.getAvailabilityType(), instanceOf(NoAvailabilityRequired.class));
@@ -61,8 +62,7 @@ class MinimalConfigAsCodeTest {
 
         AzureVMAgentTemplate marketplace = cloud.getVmTemplates().get(1);
         assertThat(marketplace.getImage(), instanceOf(MarketplaceImage.class));
-        assertThat(marketplace.getImageReference().getVersion(), is("latest"));
-        assertThat(marketplace.getBuiltInImage(), nullValue());
+        assertThat(((MarketplaceImage) marketplace.getImage()).getVersion(), is("latest"));
         assertThat(marketplace.getLauncher(), instanceOf(AzureSSHLauncher.class));
     }
 

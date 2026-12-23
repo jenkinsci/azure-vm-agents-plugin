@@ -3,7 +3,6 @@ package com.microsoft.azure.vmagent.util;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.ConfidentialVM;
 import com.microsoft.azure.vmagent.DataDisk;
-import com.microsoft.azure.vmagent.ImageReferenceType;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
@@ -35,7 +34,7 @@ public final class TemplateUtil {
                 && same(a.getExistingStorageAccountName(), b.getExistingStorageAccountName())
                 && Objects.equals(osDisk(a), osDisk(b))
                 && Objects.equals(dataDisks(a), dataDisks(b))
-                && sameImage(a, b)
+                && Objects.equals(a.getImage(), b.getImage())
                 && same(a.getCredentialsId(), b.getCredentialsId())
                 && same(a.getOsType(), b.getOsType())
                 && Objects.equals(a.getLauncher(), b.getLauncher())
@@ -109,45 +108,6 @@ public final class TemplateUtil {
      */
     private static boolean same(String a, String b) {
         return StringUtils.equals(Util.fixEmptyAndTrim(a), Util.fixEmptyAndTrim(b));
-    }
-
-    /**
-     * Only the settings of the image a template uses are compared, as a template keeps, or clears, those of the
-     * images it does not use.
-     */
-    private static boolean sameImage(AzureVMAgentTemplate a, AzureVMAgentTemplate b) {
-        boolean builtIn = a.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
-        if (builtIn != b.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            return false;
-        }
-        if (builtIn) {
-            return same(a.getBuiltInImage(), b.getBuiltInImage())
-                    && a.isInstallDocker() == b.isInstallDocker()
-                    && a.isInstallGit() == b.isInstallGit()
-                    && a.isInstallMaven() == b.isInstallMaven()
-                    && a.isInstallQemu() == b.isInstallQemu();
-        }
-        AzureVMAgentTemplate.ImageReferenceTypeClass x = a.getImageReference();
-        AzureVMAgentTemplate.ImageReferenceTypeClass y = b.getImageReference();
-        if (x == null || y == null) {
-            return x == y;
-        }
-        if (x.getType() != y.getType()) {
-            return false;
-        }
-        ImageReferenceType type = x.getType() == null ? ImageReferenceType.UNKNOWN : x.getType();
-        return switch (type) {
-            case CUSTOM -> same(x.getUri(), y.getUri());
-            case CUSTOM_IMAGE -> same(x.getId(), y.getId());
-            case GALLERY -> same(x.getGalleryName(), y.getGalleryName())
-                    && same(x.getGalleryImageDefinition(), y.getGalleryImageDefinition())
-                    && same(x.getGalleryImageVersion(), y.getGalleryImageVersion())
-                    && x.getGalleryImageSpecialized() == y.getGalleryImageSpecialized()
-                    && same(x.getGallerySubscriptionId(), y.getGallerySubscriptionId())
-                    && same(x.getGalleryResourceGroup(), y.getGalleryResourceGroup());
-            default -> same(x.getPublisher(), y.getPublisher()) && same(x.getOffer(), y.getOffer())
-                    && same(x.getSku(), y.getSku()) && same(x.getVersion(), y.getVersion());
-        };
     }
 
     private TemplateUtil() {

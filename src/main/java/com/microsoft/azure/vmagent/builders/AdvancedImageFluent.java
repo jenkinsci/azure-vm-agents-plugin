@@ -1,38 +1,31 @@
 package com.microsoft.azure.vmagent.builders;
 
 
-import com.microsoft.azure.vmagent.ImageReferenceType;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import com.microsoft.azure.vmagent.image.VhdImage;
 import com.microsoft.azure.vmagent.util.Constants;
 
 public class AdvancedImageFluent<T extends AdvancedImageFluent<T>> {
 
-    private String imageReferenceType;
+    private AzureImage image;
 
-    private String image;
+
 
     private String osType;
 
-    private String imageId;
 
-    private String imagePublisher;
 
-    private String imageOffer;
 
-    private String imageSku;
 
-    private String imageVersion;
 
-    private String galleryName;
 
-    private String galleryImageDefinition;
 
-    private String galleryImageVersion;
 
-    private boolean galleryImageSpecialized;
 
-    private String gallerySubscriptionId;
 
-    private String galleryResourceGroup;
 
     private String agentLaunchMethod;
 
@@ -75,8 +68,7 @@ public class AdvancedImageFluent<T extends AdvancedImageFluent<T>> {
     private String osDiskStorageAccountType;
 
     public AdvancedImageFluent() {
-        this.imageReferenceType = ImageReferenceType.REFERENCE.getName();
-        this.imageVersion = "latest";
+        this.image = new MarketplaceImage(null, null, null);
         this.osType = Constants.OS_TYPE_LINUX;
         this.agentLaunchMethod = Constants.LAUNCH_METHOD_SSH;
         this.preInstallSsh = true;
@@ -91,28 +83,29 @@ public class AdvancedImageFluent<T extends AdvancedImageFluent<T>> {
     }
 
     //CHECKSTYLE:OFF
-    public T withCustomImage(String imageUrl) {
-        this.imageReferenceType = ImageReferenceType.CUSTOM.getName();
-        this.image = imageUrl;
+    /**
+     * @param image the image, of which the builder keeps a copy
+     */
+    public T withImage(AzureImage image) {
+        this.image = image == null ? null : image.copy();
         return (T) this;
     }
 
+    public T withCustomImage(String imageUrl) {
+        return withImage(new VhdImage(imageUrl));
+    }
+
     public T withCustomManagedImage(String imageId) {
-        this.imageReferenceType = ImageReferenceType.CUSTOM_IMAGE.getName();
-        this.imageId = imageId;
-        return (T) this;
+        return withImage(new ManagedImage(imageId));
     }
 
     public T withReferenceImage(String imagePublisher,
                                 String imageOffer,
                                 String imageSku,
                                 String imageVersion) {
-        this.imageReferenceType = ImageReferenceType.REFERENCE.getName();
-        this.imagePublisher = imagePublisher;
-        this.imageOffer = imageOffer;
-        this.imageSku = imageSku;
-        this.imageVersion = imageVersion;
-        return (T) this;
+        MarketplaceImage marketplace = new MarketplaceImage(imagePublisher, imageOffer, imageSku);
+        marketplace.setVersion(imageVersion);
+        return withImage(marketplace);
     }
 
     public T withGalleryImage(String galleryName,
@@ -121,14 +114,11 @@ public class AdvancedImageFluent<T extends AdvancedImageFluent<T>> {
                               boolean galleryImageSpecialized,
                               String gallerySubscriptionId,
                               String galleryResourceGroup) {
-        this.imageReferenceType = ImageReferenceType.GALLERY.getName();
-        this.galleryName = galleryName;
-        this.galleryImageDefinition = galleryImageDefinition;
-        this.galleryImageVersion = galleryImageVersion;
-        this.galleryImageSpecialized = galleryImageSpecialized;
-        this.gallerySubscriptionId = gallerySubscriptionId;
-        this.galleryResourceGroup = galleryResourceGroup;
-        return (T) this;
+        GalleryImage gallery = new GalleryImage(galleryResourceGroup, galleryName, galleryImageDefinition);
+        gallery.setVersion(galleryImageVersion);
+        gallery.setSpecialized(galleryImageSpecialized);
+        gallery.setSubscriptionId(gallerySubscriptionId);
+        return withImage(gallery);
     }
 
     public T withOsType(String osType) {
@@ -236,60 +226,12 @@ public class AdvancedImageFluent<T extends AdvancedImageFluent<T>> {
     }
     //CHECKSTYLE:ON
 
-    public String getImageReferenceType() {
-        return imageReferenceType;
-    }
-
-    public String getImage() {
+    public AzureImage getImage() {
         return image;
     }
 
     public String getOsType() {
         return osType;
-    }
-
-    public String getImageId() {
-        return imageId;
-    }
-
-    public String getImagePublisher() {
-        return imagePublisher;
-    }
-
-    public String getImageOffer() {
-        return imageOffer;
-    }
-
-    public String getImageSku() {
-        return imageSku;
-    }
-
-    public String getImageVersion() {
-        return imageVersion;
-    }
-
-    public String getGalleryName() {
-        return galleryName;
-    }
-
-    public String getGalleryImageDefinition() {
-        return galleryImageDefinition;
-    }
-
-    public String getGalleryImageVersion() {
-        return galleryImageVersion;
-    }
-
-    public boolean getGalleryImageSpecialized() {
-        return galleryImageSpecialized;
-    }
-
-    public String getGallerySubscriptionId() {
-        return gallerySubscriptionId;
-    }
-
-    public String getGalleryResourceGroup() {
-        return galleryResourceGroup;
     }
 
     public String getAgentLaunchMethod() {

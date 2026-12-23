@@ -69,20 +69,13 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.getDomainJoinCredentialsId(), is("domain-cred"));
         assertThat(template.isPreInstallSsh(), is(false));
 
-        AzureVMAgentTemplate.ImageReferenceTypeClass imageReference = template.getImageReference();
-        assertThat(imageReference.getVersion(), nullValue());
-        assertThat(imageReference.getGalleryImageVersion(), is("latest"));
-        assertThat(imageReference.getGalleryImageDefinition(), is("Windows"));
-        assertThat(imageReference.getGalleryName(), is("gallery"));
-        assertThat(imageReference.getGalleryResourceGroup(), is("gallery"));
-        assertThat(imageReference.getGallerySubscriptionId(), is("e5587777-5750-4d2e-9e45-d6fbae67b8ea"));
-
-        assertThat(template.getImageTopLevelType(), is("advanced"));
-
-        assertThat(template.isInstallDocker(), is(false));
-        assertThat(template.isInstallGit(), is(false));
-        assertThat(template.isInstallMaven(), is(false));
-        assertThat(template.isInstallQemu(), is(false));
+        assertThat(template.getImage(), instanceOf(GalleryImage.class));
+        GalleryImage image = (GalleryImage) template.getImage();
+        assertThat(image.getVersion(), is("latest"));
+        assertThat(image.getDefinition(), is("Windows"));
+        assertThat(image.getGalleryName(), is("gallery"));
+        assertThat(image.getResourceGroup(), is("gallery"));
+        assertThat(image.getSubscriptionId(), is("e5587777-5750-4d2e-9e45-d6fbae67b8ea"));
 
         assertThat(template.getLabels(), is("linux"));
         assertThat(template.getLocation(), is("UK South"));

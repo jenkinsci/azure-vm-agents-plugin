@@ -1,10 +1,13 @@
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.util.Constants;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.function.Supplier;
 
 /**
  * The settings of a template that the deployment and its agents use, with the values a built-in image gives in
@@ -21,39 +24,34 @@ public final class TemplateProperties {
      */
     public static Map<String, Object> of(AzureVMAgentTemplate template) {
         Map<String, Object> properties = new HashMap<>();
-        boolean isBasic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
-        Map<String, String> defaults = BuiltInImages.PROPERTIES.get(template.getBuiltInImage());
-        AzureVMAgentTemplate.ImageReferenceTypeClass reference = template.getImageReference();
-        putImage(properties, isBasic, defaults, "imageId", Constants.DEFAULT_IMAGE_ID,
-                () -> reference.getId());
-        putImage(properties, isBasic, defaults, "imagePublisher", Constants.DEFAULT_IMAGE_PUBLISHER,
-                () -> reference.getPublisher());
-        putImage(properties, isBasic, defaults, "imageOffer", Constants.DEFAULT_IMAGE_OFFER,
-                () -> reference.getOffer());
-        putImage(properties, isBasic, defaults, "imageSku", Constants.DEFAULT_IMAGE_SKU,
-                () -> reference.getSku());
-        putImage(properties, isBasic, defaults, "imageVersion", Constants.DEFAULT_IMAGE_VERSION,
-                () -> reference.getVersion());
-        putImage(properties, isBasic, defaults, "galleryName", Constants.DEFAULT_GALLERY_NAME,
-                () -> reference.getGalleryName());
-        putImage(properties, isBasic, defaults, "galleryImageDefinition", Constants.DEFAULT_GALLERY_IMAGE_DEFINITION,
-                () -> reference.getGalleryImageDefinition());
-        putImage(properties, isBasic, defaults, "galleryImageVersion", Constants.DEFAULT_GALLERY_IMAGE_VERSION,
-                () -> reference.getGalleryImageVersion());
-        putImage(properties, isBasic, defaults, "gallerySubscriptionId", Constants.DEFAULT_GALLERY_SUBSCRIPTION_ID,
-                () -> reference.getGallerySubscriptionId());
-        putImage(properties, isBasic, defaults, "galleryResourceGroup", Constants.DEFAULT_GALLERY_RESOURCE_GROUP,
-                () -> reference.getGalleryResourceGroup());
+        AzureImage image = template.getImage();
+        boolean isBasic = image instanceof BuiltInImage;
+        if (image instanceof BuiltInImage builtIn) {
+            // the marketplace image of a built-in image
+            Map<String, String> defaults = BuiltInImages.PROPERTIES.get(builtIn.getName());
+            properties.put("imagePublisher", defaults.get(Constants.DEFAULT_IMAGE_PUBLISHER));
+            properties.put("imageOffer", defaults.get(Constants.DEFAULT_IMAGE_OFFER));
+            properties.put("imageSku", defaults.get(Constants.DEFAULT_IMAGE_SKU));
+            properties.put("imageVersion", defaults.get(Constants.DEFAULT_IMAGE_VERSION));
+        } else if (image instanceof MarketplaceImage marketplace) {
+            properties.put("imagePublisher", marketplace.getPublisher());
+            properties.put("imageOffer", marketplace.getOffer());
+            properties.put("imageSku", marketplace.getSku());
+            properties.put("imageVersion", marketplace.getVersion());
+        } else if (image instanceof ManagedImage managed) {
+            properties.put("imageId", managed.getId());
+        }
         properties.put("osType", template.getOsType());
         var launcher = template.getLauncher() == null ? new AzureSSHLauncher() : template.getLauncher();
         boolean isSSH = launcher instanceof AzureSSHLauncher;
         String agentLaunchMethod = isSSH ? Constants.LAUNCH_METHOD_SSH : Constants.LAUNCH_METHOD_JNLP;
-        properties.put("agentLaunchMethod",
-                isBasic ? defaults.get(Constants.DEFAULT_LAUNCH_METHOD) : agentLaunchMethod);
+        // a built-in image is launched over SSH
+        properties.put("agentLaunchMethod", isBasic ? Constants.LAUNCH_METHOD_SSH : agentLaunchMethod);
         if (isSSH) {
             properties.put("sshConfig", isBasic ? "" : ((AzureSSHLauncher) launcher).getSshConfig());
         }
-        properties.put("initScript", isBasic ? BuiltInImages.initScript(template, template.getInlineInitScript())
+        properties.put("initScript", image instanceof BuiltInImage builtIn
+                ? BuiltInImages.initScript(template, builtIn, template.getInlineInitScript())
                 : template.getInlineInitScript());
         properties.put("terminateScript", template.getTerminateScript());
         properties.put("virtualNetworkName", template.getVirtualNetworkName());
@@ -75,11 +73,5 @@ public final class TemplateProperties {
         properties.put("uamiID", template.getUamiID());
         properties.put("disableWindowsUpdates", template.isDisableWindowsUpdates());
         return properties;
-    }
-
-    /** Puts a built-in image's own image setting, or the template's. */
-    private static void putImage(Map<String, Object> properties, boolean isBasic, Map<String, String> builtIn,
-                                 String name, String key, Supplier<String> custom) {
-        properties.put(name, isBasic ? builtIn.get(key) : custom.get());
     }
 }

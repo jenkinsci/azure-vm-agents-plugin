@@ -1,8 +1,5 @@
 package com.microsoft.azure.vmagent.builders;
 
-
-import com.microsoft.azure.vmagent.ImageReferenceType;
-
 public class AdvancedImageBuilder extends AdvancedImageFluent<AdvancedImageBuilder> {
 
     private AdvancedImageFluent<?> fluent;
@@ -13,16 +10,7 @@ public class AdvancedImageBuilder extends AdvancedImageFluent<AdvancedImageBuild
 
     public AdvancedImageBuilder(AdvancedImageFluent<?> fluent, AdvancedImage image) {
         this.fluent = fluent;
-        if (ImageReferenceType.CUSTOM.getName().equals(image.getImageReferenceType())) {
-            fluent.withCustomImage(image.getImage());
-        } else if (ImageReferenceType.CUSTOM_IMAGE.getName().equals(image.getImageReferenceType())) {
-            fluent.withCustomManagedImage(image.getImageId());
-        } else {
-            fluent.withReferenceImage(image.getImagePublisher(),
-                    image.getImageOffer(),
-                    image.getImageSku(),
-                    image.getImageVersion());
-        }
+        fluent.withImage(image.getImage());
         fluent.withNumberOfExecutors(String.valueOf(image.getNoOfParallelJobs()));
         fluent.withOsType(image.getOsType());
         fluent.withLaunchMethod(image.getAgentLaunchMethod());
@@ -49,16 +37,7 @@ public class AdvancedImageBuilder extends AdvancedImageFluent<AdvancedImageBuild
 
     public AdvancedImageBuilder(AdvancedImage image) {
         this.fluent = this;
-        if (ImageReferenceType.CUSTOM.getName().equals(image.getImageReferenceType())) {
-            fluent.withCustomImage(image.getImage());
-        } else if (ImageReferenceType.CUSTOM_IMAGE.getName().equals(image.getImageReferenceType())) {
-            fluent.withCustomManagedImage(image.getImageId());
-        } else {
-            fluent.withReferenceImage(image.getImagePublisher(),
-                    image.getImageOffer(),
-                    image.getImageSku(),
-                    image.getImageVersion());
-        }
+        fluent.withImage(image.getImage());
         fluent.withNumberOfExecutors(String.valueOf(image.getNoOfParallelJobs()));
         fluent.withOsType(image.getOsType());
         fluent.withLaunchMethod(image.getAgentLaunchMethod());
@@ -79,20 +58,9 @@ public class AdvancedImageBuilder extends AdvancedImageFluent<AdvancedImageBuild
     }
 
     public AdvancedImage build() {
-        return new AdvancedImage(fluent.getImageReferenceType(),
-                fluent.getImage(),
+        // a copy for each result, so that changing the builder or another result does not change it
+        return new AdvancedImage(fluent.getImage() == null ? null : fluent.getImage().copy(),
                 fluent.getOsType(),
-                fluent.getImageId(),
-                fluent.getImagePublisher(),
-                fluent.getImageOffer(),
-                fluent.getImageSku(),
-                fluent.getImageVersion(),
-                fluent.getGalleryName(),
-                fluent.getGalleryImageDefinition(),
-                fluent.getGalleryImageVersion(),
-                fluent.getGalleryImageSpecialized(),
-                fluent.getGallerySubscriptionId(),
-                fluent.getGalleryResourceGroup(),
                 fluent.getAgentLaunchMethod(),
                 fluent.isPreInstallSsh(),
                 fluent.getSshConfig(),

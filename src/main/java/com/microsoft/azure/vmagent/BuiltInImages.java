@@ -1,5 +1,6 @@
 package com.microsoft.azure.vmagent;
 
+import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.Util;
 import org.apache.commons.io.IOUtils;
@@ -123,26 +124,27 @@ public final class BuiltInImages {
     }
 
     /**
-     * @param template a template with a built-in image
+     * @param template the template
+     * @param image the template's built-in image
      * @param userScript the template's own init script, run after the tools are installed
-     * @return the script that installs the tools the template asks for, then runs its own script
+     * @return the script that installs the tools the image asks for, then runs the template's own script
      */
-    public static String initScript(AzureVMAgentTemplate template, String userScript) {
-        String builtInImage = template.getBuiltInImage();
+    public static String initScript(AzureVMAgentTemplate template, BuiltInImage image, String userScript) {
+        String builtInImage = image.getName();
         StringJoiner script = new StringJoiner(Constants.OS_TYPE_WINDOWS.equals(template.getOsType()) ? "\r\n" : "\n");
         try {
             Map<String, String> tools = TOOL_SCRIPTS.get(builtInImage);
             script.add(tools.get(Constants.INSTALL_JAVA));
-            if (template.isInstallMaven()) {
+            if (image.isInstallMaven()) {
                 script.add(tools.get(Constants.INSTALL_MAVEN));
             }
-            if (template.isInstallQemu()) {
+            if (image.isInstallQemu()) {
                 script.add(tools.get(Constants.INSTALL_QEMU));
             }
-            if (template.isInstallGit()) {
+            if (image.isInstallGit()) {
                 script.add(tools.get(Constants.INSTALL_GIT));
             }
-            if (builtInImage.startsWith("Ubuntu") && template.isInstallDocker()) {
+            if (builtInImage.startsWith("Ubuntu") && image.isInstallDocker()) {
                 script.add(tools.get(Constants.INSTALL_DOCKER)
                         .replace("${ADMIN}", template.getVMCredentials().getUsername()));
             }

@@ -1,16 +1,23 @@
 package com.microsoft.azure.vmagent.test.datamigration;
 
-import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import com.microsoft.azure.vmagent.image.AzureImage;
 import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import com.microsoft.azure.vmagent.image.VhdImage;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.BuiltInImages;
 import com.microsoft.azure.vmagent.TemplateProperties;
+import com.microsoft.azure.vmagent.builders.AdvancedImage;
+import com.microsoft.azure.vmagent.builders.AdvancedImageBuilder;
 import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
+import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
 import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
@@ -182,7 +189,7 @@ class OperatingSystemMigrationTest {
     @Test
     void builtInImageSettingsAreNotResetForNewTemplates(JenkinsRule j) {
         AzureVMAgentTemplate template = template("new", "linux", "basic", 4, null);
-        template.setBuiltInImage("Ubuntu 24.04 LTS");
+        template.setImage(new BuiltInImage("Ubuntu 24.04 LTS"));
         template.setEnableMSI(true);
 
         AzureVMAgentTemplate reloaded = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(Items.XSTREAM2.toXML(template));
@@ -196,7 +203,7 @@ class OperatingSystemMigrationTest {
     @Test
     void copyingABuiltInTemplateKeepsItsSettings(JenkinsRule j) {
         AzureVMAgentTemplate template = template("original", "windows", "basic", 4, "-Xmx1g");
-        template.setBuiltInImage("Windows Server 2022");
+        template.setImage(new BuiltInImage("Windows Server 2022"));
         template.setEnableUAMI(true);
         template.setUamiID("/subscriptions/x/uami");
         WindowsOSConfiguration windows = new WindowsOSConfiguration();
@@ -207,8 +214,9 @@ class OperatingSystemMigrationTest {
 
         AzureVMAgentTemplate copy = new AzureVMTemplateBuilder(template).withName("copy").build();
 
-        assertThat(copy.getImageTopLevelType(), is("basic"));
-        assertThat(copy.getBuiltInImage(), is("Windows Server 2022"));
+        assertThat(copy.getImage(), is(new BuiltInImage("Windows Server 2022")));
+        // a copy of its own
+        assertThat(copy.getImage(), not(sameInstance(template.getImage())));
         assertThat(copy.getNoOfParallelJobs(), is(4));
         assertThat(copy.getJvmOptions(), is("-Xmx1g"));
         assertThat(copy.isEnableUAMI(), is(true));
@@ -283,7 +291,7 @@ class OperatingSystemMigrationTest {
         AzureVMAgentTemplate template = new AzureVMTemplateBuilder().build();
         WindowsOSConfiguration windows = new WindowsOSConfiguration();
         windows.setAgentServiceCredentialsId("agent-service");
-        FieldUtils.writeField(template, "imageTopLevelType", "advanced", true);
+        FieldUtils.writeField(template, "image", new MarketplaceImage("p", "o", "s"), true);
         template.setOperatingSystem(windows);
         FieldUtils.writeField(template, "launcher", new AzureInboundLauncher(), true);
         assertThat(template.getAgentServiceCredentialsId(), is("agent-service"));
@@ -292,32 +300,151 @@ class OperatingSystemMigrationTest {
         FieldUtils.writeField(template, "launcher", new AzureSSHLauncher(), true);
         assertThat(template.getAgentServiceCredentialsId(), nullValue());
         FieldUtils.writeField(template, "launcher", new AzureInboundLauncher(), true);
-        FieldUtils.writeField(template, "imageTopLevelType", "basic", true);
+        FieldUtils.writeField(template, "image", new BuiltInImage(null), true);
         assertThat(template.getAgentServiceCredentialsId(), nullValue());
-        FieldUtils.writeField(template, "imageTopLevelType", "advanced", true);
+        FieldUtils.writeField(template, "image", new MarketplaceImage("p", "o", "s"), true);
         assertThat(template.getAgentServiceCredentialsId(), is("agent-service"));
+    }
+
+    @Test
+    void theImageIsReadFromTheFieldsItWasSavedIn(JenkinsRule j) {
+        assertThat(legacy("<imageTopLevelType>advanced</imageTopLevelType><imageReference><galleryName>images"
+                        + "</galleryName><galleryImageDefinition>linux</galleryImageDefinition><galleryImageVersion>1.0.0"
+                        + "</galleryImageVersion><galleryImageSpecialized>true</galleryImageSpecialized>"
+                        + "<galleryResourceGroup>rg</galleryResourceGroup><publisher>left</publisher></imageReference>"),
+                is(gallery()));
+        // the type decides, over the settings of other kinds of image
+        assertThat(legacy("<imageTopLevelType>advanced</imageTopLevelType><imageReference><uri>https://a.blob/x.vhd"
+                        + "</uri><id>/images/x</id><type>CUSTOM_IMAGE</type></imageReference>"),
+                is(new ManagedImage("/images/x")));
+        assertThat(legacy("<imageTopLevelType>advanced</imageTopLevelType><imageReference><uri>https://a.blob/x.vhd"
+                        + "</uri></imageReference>"),
+                is(new VhdImage("https://a.blob/x.vhd")));
+        MarketplaceImage marketplace = new MarketplaceImage("Canonical", "ubuntu", "24_04-lts");
+        assertThat(legacy("<imageTopLevelType>advanced</imageTopLevelType><imageReference><publisher>Canonical"
+                        + "</publisher><offer>ubuntu</offer><sku>24_04-lts</sku><version></version><type>REFERENCE"
+                        + "</type></imageReference>"),
+                is(marketplace));
+
+        // a built-in image keeps its tools, and not the custom image left next to it
+        BuiltInImage builtIn = new BuiltInImage("Windows Server 2022");
+        builtIn.setInstallGit(true);
+        builtIn.setInstallQemu(true);
+        assertThat(legacy("<imageTopLevelType>basic</imageTopLevelType><builtInImage>Windows Server 2022"
+                        + "</builtInImage><installGit>true</installGit><installQemu>true</installQemu>"
+                        + "<imageReference><publisher>left</publisher></imageReference>"),
+                is(builtIn));
+
+        // saved before built-in images were offered
+        assertThat(legacy(""), is(new BuiltInImage("Windows Server 2016")));
+        assertThat(legacy("<imageReference><publisher>Canonical</publisher><offer>ubuntu</offer><sku>24_04-lts"
+                        + "</sku></imageReference>"),
+                is(marketplace));
+    }
+
+    @Test
+    void copyingATemplateKeepsItsImage(JenkinsRule j) {
+        AzureVMAgentTemplate template = template("original", "linux", "advanced", 1, null);
+        template.setImage(gallery());
+
+        AzureVMAgentTemplate copy = new AzureVMTemplateBuilder(template).withName("copy").build();
+        assertThat(copy.getImage(), is(gallery()));
+        AzureVMAgentTemplate like = new AzureVMTemplateBuilder().withName("like")
+                .addNewAdvancedImageLike(template.getAdvancedImageInside()).endAdvancedImage().build();
+        assertThat(like.getImage(), is(gallery()));
+
+        // changing the copy in the builder doesn't change the template
+        ((GalleryImage) template.getAdvancedImageInside().getImage()).setVersion("2.0.0");
+        assertThat(template.getImage(), is(gallery()));
+
+        // nor does changing what the builder made, or the image it was given
+        AdvancedImageBuilder builder = new AdvancedImageBuilder().withImage(template.getImage());
+        AdvancedImage built = builder.build();
+        ((GalleryImage) built.getImage()).setVersion("3.0.0");
+        ((GalleryImage) template.getImage()).setVersion("4.0.0");
+        assertThat(builder.build().getImage(), is(gallery()));
+        ((GalleryImage) template.getImage()).setVersion("1.0.0");
+
+        // a built-in image is copied too
+        AzureVMAgentTemplate builtIn = template("built-in", "linux", "basic", 1, null);
+        BuiltInImage ubuntu = new BuiltInImage("Ubuntu 24.04 LTS");
+        ubuntu.setInstallGit(true);
+        builtIn.setImage(ubuntu);
+        AzureVMAgentTemplate builtInLike = new AzureVMTemplateBuilder().withName("built-in-like")
+                .addNewAdvancedImageLike(builtIn.getAdvancedImageInside()).endAdvancedImage().build();
+        assertThat(builtInLike.getImage(), is(ubuntu));
+    }
+
+    @Test
+    void aBuiltInImageGivenToTheAdvancedImageDecidesTheOperatingSystem(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMTemplateBuilder().withName("windows")
+                .withDisableWindowsUpdates(true)
+                .addNewAdvancedImage().withImage(new BuiltInImage("Windows Server 2022")).endAdvancedImage()
+                .build();
+        assertThat(template.getOperatingSystem(), instanceOf(WindowsOSConfiguration.class));
+        assertThat(template.isDisableWindowsUpdates(), is(true));
+    }
+
+    @Test
+    void anAdvancedImageWithoutAnImageGivesTheDefaultImage(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMTemplateBuilder().withName("default")
+                .addNewAdvancedImage().withImage(null).endAdvancedImage()
+                .build();
+        assertThat(template.getImage(), is(new BuiltInImage(null)));
+    }
+
+    @Test
+    void anAdvancedImageWithoutAnImageKeepsItsSettingsForTheDefaultImage(JenkinsRule j) {
+        AzureVMAgentTemplate template = new AzureVMTemplateBuilder().withName("default")
+                .addNewAdvancedImage().withImage(null).withOsType(Constants.OS_TYPE_WINDOWS)
+                .withRunScriptAsRoot(false).endAdvancedImage()
+                .build();
+        // the default image is Ubuntu, so the template is Linux, with the setting given
+        assertThat(template.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
+        assertThat(((LinuxOSConfiguration) template.getOperatingSystem()).isExecuteInitScriptAsRoot(), is(false));
+    }
+
+    private static GalleryImage gallery() {
+        GalleryImage gallery = new GalleryImage("rg", "images", "linux");
+        gallery.setVersion("1.0.0");
+        gallery.setSpecialized(true);
+        return gallery;
+    }
+
+    /**
+     * @param fields the image as templates saved it before they kept an {@link AzureImage}
+     * @return the image of a template saved with those fields
+     */
+    private static AzureImage legacy(String fields) {
+        String xml = Items.XSTREAM2.toXML(template("legacy", "linux", "basic", 1, null)).replaceFirst(
+                "(?s)<image class=\"com.microsoft.azure.vmagent.image.BuiltInImage\">.*?</image>", fields);
+        assertThat(xml, not(containsString("<image ")));
+        return ((AzureVMAgentTemplate) Items.XSTREAM2.fromXML(xml)).getImage();
     }
 
     @Test
     void ubuntu2004IsReplacedWith2204(JenkinsRule j) {
         AzureVMAgentTemplate template = template("old-ubuntu", "linux", "basic", 1, null);
-        template.setBuiltInImage("Ubuntu 24.04 LTS");
-        String xml = Items.XSTREAM2.toXML(template).replace("Ubuntu 24.04 LTS", "Ubuntu 20.04 LTS");
+        // saved before the template kept an image, which is when Ubuntu 20.04 was offered
+        String xml = Items.XSTREAM2.toXML(template).replaceFirst(
+                "(?s)<image class=\"com.microsoft.azure.vmagent.image.BuiltInImage\">.*?</image>",
+                "<imageTopLevelType>basic</imageTopLevelType><builtInImage>Ubuntu 20.04 LTS</builtInImage>");
+        assertThat(xml, containsString("Ubuntu 20.04 LTS"));
 
         // saved configuration
         AzureVMAgentTemplate reloaded = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(xml);
-        assertThat(reloaded.getBuiltInImage(), is("Ubuntu 22.04 LTS"));
+        assertThat(reloaded.getImage(), is(new BuiltInImage("Ubuntu 22.04 LTS")));
 
         // the copy kept by an agent created with Ubuntu 20.04 no longer matches, so the pool replaces the agent
         AzureVMAgentTemplate current = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(xml);
-        current.setBuiltInImage(current.getBuiltInImage());
+        current.markCurrent();
         assertThat(TemplateUtil.checkSame(current, reloaded), is(false));
         AzureVMAgentTemplate newAgent = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(Items.XSTREAM2.toXML(current));
         assertThat(TemplateUtil.checkSame(current, newAgent), is(true));
 
         // the copy stays marked when the agent is saved again
         AzureVMAgentTemplate savedAgain = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(Items.XSTREAM2.toXML(reloaded));
-        assertThat(savedAgain.getBuiltInImage(), is("Ubuntu 22.04 LTS"));
+        assertThat(savedAgain.getImage(), is(new BuiltInImage("Ubuntu 22.04 LTS")));
         assertThat(TemplateUtil.checkSame(current, savedAgain), is(false));
 
         // a custom image template that still holds the old built-in image keeps its agents
@@ -326,13 +453,12 @@ class OperatingSystemMigrationTest {
         assertThat(customXml, containsString("advanced"));
         AzureVMAgentTemplate customAgent = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(customXml);
         AzureVMAgentTemplate customCurrent = (AzureVMAgentTemplate) Items.XSTREAM2.fromXML(customXml);
-        customCurrent.setBuiltInImage(customCurrent.getBuiltInImage());
+        customCurrent.markCurrent();
         assertThat(customAgent.isReplacedUbuntu2004(), is(false));
         assertThat(TemplateUtil.checkSame(customCurrent, customAgent), is(true));
 
         // Configuration as Code and the form
-        template.setBuiltInImage("Ubuntu 20.04 LTS");
-        assertThat(template.getBuiltInImage(), is("Ubuntu 22.04 LTS"));
+        assertThat(new BuiltInImage("Ubuntu 20.04 LTS").getName(), is("Ubuntu 22.04 LTS"));
 
         AzureVMAgentTemplate.DescriptorImpl descriptor =
                 j.jenkins.getDescriptorByType(AzureVMAgentTemplate.DescriptorImpl.class);
@@ -342,10 +468,10 @@ class OperatingSystemMigrationTest {
         List<String> values = offered.stream().map(option -> option.value).toList();
         assertThat(values, not(hasItem("Ubuntu 20.04 LTS")));
         assertThat(values, not(hasItem("Windows Server 2016")));
-        assertThat(new AzureVMTemplateBuilder().build().getBuiltInImage(), is("Ubuntu 26.04 LTS"));
+        assertThat(new AzureVMTemplateBuilder().build().getImage(), is(new BuiltInImage("Ubuntu 26.04 LTS")));
 
         // still shown, and selected, for a template that uses Windows Server 2016
-        template.setBuiltInImage("Windows Server 2016");
+        template.setImage(new BuiltInImage("Windows Server 2016"));
         ListBoxModel.Option windows2016 = builtIn.getNameItems(template.getImage()).stream()
                 .filter(option -> option.value.equals("Windows Server 2016")).findFirst().orElseThrow();
         assertThat(windows2016.selected, is(true));
