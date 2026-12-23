@@ -5,6 +5,7 @@ import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.BuiltInImages;
+import com.microsoft.azure.vmagent.TemplateProperties;
 import com.microsoft.azure.vmagent.builders.AzureVMTemplateBuilder;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
@@ -75,7 +76,7 @@ class OperatingSystemMigrationTest {
         assertThat(template.getUamiID(), is("/subscriptions/x/uami"));
         // the flag moved to the Windows settings, and must not make the launcher look changed
         assertThat(((AzureSSHLauncher) template.getLauncher()).isPreInstallSsh(), is(false));
-        Map<String, Object> properties = AzureVMAgentTemplate.getTemplateProperties(template);
+        Map<String, Object> properties = TemplateProperties.of(template);
         assertThat(properties.get("osType"), is("Windows"));
         assertThat(properties.get("noOfParallelJobs"), is(1));
         assertThat(properties.get("disableWindowsUpdates"), is(true));
@@ -189,7 +190,7 @@ class OperatingSystemMigrationTest {
         assertThat(reloaded.getNoOfParallelJobs(), is(4));
         assertThat(reloaded.isEnableMSI(), is(true));
         assertThat(reloaded.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
-        assertThat(AzureVMAgentTemplate.getTemplateProperties(reloaded).get("noOfParallelJobs"), is(4));
+        assertThat(TemplateProperties.of(reloaded).get("noOfParallelJobs"), is(4));
     }
 
     @Test

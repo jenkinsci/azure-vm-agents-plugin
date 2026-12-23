@@ -9,6 +9,7 @@ import com.cloudbees.plugins.credentials.domains.DomainRequirement;
 import com.cloudbees.plugins.credentials.domains.URIRequirementBuilder;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
+import com.microsoft.azure.vmagent.BuiltInImages;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
@@ -220,7 +221,7 @@ public final class InitScriptFetcher {
      */
     public static String forAgent(AzureVMAgentTemplate template, @CheckForNull String script) {
         return template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
-                ? AzureVMAgentTemplate.getBasicInitScript(template, script) : script;
+                ? BuiltInImages.initScript(template, script) : script;
     }
 
     /**

@@ -164,7 +164,7 @@ final class DeploymentTemplate {
     private DeploymentTemplate(AzureVMAgentTemplate template, Inputs inputs) {
         this.template = template;
         this.inputs = inputs;
-        this.properties = AzureVMAgentTemplate.getTemplateProperties(template);
+        this.properties = TemplateProperties.of(template);
         this.windows = isWindows(properties);
         this.inboundAgent = Constants.LAUNCH_METHOD_JNLP.equals(properties.get("agentLaunchMethod"));
         this.customScriptExtension = usesCustomScriptExtension(template, properties);
@@ -199,14 +199,14 @@ final class DeploymentTemplate {
      * Whether the agents are started by the custom script extension, rather than over SSH by Jenkins.
      */
     static boolean usesCustomScriptExtension(AzureVMAgentTemplate template) {
-        return usesCustomScriptExtension(template, AzureVMAgentTemplate.getTemplateProperties(template));
+        return usesCustomScriptExtension(template, TemplateProperties.of(template));
     }
 
     /**
      * Whether the custom script extension installs an SSH server on Windows agents, for Jenkins to launch them.
      */
     static boolean preInstallsSsh(AzureVMAgentTemplate template) {
-        return preInstallsSsh(template, AzureVMAgentTemplate.getTemplateProperties(template));
+        return preInstallsSsh(template, TemplateProperties.of(template));
     }
 
     private static boolean isWindows(Map<String, Object> properties) {

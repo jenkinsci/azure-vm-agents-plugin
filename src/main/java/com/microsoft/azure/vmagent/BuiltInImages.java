@@ -1,6 +1,7 @@
 package com.microsoft.azure.vmagent;
 
 import com.microsoft.azure.vmagent.util.Constants;
+import hudson.Util;
 import org.apache.commons.io.IOUtils;
 
 import java.io.IOException;
@@ -11,6 +12,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -118,5 +120,39 @@ public final class BuiltInImages {
             }
             return IOUtils.toString(stream, StandardCharsets.UTF_8);
         }
+    }
+
+    /**
+     * @param template a template with a built-in image
+     * @param userScript the template's own init script, run after the tools are installed
+     * @return the script that installs the tools the template asks for, then runs its own script
+     */
+    public static String initScript(AzureVMAgentTemplate template, String userScript) {
+        String builtInImage = template.getBuiltInImage();
+        StringJoiner script = new StringJoiner(Constants.OS_TYPE_WINDOWS.equals(template.getOsType()) ? "\r\n" : "\n");
+        try {
+            Map<String, String> tools = TOOL_SCRIPTS.get(builtInImage);
+            script.add(tools.get(Constants.INSTALL_JAVA));
+            if (template.isInstallMaven()) {
+                script.add(tools.get(Constants.INSTALL_MAVEN));
+            }
+            if (template.isInstallQemu()) {
+                script.add(tools.get(Constants.INSTALL_QEMU));
+            }
+            if (template.isInstallGit()) {
+                script.add(tools.get(Constants.INSTALL_GIT));
+            }
+            if (builtInImage.startsWith("Ubuntu") && template.isInstallDocker()) {
+                script.add(tools.get(Constants.INSTALL_DOCKER)
+                        .replace("${ADMIN}", template.getVMCredentials().getUsername()));
+            }
+            if (Util.fixEmpty(userScript) != null) {
+                script.add(userScript);
+            }
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "Could not get the scripts that install tools on built-in image " + builtInImage,
+                    e);
+        }
+        return script.toString();
     }
 }
