@@ -684,6 +684,7 @@ public class AzureVMCloud extends Cloud {
      */
     /**
      * @return whether a resource of a deployment is a data disk of the VM, created on its own to set its performance
+     *     or copy a snapshot
      */
     static boolean isDataDiskOf(String vmName, String type, String resource) {
         return "Microsoft.Compute/disks".equalsIgnoreCase(type) && resource != null

@@ -1,6 +1,6 @@
 package com.microsoft.azure.vmagent;
 
-import com.azure.resourcemanager.compute.models.CachingTypes;
+import com.azure.resourcemanager.compute.models.DiskCreateOption;
 import com.azure.resourcemanager.compute.models.DiskCreateOptionTypes;
 import com.azure.resourcemanager.compute.models.DiskDeleteOptionTypes;
 import com.azure.resourcemanager.compute.models.PurchasePlan;
@@ -480,7 +480,7 @@ final class DeploymentTemplate {
         if (imageSource == ImageSource.VHD_TO_MANAGED_IMAGE) {
             dependsOn.add("[concat('Microsoft.Compute/images/', variables('vmName'), 'Image')]");
         }
-        for (int i : performanceDataDisks()) {
+        for (int i : standaloneDataDisks()) {
             dependsOn.add(String.format("[concat('Microsoft.Compute/disks/', %s)]", dataDiskName(i)));
         }
         PurchasePlan plan = inputs.plan;
@@ -749,9 +749,10 @@ final class DeploymentTemplate {
         for (int i = 0; i < templateDisks.size(); i++) {
             DataDisk dataDisk = templateDisks.get(i);
             ObjectNode disk = disks.addObject();
-            if (dataDisk.hasPerformance()) {
-                // created on its own, to set its performance, which a VM can't set on the disks it creates
-                disk.put("caching", CachingTypes.NONE.toString());
+            if (dataDisk.isStandalone()) {
+                // created on its own, to set its performance or copy a snapshot, which a VM can't do for the disks
+                // it creates
+                disk.put("caching", dataDisk.getDeployedDiskCache());
                 disk.put("createOption", DiskCreateOptionTypes.ATTACH.toString());
                 disk.put("deleteOption", DiskDeleteOptionTypes.DELETE.toString());
                 disk.put("lun", freeLun(usedLuns, nextLun));
@@ -793,13 +794,13 @@ final class DeploymentTemplate {
     }
 
     /**
-     * @return the indexes of the template's data disks that set their performance
+     * @return the indexes of the template's data disks created on their own and attached
      */
-    private List<Integer> performanceDataDisks() {
+    private List<Integer> standaloneDataDisks() {
         List<DataDisk> disks = template.getDataDisks() == null ? List.of() : template.getDataDisks();
         List<Integer> indexes = new ArrayList<>();
         for (int i = 0; i < disks.size(); i++) {
-            if (disks.get(i).hasPerformance()) {
+            if (disks.get(i).isStandalone()) {
                 indexes.add(i);
             }
         }
@@ -817,35 +818,76 @@ final class DeploymentTemplate {
     }
 
     private void verifyDataDisks() throws AzureCloudException {
-        if (!performanceDataDisks().isEmpty() && template.getAvailabilityType() instanceof AvailabilityZone selected
-                && AvailabilityZone.AZURE_SELECTED.equals(selected.getZone())) {
+        if (template.getDataDisks() != null) {
+            for (DataDisk dataDisk : template.getDataDisks()) {
+                // only a copy keeps the size of its source, with a size of 0: configuration as code isn't checked
+                // as the form is
+                if (dataDisk.getDiskSize() < 0 || dataDisk.getDiskSize() == 0 && !dataDisk.hasSource()) {
+                    throw AzureCloudException.create("The size of a data disk must be greater than 0 GB, or 0 for a"
+                            + " copy of a snapshot or disk to keep its size, not " + dataDisk.getDiskSize());
+                }
+                if (dataDisk.hasSource()) {
+                    verifySource(dataDisk);
+                }
+            }
+        }
+        if (AvailabilityZone.AZURE_SELECTED.equals(vmZone())
+                && standaloneDataDisks().stream().anyMatch(i -> template.getDataDisks().get(i).isZonal())) {
             // the disks are created before Azure picks the VM's zone, so they can't be put in it
-            throw AzureCloudException.create("Data disks that set their IOPS or throughput need the template to use"
-                    + " a specific availability zone, not one chosen by Azure");
+            throw AzureCloudException.create("Data disks that set their IOPS or throughput, or copy a snapshot or"
+                    + " disk, need the template to use a specific availability zone, not one chosen by Azure");
         }
     }
 
+    private void verifySource(DataDisk dataDisk) throws AzureCloudException {
+        String source = dataDisk.getSourceResourceId();
+        if (!DataDisk.isSourceResourceId(source)) {
+            // also keeps the ID from being read as a template expression
+            throw AzureCloudException.create(String.format("The source of a data disk, %s, is not the resource ID of"
+                    + " a snapshot or managed disk", source));
+        }
+        if (dataDisk.isUncached() && vmZone() == null) {
+            // Azure copies a snapshot to a disk outside a zone in the background, and the VM can't attach it until
+            // the copy is done
+            throw AzureCloudException.create("Premium SSD v2 and Ultra data disks that copy a snapshot or disk need"
+                    + " the template to use a specific availability zone");
+        }
+    }
+
+    @CheckForNull
+    private String vmZone() {
+        return template.getAvailabilityType() instanceof AvailabilityZone zone
+                && StringUtils.isNotBlank(zone.getZone()) ? zone.getZone() : null;
+    }
+
     /**
-     * The data disks that set their performance, created on their own and attached to the VM: Azure only sets the
-     * IOPS and throughput of a disk a VM creates for scale sets. They are deleted with the VM.
+     * The data disks created on their own and attached to the VM: Azure only sets the IOPS and throughput of a disk
+     * a VM creates for scale sets, and a VM can't create a data disk from a snapshot. They are deleted with the VM.
      */
     private List<ObjectNode> dataDiskResources() throws AzureCloudException {
         List<ObjectNode> disks = new ArrayList<>();
         verifyDataDisks();
-        for (int i : performanceDataDisks()) {
+        String vmZone = vmZone();
+        for (int i : standaloneDataDisks()) {
             DataDisk dataDisk = template.getDataDisks().get(i);
             ObjectNode disk = resource("Microsoft.Compute/disks", DISK_API_VERSION, "[" + dataDiskName(i) + "]",
                     true);
             disk.putObject("sku").put("name", dataDisk.getDiskType().getSku());
-            // Premium SSD v2 and Ultra disks are zonal, in the zone of the VM
-            if (template.getAvailabilityType() instanceof AvailabilityZone zone
-                    && StringUtils.isNotBlank(zone.getZone())
-                    && !AvailabilityZone.AZURE_SELECTED.equals(zone.getZone())) {
-                disk.putArray("zones").add(zone.getZone());
+            // a zonal VM can only attach disks in its zone, or regional zone-redundant ones, which have no zones
+            if (vmZone != null && dataDisk.isZonal()) {
+                disk.putArray("zones").add(vmZone);
             }
             ObjectNode diskProperties = disk.putObject("properties");
-            diskProperties.putObject("creationData").put("createOption", DiskCreateOptionTypes.EMPTY.toString());
-            diskProperties.put("diskSizeGB", dataDisk.getDiskSize());
+            ObjectNode creationData = diskProperties.putObject("creationData");
+            if (dataDisk.hasSource()) {
+                putSource(creationData, dataDisk);
+            } else {
+                creationData.put("createOption", DiskCreateOptionTypes.EMPTY.toString());
+            }
+            // a copy takes the size of its source unless it's given a larger one
+            if (!dataDisk.hasSource() || dataDisk.getDiskSize() > 0) {
+                diskProperties.put("diskSizeGB", dataDisk.getDiskSize());
+            }
             if (dataDisk.getDiskType().getIops() != null) {
                 diskProperties.put("diskIOPSReadWrite", dataDisk.getDiskType().getIops());
             }
@@ -861,6 +903,11 @@ final class DeploymentTemplate {
             disks.add(disk);
         }
         return disks;
+    }
+
+    private static void putSource(ObjectNode creationData, DataDisk dataDisk) {
+        creationData.put("createOption", DiskCreateOption.COPY.toString());
+        creationData.put("sourceResourceId", dataDisk.getSourceResourceId());
     }
 
     private void putSecurityProfile(ObjectNode vmProperties) {

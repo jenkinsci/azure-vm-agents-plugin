@@ -26,6 +26,11 @@
           ultraDisk:
             iops: 5000
             throughputMBps: 200
+      - diskSize: 0
+        diskType:
+          premiumSSD:
+            diskCache: "ReadOnly"
+        sourceResourceId: "/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/snapshots/cache"
       ephemeralOSDisk:
         placement: "NvmeDisk"
       image:

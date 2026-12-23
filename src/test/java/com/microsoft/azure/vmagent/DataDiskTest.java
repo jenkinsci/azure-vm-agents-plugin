@@ -121,4 +121,66 @@ class DataDiskTest {
         assertThat(disk.getDiskCache(), is("ReadOnly"));
         assertThat(disk.getStorageAccountType(), is("Standard_LRS"));
     }
+
+    @Test
+    void aDiskWithASourceIsCreatedOnItsOwn() {
+        DataDisk disk = new DataDisk(0, "ReadOnly", "Premium_LRS");
+        assertThat(disk.isStandalone(), is(false));
+        disk.setSourceResourceId("  ");
+        assertThat(disk.hasSource(), is(false));
+        disk.setSourceResourceId(" /subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache ");
+        assertThat(disk.getSourceResourceId(),
+                is("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache"));
+        assertThat(disk.hasSource(), is(true));
+        assertThat(disk.hasPerformance(), is(false));
+        assertThat(disk.isStandalone(), is(true));
+        assertThat(disk.getDeployedDiskCache(), is("ReadOnly"));
+    }
+
+    @Test
+    void theSourceMustBeASnapshotOrDisk() {
+        DataDisk.DescriptorImpl descriptor = new DataDisk.DescriptorImpl();
+        assertThat(descriptor.doCheckSourceResourceId("").kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckSourceResourceId(
+                "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache").kind,
+                is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckSourceResourceId(
+                "/SUBSCRIPTIONS/sub/resourcegroups/rg/providers/microsoft.compute/disks/cache").kind,
+                is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckSourceResourceId(
+                "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/images/cache").kind,
+                is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckSourceResourceId(
+                "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache/extra").kind,
+                is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckSourceResourceId("[concat('/subscriptions/', 'x')]").kind,
+                is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckSourceResourceId("cache").kind, is(FormValidation.Kind.ERROR));
+    }
+
+    @Test
+    void aCopyCanKeepTheSizeOfItsSource() {
+        DataDisk.DescriptorImpl descriptor = new DataDisk.DescriptorImpl();
+        String snapshot = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache";
+        assertThat(descriptor.doCheckDiskSize("0", snapshot).kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckDiskSize("256", snapshot).kind, is(FormValidation.Kind.WARNING));
+        assertThat(descriptor.doCheckDiskSize("-1", snapshot).kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckDiskSize("0", "").kind, is(FormValidation.Kind.ERROR));
+        assertThat(descriptor.doCheckDiskSize("32", null).kind, is(FormValidation.Kind.OK));
+        assertThat(descriptor.doCheckDiskSize(null, null).kind, is(FormValidation.Kind.ERROR));
+    }
+
+    @Test
+    void disksCopyingTheSameSourceAreEqualWhateverTheCaseOfItsId() {
+        String snapshot = "/subscriptions/sub/resourceGroups/Images-RG/providers/Microsoft.Compute/snapshots/cache";
+        DataDisk stored = new DataDisk(32, null, "Premium_LRS");
+        stored.setSourceResourceId(snapshot);
+        DataDisk saved = new DataDisk(32, null, "Premium_LRS");
+        saved.setSourceResourceId(snapshot.toLowerCase(java.util.Locale.ROOT));
+
+        assertThat(saved, is(stored));
+        assertThat(saved.hashCode(), is(stored.hashCode()));
+        saved.setSourceResourceId(snapshot.replace("cache", "tools"));
+        assertThat(saved, is(not(stored)));
+    }
 }

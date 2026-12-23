@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -353,6 +354,20 @@ class DeploymentTemplateTest {
                     t.setDataDisks(List.of(new DataDisk(32, "ReadOnly", "Premium_LRS"),
                             performanceDisk(64, new UltraDisk(), 5000, 200),
                             performanceDisk(128, new PremiumSSDv2(), 4000, null)));
+                })),
+                // a pre-filled cache disk from a snapshot, keeping its size, and a larger Premium SSD v2 copy of a
+                // disk with its own performance, both encrypted with the template's set
+                of("linux-disk-from-snapshot", all(image(ubuntu()), linux(), t -> {
+                    t.setAvailabilityType(new AvailabilityZone("3"));
+                    t.setDiskEncryptionSetId("/subscriptions/sub/resourceGroups/keys-rg/providers/"
+                            + "Microsoft.Compute/diskEncryptionSets/agents");
+                    DataDisk cache = new DataDisk(0, "ReadOnly", "Premium_LRS");
+                    cache.setSourceResourceId(
+                            "/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/snapshots/cache");
+                    DataDisk tools = performanceDisk(256, new PremiumSSDv2(), 6000, 250);
+                    tools.setSourceResourceId(
+                            "/subscriptions/sub/resourceGroups/images-rg/providers/Microsoft.Compute/disks/tools");
+                    t.setDataDisks(List.of(new DataDisk(32, null, "Standard_LRS"), cache, tools));
                 })),
                 of("linux-ultra-disk", all(image(ubuntu()), linux(), t -> {
                     t.setAvailabilityType(new AvailabilityZone("1"));
@@ -739,6 +754,105 @@ class DeploymentTemplateTest {
         assertThat(problems.get(1), containsString("ConfidentialVmEncryptedWithCustomerKey"));
         assertThat(DeploymentTemplate.confidentialVMProblems(confidentialTemplate(
                 t -> t.setConfidentialVM(confidential(ConfidentialVM.VM_GUEST_STATE_ONLY)))), is(empty()));
+    }
+
+    @Test
+    void rejectsDisksThatCopyASnapshotInAZoneChosenByAzure() {
+        DataDisk cache = new DataDisk(0, null, "Premium_LRS");
+        cache.setSourceResourceId("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache");
+        AzureCloudException e = assertThrows(AzureCloudException.class, () -> DeploymentTemplate.build(
+                templateWithDisk(cache, new AvailabilityZone(AvailabilityZone.AZURE_SELECTED)), diskInputs()));
+        assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void aZoneRedundantCopyOfASnapshotIsRegional() throws Exception {
+        DataDisk cache = new DataDisk(0, null, "Premium_ZRS");
+        cache.setSourceResourceId("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache");
+
+        ObjectNode disk = diskResource(DeploymentTemplate.build(
+                templateWithDisk(cache, new AvailabilityZone("1")), inputs()));
+        assertThat(disk.path("sku").path("name").asText(), is("Premium_ZRS"));
+        // Azure refuses zones for a zone-redundant disk, which attaches to a VM in any zone
+        assertThat(disk.has("zones"), is(false));
+        assertDoesNotThrow(() -> DeploymentTemplate.verifyDataDisks(
+                templateWithDisk(cache, new AvailabilityZone(AvailabilityZone.AZURE_SELECTED))));
+    }
+
+    private static ObjectNode diskResource(DeploymentTemplate.Deployment deployment) {
+        for (JsonNode resource : deployment.template().path("resources")) {
+            if ("Microsoft.Compute/disks".equals(resource.path("type").asText())) {
+                return (ObjectNode) resource;
+            }
+        }
+        throw new AssertionError("no disk resource");
+    }
+
+    @Test
+    void rejectsPremiumV2DisksThatCopyASnapshotOutsideAZone() {
+        DataDisk cache = new DataDisk(0, null, "PremiumV2_LRS");
+        cache.setSourceResourceId("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache");
+        // before anything is uploaded for the deployment
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.verifyDataDisks(templateWithDisk(cache, null)));
+        assertThat(e.getMessage(), containsString("specific availability zone"));
+    }
+
+    @Test
+    void rejectsADiskSourceThatIsNotTheIdOfASnapshotOrDiskBeforeDeploying() {
+        DataDisk cache = new DataDisk(0, null, "Premium_LRS");
+        cache.setSourceResourceId("[concat('/subscriptions/', parameters('x'))]");
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.verifyDataDisks(templateWithDisk(cache, new AvailabilityZone("1"))));
+        assertThat(e.getMessage(), containsString("not the resource ID"));
+    }
+
+    @Test
+    void rejectsADiskSizeThatIsNotPositiveUnlessACopyKeepsItsSourceSize() {
+        String snapshot = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/snapshots/cache";
+        DataDisk copy = new DataDisk(-1, null, "Premium_LRS");
+        copy.setSourceResourceId(snapshot);
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.verifyDataDisks(templateWithDisk(copy, new AvailabilityZone("1"))));
+        assertThat(e.getMessage(), containsString("not -1"));
+        assertThrows(AzureCloudException.class, () -> DeploymentTemplate.verifyDataDisks(
+                templateWithDisk(new DataDisk(0, null, "Premium_LRS"), null)));
+
+        DataDisk keepsItsSize = new DataDisk(0, null, "Premium_LRS");
+        keepsItsSize.setSourceResourceId(snapshot);
+        assertDoesNotThrow(() -> DeploymentTemplate.verifyDataDisks(
+                templateWithDisk(keepsItsSize, new AvailabilityZone("1"))));
+    }
+
+    @Test
+    void rejectsASourceThatIsNotASnapshotOrDisk() {
+        DataDisk cache = new DataDisk(0, null, "Premium_LRS");
+        cache.setSourceResourceId("[concat('/subscriptions/', subscription().subscriptionId)]");
+        AzureCloudException e = assertThrows(AzureCloudException.class,
+                () -> DeploymentTemplate.build(templateWithDisk(cache, null), diskInputs()));
+        assertThat(e.getMessage(), containsString("not the resource ID of a snapshot or managed disk"));
+    }
+
+    private static AzureVMAgentTemplate templateWithDisk(DataDisk disk, AvailabilityZone zone) {
+        AzureVMCloud cloud = new AzureVMCloud("azure", "azure-cred", new ExistingResourceGroup("agents-rg"));
+        AzureVMAgentTemplate template = new AzureVMAgentTemplate(
+                "agent", "UK South", "Standard_D2s_v5", "admin-key", null);
+        template.setStorageAccount(new ExistingStorageAccount("agentstore"));
+        if (zone != null) {
+            template.setAvailabilityType(zone);
+        }
+        template.setDataDisks(List.of(disk));
+        cloud.setVmTemplates(List.of(template));
+        return template;
+    }
+
+    private static DeploymentTemplate.Inputs diskInputs() {
+        DeploymentTemplate.Inputs inputs = new DeploymentTemplate.Inputs();
+        inputs.vmBaseName = "agent";
+        inputs.count = 1;
+        inputs.location = "uksouth";
+        inputs.adminUsername = "azureuser";
+        return inputs;
     }
 
     @Test
