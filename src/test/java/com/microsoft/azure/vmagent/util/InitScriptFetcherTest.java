@@ -289,10 +289,18 @@ class InitScriptFetcherTest {
                 new StringCredentialsImpl(CredentialsScope.GLOBAL, "token", null, Secret.fromString("s3cret")));
         j.jenkins.setProxy(new ProxyConfiguration("proxy.example.com", 3128, "proxy-user", "proxy-password"));
 
-        IOException e = assertThrows(IOException.class,
-                () -> InitScriptFetcher.fetch("https://example.com/init.sh", "token"));
+        java.net.http.HttpClient client = InitScriptFetcher.client();
+        IOException e;
+        try (var fetcher = org.mockito.Mockito.mockStatic(InitScriptFetcher.class,
+                org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            fetcher.when(InitScriptFetcher::client).thenReturn(client);
+            e = assertThrows(IOException.class,
+                    () -> InitScriptFetcher.fetch("https://example.com/init.sh", "token"));
+        }
 
         assertThat(e.getMessage(), containsString("proxy has a user name and password"));
+        // and the client is shut down all the same
+        assertThat(client.awaitTermination(java.time.Duration.ofSeconds(5)), is(true));
     }
 
     @Test

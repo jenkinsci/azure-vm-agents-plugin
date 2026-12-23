@@ -67,13 +67,13 @@ public final class InitScriptFetcher {
         URI uri = uri(url, credentials);
         url = display(uri);
         HttpClient client = client();
-        if (credentials != null && client.authenticator().isPresent()) {
-            // Java doesn't send an Authorization header of the request's own when the client logs in to the proxy
-            throw new IOException("Could not fetch the initialization script from " + url + " with credentials:"
-                    + " Jenkins's HTTP proxy has a user name and password, and Java then doesn't send other"
-                    + " credentials");
-        }
         try {
+            if (credentials != null && client.authenticator().isPresent()) {
+                // Java doesn't send an Authorization header of the request's own when the client logs in to the proxy
+                throw new IOException("Could not fetch the initialization script from " + url + " with credentials:"
+                        + " Jenkins's HTTP proxy has a user name and password, and Java then doesn't send other"
+                        + " credentials");
+            }
             return fetch(client, request(uri, credentials), url);
         } finally {
             // all of the response has been read, or given up on: its threads and connections are not needed
