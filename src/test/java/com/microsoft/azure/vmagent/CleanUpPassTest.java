@@ -40,14 +40,15 @@ class CleanUpPassTest {
                 "linux-1.example.com", "azure", null, null, null, null, null, true, false, null, 0, null, null, null,
                 null, "JNLP", CleanUpAction.DEFAULT, null, "agents-rg", false, false, false, false, false, false,
                 null, null, null, false, template);
-        j.jenkins.addNode(agent);
         ExecutionEngine engine = new ExecutionEngine();
         CountDownLatch release = new CountDownLatch(1);
+        // before the node is added, so that the clean up Jenkins runs on its own doesn't remove it first either
         Future<Void> previous = AzureVMAgentCleanUpTask.submitOnce(engine, "linux-1", () -> {
             release.await();
             return null;
         }, new NoRetryStrategy());
         try {
+            j.jenkins.addNode(agent);
             new AzureVMAgentCleanUpTask().cleanVMs(engine);
 
             assertThat(j.jenkins.getNode("linux-1"), notNullValue());
