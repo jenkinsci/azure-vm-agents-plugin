@@ -4,11 +4,8 @@ import com.microsoft.azure.vmagent.AutoLogon;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
-import com.microsoft.azure.vmagent.DataDisk;
-    }
-
-    @Test
 import com.microsoft.azure.vmagent.ConfidentialVM;
+import com.microsoft.azure.vmagent.DataDisk;
 import com.microsoft.azure.vmagent.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
