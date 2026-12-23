@@ -110,4 +110,15 @@ class DataDiskTest {
         assertThat(saved, containsString("<diskType class=\"com.microsoft.azure.vmagent.disktype.UltraDisk\">"));
         assertThat(saved, not(containsString("<storageAccountType>")));
     }
+
+    @Test
+    void theTypeOfANewDiskKeepsTheChangesMadeToIt() {
+        DataDisk disk = new DataDisk(64);
+        ((com.microsoft.azure.vmagent.disktype.CachedDataDiskType) disk.getDiskType()).setDiskCache("ReadOnly");
+
+        assertThat(disk.getDeployedDiskCache(), is("ReadOnly"));
+        // as callers compiled before disk types read them
+        assertThat(disk.getDiskCache(), is("ReadOnly"));
+        assertThat(disk.getStorageAccountType(), is("Standard_LRS"));
+    }
 }

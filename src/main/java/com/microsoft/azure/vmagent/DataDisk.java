@@ -30,6 +30,8 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
     @DataBoundConstructor
     public DataDisk(int diskSize) {
         this.diskSize = diskSize;
+        // a Standard HDD disk, kept so that changes to its settings stay
+        this.diskType = DataDiskType.of(null, null, null, null);
     }
 
     /**
@@ -63,6 +65,24 @@ public class DataDisk implements Describable<DataDisk>, Serializable {
     @DataBoundSetter
     public void setDiskType(DataDiskType diskType) {
         this.diskType = diskType;
+    }
+
+    /**
+     * @return the caching of the disk's type
+     * @deprecated the caching is a setting of the disk's type, see {@link #getDiskType()}
+     */
+    @Deprecated
+    public String getDiskCache() {
+        return getDiskType().getDiskCache();
+    }
+
+    /**
+     * @return the SKU of the disk's type, such as {@code Premium_LRS}
+     * @deprecated see {@link #getDiskType()}
+     */
+    @Deprecated
+    public String getStorageAccountType() {
+        return getDiskType().getSku();
     }
 
 
