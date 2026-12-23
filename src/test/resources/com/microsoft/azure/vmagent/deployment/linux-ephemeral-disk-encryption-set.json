@@ -45,6 +45,7 @@
       "tags" : {
         "JenkinsManagedTag" : "[variables('jenkinsTag')]",
         "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "JenkinsVMName" : "[concat(variables('vmName'), copyIndex())]",
         "owner" : "platform"
       },
       "type" : "Microsoft.Network/networkInterfaces"
@@ -121,6 +122,7 @@
         "JenkinsManagedTag" : "[variables('jenkinsTag')]",
         "JenkinsResourceTag" : "[variables('resourceTag')]",
         "JenkinsTemplateTag" : "[variables('templateTag')]",
+        "JenkinsVMName" : "[concat(variables('vmName'), copyIndex())]",
         "owner" : "platform"
       },
       "type" : "Microsoft.Compute/virtualMachines"
@@ -166,6 +168,7 @@
       "tags" : {
         "JenkinsManagedTag" : "[variables('jenkinsTag')]",
         "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "JenkinsVMName" : "[concat(variables('vmName'), copyIndex())]",
         "owner" : "platform"
       },
       "type" : "Microsoft.Network/publicIPAddresses"

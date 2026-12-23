@@ -46,6 +46,7 @@
       "tags" : {
         "JenkinsManagedTag" : "[variables('jenkinsTag')]",
         "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "JenkinsVMName" : "[concat(variables('vmName'), copyIndex())]",
         "owner" : "platform",
         "team" : "ci"
       },
@@ -131,6 +132,7 @@
         "JenkinsManagedTag" : "[variables('jenkinsTag')]",
         "JenkinsResourceTag" : "[variables('resourceTag')]",
         "JenkinsTemplateTag" : "[variables('templateTag')]",
+        "JenkinsVMName" : "[concat(variables('vmName'), copyIndex())]",
         "owner" : "platform",
         "team" : "ci"
       },
@@ -154,6 +156,7 @@
       "tags" : {
         "JenkinsManagedTag" : "[variables('jenkinsTag')]",
         "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "JenkinsVMName" : "other",
         "owner" : "platform",
         "team" : "ci"
       },
@@ -179,6 +182,7 @@
       "tags" : {
         "JenkinsManagedTag" : "[variables('jenkinsTag')]",
         "JenkinsResourceTag" : "[variables('resourceTag')]",
+        "JenkinsVMName" : "[concat(variables('vmName'), copyIndex())]",
         "owner" : "platform",
         "team" : "ci"
       },

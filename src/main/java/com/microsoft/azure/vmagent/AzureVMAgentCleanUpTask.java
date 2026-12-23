@@ -31,6 +31,7 @@ import com.microsoft.azure.vmagent.util.CleanUpAction;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.ExecutionEngine;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
 import hudson.model.AsyncPeriodicWork;
 import hudson.model.Computer;
@@ -74,6 +75,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 import static com.microsoft.azure.vmagent.util.Constants.MILLIS_IN_MINUTE;
 
@@ -348,20 +350,28 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
     }
 
     /**
-     * Whether a resource belongs to a VM: its name is the VM's name, or starts with it followed by the resource's
-     * kind, such as {@code NIC}, {@code IPName} or {@code _DataDisk1}. VM names end with their index in their
-     * deployment, so the VM {@code agent1} doesn't own the resources of {@code agent10}.
+     * Whether a resource belongs to a VM: the VM it is tagged with, or for a resource deployed before resources were
+     * tagged with their VM, one of the names the deployment gives the VM's resources.
      *
      * @param vmName the name of the VM
      * @param resourceName the name of the resource
+     * @param tags the resource's tags
      * @return whether the resource belongs to the VM
      */
-    static boolean isResourceOf(String vmName, String resourceName) {
-        if (resourceName == null
-                || !resourceName.toLowerCase(Locale.ROOT).startsWith(vmName.toLowerCase(Locale.ROOT))) {
+    static boolean isResourceOf(String vmName, String resourceName, @CheckForNull Map<String, String> tags) {
+        String owner = tags == null ? null : tags.get(Constants.AZURE_VM_NAME_TAG_NAME);
+        if (owner != null) {
+            return owner.equalsIgnoreCase(vmName);
+        }
+        if (resourceName == null) {
             return false;
         }
-        return resourceName.length() == vmName.length() || !Character.isDigit(resourceName.charAt(vmName.length()));
+        String name = resourceName.toLowerCase(Locale.ROOT);
+        String vm = vmName.toLowerCase(Locale.ROOT);
+        return name.equals(vm) || name.equals(vm + "nic") || name.equals(vm + "ipname")
+                || name.matches(Pattern.quote(vm) + "_datadisk\\d+")
+                // the name Azure gives an OS disk the VM creates
+                || name.startsWith(vm + "_osdisk_");
     }
 
     /**
@@ -468,7 +478,7 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                 }
                 boolean shouldSkipDeletion = false;
                 for (String validVM : validVMs) {
-                    if (isResourceOf(validVM, resource.name())) {
+                    if (isResourceOf(validVM, resource.name(), tags)) {
                         shouldSkipDeletion = true;
                         break;
                     }

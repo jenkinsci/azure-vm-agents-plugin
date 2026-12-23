@@ -370,6 +370,13 @@ final class DeploymentTemplate {
     }
 
     private ObjectNode tags(boolean virtualMachine) {
+        return tags(virtualMachine, false);
+    }
+
+    /**
+     * @param ofOneVM whether the resource belongs to one VM, which it is then tagged with
+     */
+    private ObjectNode tags(boolean virtualMachine, boolean ofOneVM) {
         ObjectNode tags = MAPPER.createObjectNode();
         tags.put("JenkinsManagedTag", "[variables('jenkinsTag')]");
         tags.put("JenkinsResourceTag", "[variables('resourceTag')]");
@@ -379,6 +386,10 @@ final class DeploymentTemplate {
         }
         for (AzureTagPair tag : inputs.tags) {
             tags.put(tag.getName(), tag.getValue());
+        }
+        if (ofOneVM) {
+            // after the cloud's and template's tags, which can't replace it: the clean up keeps resources by it
+            tags.put(Constants.AZURE_VM_NAME_TAG_NAME, VM_NAME);
         }
         return tags;
     }
@@ -437,7 +448,7 @@ final class DeploymentTemplate {
             nicProperties.putObject("networkSecurityGroup")
                     .put("id", "[resourceId('Microsoft.Network/networkSecurityGroups', variables('nsgName'))]");
         }
-        nic.set("tags", tags(false));
+        nic.set("tags", tags(false, true));
         return nic;
     }
 
@@ -469,7 +480,7 @@ final class DeploymentTemplate {
             ArrayNode zones = ip.putArray("zones");
             inputs.scaleSetZones.forEach(zones::add);
         }
-        ip.set("tags", tags(false));
+        ip.set("tags", tags(false, true));
         return ip;
     }
 
@@ -542,7 +553,7 @@ final class DeploymentTemplate {
             vm.set("resources", extensions);
         }
 
-        ObjectNode tags = tags(true);
+        ObjectNode tags = tags(true, true);
         String imageId = imageId();
         if (imageId != null) {
             tags.put("JenkinsImageId", StringUtils.left(imageId, MAX_TAG_VALUE_LENGTH));
@@ -899,7 +910,7 @@ final class DeploymentTemplate {
                 diskProperties.putObject("encryption")
                         .put("diskEncryptionSetId", template.getDiskEncryptionSetId());
             }
-            disk.set("tags", tags(false));
+            disk.set("tags", tags(false, true));
             disks.add(disk);
         }
         return disks;
