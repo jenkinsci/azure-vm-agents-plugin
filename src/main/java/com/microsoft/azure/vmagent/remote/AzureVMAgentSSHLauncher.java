@@ -76,6 +76,7 @@ public class AzureVMAgentSSHLauncher extends ComputerLauncher {
             return;
         }
         LOGGER.log(Level.FINE, "launching agent {0}", computer.getName());
+        agent.setLaunchFailureReported(false);
 
         final boolean isUnix = agent.getOsType().equals(OperatingSystemTypes.LINUX);
         // Check if VM is already stopped or stopping or getting deleted ,
@@ -483,6 +484,7 @@ public class AzureVMAgentSSHLauncher extends ComputerLauncher {
 
     /* Mark the agent for deletion and queue the corresponding template for verification. */
     private void handleLaunchFailure(AzureVMAgent agent, String message) {
+        agent.setLaunchFailureReported(true);
         // Queue the template for verification in case something happened there.
         AzureVMCloud azureCloud = agent.getCloud();
         if (azureCloud != null) {

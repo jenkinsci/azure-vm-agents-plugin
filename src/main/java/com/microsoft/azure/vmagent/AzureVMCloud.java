@@ -113,6 +113,11 @@ public class AzureVMCloud extends Cloud {
 
     /** Names of the stopped agents being started again, which can take minutes. */
     static final Set<String> STARTING_AGENTS = ConcurrentHashMap.newKeySet();
+    /**
+     * Names of the new agents being launched, until a failure is handled: their clean up action alone can't keep
+     * the clean up task away, as a launcher that fails marks the agent for deletion.
+     */
+    static final Set<String> PROVISIONING_AGENTS = ConcurrentHashMap.newKeySet();
     private static final int DEFAULT_SSH_CONNECT_RETRY_COUNT = 3;
     private static final int SHH_CONNECT_RETRY_INTERNAL_SECONDS = 20;
 
@@ -1096,7 +1101,7 @@ public class AzureVMCloud extends Cloud {
                                 try {
                                     info = deploymentFuture.get();
                                 } catch (InterruptedException | ExecutionException e) {
-                                    handleFailure(template, null, e, FailureStage.DEPLOYMENT);
+                                    handleProvisioningFailure(template, null, e, FailureStage.DEPLOYMENT);
                                     throw AzureCloudException.create(e);
                                 }
 
@@ -1117,38 +1122,48 @@ public class AzureVMCloud extends Cloud {
                                             String.format("Failure creating provisioned agent '%s'", vmName),
                                             e);
 
-                                    handleFailure(template, vmName, e, FailureStage.PROVISIONING);
+                                    handleProvisioningFailure(template, vmName, e, FailureStage.PROVISIONING);
                                     throw e;
                                 }
 
+                                // the SSH launcher reports some of its failures to the template itself
+                                boolean launchFailureReported = false;
+                                PROVISIONING_AGENTS.add(agent.getNodeName());
                                 try {
                                     LOGGER.log(Level.FINE, "Adding agent {0} to Jenkins nodes",
                                             agent.getNodeName());
-                                    // Place the node in blocked state while it starts.
-                                    try {
-                                        agent.blockCleanUpAction();
-                                        Jenkins.get().addNode(agent);
-                                        Computer computer = agent.toComputer();
-                                        if (agent.getAgentLaunchMethod().equalsIgnoreCase("SSH")
-                                                && computer != null) {
-                                            computer.connect(false).get();
-                                        } else if (agent.getAgentLaunchMethod()
-                                                .equalsIgnoreCase("JNLP")) {
-                                            // Wait until node is online
-                                            waitUntilJNLPNodeIsOnline(agent);
+                                    // Place the node in blocked state while it starts, and while a failure is
+                                    // handled, so that the clean up task leaves a VM that is kept
+                                    agent.blockCleanUpAction();
+                                    Jenkins.get().addNode(agent);
+                                    Computer computer = agent.toComputer();
+                                    if (agent.getAgentLaunchMethod().equalsIgnoreCase("SSH")
+                                            && computer != null) {
+                                        computer.connect(false).get();
+                                        // the launcher returns normally when it fails to connect or initialize
+                                        if (computer.isOffline()) {
+                                            launchFailureReported = agent.isLaunchFailureReported();
+                                            throw AzureCloudException.create("Agent " + agent.getNodeName()
+                                                    + " could not be launched over SSH");
                                         }
-                                    } finally {
-                                        // Place node in default state, now can be
-                                        // dealt with by the cleanup task.
-                                        agent.clearCleanUpAction();
+                                    } else if (agent.getAgentLaunchMethod()
+                                            .equalsIgnoreCase("JNLP")) {
+                                        // Wait until node is online
+                                        waitUntilJNLPNodeIsOnline(agent);
                                     }
+                                    // Place node in default state, now can be
+                                    // dealt with by the cleanup task.
+                                    agent.clearCleanUpAction();
                                 } catch (Exception e) {
+                                    // the launcher marks a failed agent for deletion
+                                    agent.blockCleanUpAction();
                                     LOGGER.log(
                                             Level.SEVERE,
                                             String.format("Failure to in post-provisioning for '%s'", vmName),
                                             e);
 
-                                    handleFailure(template, vmName, e, FailureStage.POSTPROVISIONING);
+                                    handleProvisioningFailure(template, vmName, e, FailureStage.POSTPROVISIONING,
+                                            !launchFailureReported);
 
                                     // Remove the node from jenkins
                                     try {
@@ -1159,8 +1174,15 @@ public class AzureVMCloud extends Cloud {
                                                 String.format("Failure removing Jenkins node for '%s'", vmName),
                                                 nodeRemoveEx);
                                         // Do not throw to avoid it being recorded
+                                        // left to the clean up task, unless its VM is kept
+                                        if (!template.isKeepFailedDeployments()) {
+                                            agent.setCleanUpAction(CleanUpAction.DELETE,
+                                                    Messages._Agent_Failed_To_Connect());
+                                        }
                                     }
                                     throw AzureCloudException.create(e);
+                                } finally {
+                                    PROVISIONING_AGENTS.remove(agent.getNodeName());
                                 }
                                 if (isProvisionOutside) {
                                     CloudStatistics.ProvisioningListener.get().onComplete(provisioningId, agent);
@@ -1176,30 +1198,63 @@ public class AzureVMCloud extends Cloud {
                                 PoolLock.provisionUnlock(template);
                             }
                         }
-
-                        private void handleFailure(
-                                AzureVMAgentTemplate template,
-                                String vmName,
-                                Exception e,
-                                FailureStage stage) {
-                            // Attempt to terminate whatever was created if any
-                            if (vmName != null) {
-                                try {
-                                    getServiceDelegate().terminateVirtualMachine(vmName, template);
-                                } catch (AzureCloudException terminateEx) {
-                                    LOGGER.log(
-                                            Level.SEVERE,
-                                            String.format("Failure terminating previous failed agent '%s'", vmName),
-                                            terminateEx);
-                                    // Do not throw to avoid it being recorded
-                                }
-                            }
-                            template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1,
-                                    template);
-                            // Update the template status given this new issue.
-                            template.handleTemplateProvisioningFailure(e.getMessage(), stage);
-                        }
                     })));
+        }
+    }
+
+    /**
+     * Cleans up after an agent failed to provision: deletes its VM, unless the template keeps the VMs of failed
+     * deployments, and marks the template as failing.
+     *
+     * @param vmName the VM that was created, null if none was
+     */
+    void handleProvisioningFailure(AzureVMAgentTemplate template, @CheckForNull String vmName, Exception e,
+                                   FailureStage stage) {
+        handleProvisioningFailure(template, vmName, e, stage, true);
+    }
+
+    /**
+     * @param recordFailure whether to mark the template as failing, which is already done when the failure was
+     *                      reported to it
+     */
+    void handleProvisioningFailure(AzureVMAgentTemplate template, @CheckForNull String vmName, Exception e,
+                                   FailureStage stage, boolean recordFailure) {
+        // a deployment can fail before it creates the VM, and then there is nothing to keep
+        if (vmName != null && template.isKeepFailedDeployments() && !mayExist(vmName, template)) {
+            vmName = null;
+        }
+        // Attempt to terminate whatever was created if any
+        if (vmName != null && template.isKeepFailedDeployments()) {
+            LOGGER.log(Level.WARNING, "Keeping failed VM {0}, delete it once done", vmName);
+        } else if (vmName != null) {
+            try {
+                getServiceDelegate().terminateVirtualMachine(vmName, template);
+            } catch (AzureCloudException terminateEx) {
+                LOGGER.log(Level.SEVERE, String.format("Failure terminating previous failed agent '%s'", vmName),
+                        terminateEx);
+                // Do not throw to avoid it being recorded
+            }
+        }
+        // a kept VM still exists, and counts towards the limits until it is deleted
+        if (vmName == null || !template.isKeepFailedDeployments()) {
+            template.retrieveAzureCloudReference().adjustApproximateVirtualMachineCount(-1, template);
+        }
+        // Update the template status given this new issue.
+        if (recordFailure) {
+            template.handleTemplateProvisioningFailure(e.getMessage(), stage);
+        }
+    }
+
+    /**
+     * @return whether the VM exists, or may: one Azure could not be asked about is taken to exist, so that it
+     *     stays counted
+     */
+    private boolean mayExist(String vmName, AzureVMAgentTemplate template) {
+        try {
+            return getServiceDelegate().virtualMachineExists(vmName, template.getResourceGroupName());
+        } catch (AzureCloudException | RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not check whether failed VM " + vmName + " exists", e);
+            return true;
         }
     }
 
@@ -1291,6 +1346,14 @@ public class AzureVMCloud extends Cloud {
      */
     static boolean isStarting(AzureVMAgent agent) {
         return STARTING_AGENTS.contains(agent.getNodeName());
+    }
+
+    /**
+     * @param agent an agent
+     * @return whether the new agent is being launched, or its failure to launch handled
+     */
+    static boolean isProvisioning(AzureVMAgent agent) {
+        return PROVISIONING_AGENTS.contains(agent.getNodeName());
     }
 
     private Object getLockForAgent(AzureVMAgent agent) {

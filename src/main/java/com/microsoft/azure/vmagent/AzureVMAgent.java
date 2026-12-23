@@ -146,6 +146,9 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
     /** Whether the agent has accepted its maximum number of builds, so that it is deleted rather than reused. */
     private boolean retired;
 
+    /** Whether the launcher reported its last failure to launch the agent to the template itself. */
+    private transient volatile boolean launchFailureReported;
+
     private final AzureVMAgentTemplate template;
 
     private long creationTime;
@@ -455,6 +458,14 @@ public class AzureVMAgent extends AbstractCloudSlave implements TrackedItem {
             setCleanUpAction(eligibleForReuse ? CleanUpAction.SHUTDOWN : CleanUpAction.DEFAULT);
         }
         return super.readResolve();
+    }
+
+    public boolean isLaunchFailureReported() {
+        return launchFailureReported;
+    }
+
+    public void setLaunchFailureReported(boolean launchFailureReported) {
+        this.launchFailureReported = launchFailureReported;
     }
 
     public boolean isCleanUpBlocked() {

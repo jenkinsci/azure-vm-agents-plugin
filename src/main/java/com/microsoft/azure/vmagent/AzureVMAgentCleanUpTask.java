@@ -363,6 +363,37 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
         return resourceName.length() == vmName.length() || !Character.isDigit(resourceName.charAt(vmName.length()));
     }
 
+    /**
+     * @return the names of the VMs, from failed deployments, of the templates that keep them, of any of the clouds:
+     *     clouds can share a resource group, and each one cleans up the others' leaked resources too
+     */
+    static List<String> keptVirtualMachines(Iterable<AzureVMCloud> clouds, Iterable<GenericResource> resources) {
+        // cloud name, then template name
+        Set<List<String>> keeping = new HashSet<>();
+        for (AzureVMCloud cloud : clouds) {
+            for (AzureVMAgentTemplate template : cloud.getVmTemplates()) {
+                if (template.isKeepFailedDeployments()) {
+                    keeping.add(List.of(cloud.getCloudName(), template.getTemplateName()));
+                }
+            }
+        }
+        List<String> kept = new ArrayList<>();
+        if (keeping.isEmpty()) {
+            return kept;
+        }
+        for (GenericResource resource : resources) {
+            Map<String, String> tags = resource.tags();
+            if (StringUtils.containsIgnoreCase(resource.type(), "virtualMachines") && tags != null
+                    && tags.get(Constants.AZURE_CLOUD_TAG_NAME) != null
+                    && tags.get(Constants.AZURE_TEMPLATE_TAG_NAME) != null
+                    && keeping.contains(List.of(tags.get(Constants.AZURE_CLOUD_TAG_NAME),
+                            tags.get(Constants.AZURE_TEMPLATE_TAG_NAME)))) {
+                kept.add(resource.name());
+            }
+        }
+        return kept;
+    }
+
     public void cleanLeakedResources(
             AzureVMCloud cloud,
             String resourceGroup,
@@ -390,6 +421,10 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                     + resourceGroup);
                 return;
             }
+            // the VMs of failed deployments are kept for templates that ask for it, with their disks and network
+            Jenkins jenkins = Jenkins.getInstanceOrNull();
+            validVMs.addAll(keptVirtualMachines(
+                    jenkins == null ? List.of(cloud) : jenkins.clouds.getAll(AzureVMCloud.class), resources));
 
             final PriorityQueue<GenericResource> resourcesMarkedForDeletion = new PriorityQueue<>(10,
                     new Comparator<GenericResource>() {
@@ -502,6 +537,10 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
      */
     static Callable<Void> cleanUpTask(AzureVMAgent agentNode, Level level) {
         return () -> {
+            // checked again, as a retry can run much later
+            if (AzureVMCloud.isProvisioning(agentNode)) {
+                return null;
+            }
             Computer computer = agentNode.toComputer();
             if (computer != null && !computer.isIdle()) {
                 // such as an agent started again for a build since it was queued
@@ -621,6 +660,12 @@ public class AzureVMAgentCleanUpTask extends AsyncPeriodicWork {
                 // its VM looks gone
                 if (isBeingCleanedUp(agentNode.getNodeName())) {
                     LOGGER.log(getNormalLoggingLevel(), "{0} is still being cleaned up", agentNode.getDisplayName());
+                    continue;
+                }
+
+                // nor while it is launched for the first time, whose failure is handled by provisioning
+                if (AzureVMCloud.isProvisioning(agentNode)) {
+                    LOGGER.log(getNormalLoggingLevel(), "{0} is still being provisioned", agentNode.getDisplayName());
                     continue;
                 }
 

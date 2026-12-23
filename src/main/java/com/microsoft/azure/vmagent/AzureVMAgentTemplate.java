@@ -395,6 +395,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean doNotUseMachineIfInitFails;
 
+    /**
+     * Whether to leave the VMs of failed or timed out deployments in Azure, to find out what went wrong.
+     */
+    private boolean keepFailedDeployments;
+
     private boolean enableMSI;
 
     private boolean enableUAMI;
@@ -1485,6 +1490,15 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @DataBoundSetter
     public void setDoNotUseMachineIfInitFails(boolean doNotUseMachineIfInitFails) {
         this.doNotUseMachineIfInitFails = doNotUseMachineIfInitFails;
+    }
+
+    public boolean isKeepFailedDeployments() {
+        return keepFailedDeployments;
+    }
+
+    @DataBoundSetter
+    public void setKeepFailedDeployments(boolean keepFailedDeployments) {
+        this.keepFailedDeployments = keepFailedDeployments;
     }
 
     public AdvancedImage getAdvancedImageInside() {
