@@ -1,35 +1,26 @@
 package com.microsoft.azure.vmagent.builders;
 
+import com.microsoft.azure.vmagent.image.AzureImage;
+
 
 public class AdvancedImage {
 
-    private String imageReferenceType;
+    private AzureImage image;
 
-    private String image;
+
 
     private String osType;
 
-    private String imageId;
 
-    private String imagePublisher;
 
-    private String imageOffer;
 
-    private String imageSku;
 
-    private String imageVersion;
 
-    private String galleryName;
 
-    private String galleryImageDefinition;
 
-    private String galleryImageVersion;
 
-    private boolean galleryImageSpecialized;
 
-    private String gallerySubscriptionId;
 
-    private String galleryResourceGroup;
 
     private String agentLaunchMethod;
 
@@ -69,20 +60,8 @@ public class AdvancedImage {
 
     private String osDiskStorageAccountType;
 
-    public AdvancedImage(String imageReferenceType,
-                         String image,
+    public AdvancedImage(AzureImage image,
                          String osType,
-                         String imageId,
-                         String imagePublisher,
-                         String imageOffer,
-                         String imageSku,
-                         String imageVersion,
-                         String galleryName,
-                         String galleryImageDefinition,
-                         String galleryImageVersion,
-                         boolean galleryImageSpecialized,
-                         String gallerySubscriptionId,
-                         String galleryResourceGroup,
                          String agentLaunchMethod,
                          boolean preInstallSsh,
                          String sshConfig,
@@ -102,20 +81,8 @@ public class AdvancedImage {
                          String noOfParallelJobs,
                          boolean templateDisabled,
                          String osDiskStorageAccountType) {
-        this.imageReferenceType = imageReferenceType;
         this.image = image;
         this.osType = osType;
-        this.imageId = imageId;
-        this.imagePublisher = imagePublisher;
-        this.imageOffer = imageOffer;
-        this.imageSku = imageSku;
-        this.imageVersion = imageVersion;
-        this.galleryName = galleryName;
-        this.galleryImageDefinition = galleryImageDefinition;
-        this.galleryImageVersion = galleryImageVersion;
-        this.galleryImageSpecialized = galleryImageSpecialized;
-        this.gallerySubscriptionId = gallerySubscriptionId;
-        this.galleryResourceGroup = galleryResourceGroup;
         this.agentLaunchMethod = agentLaunchMethod;
         this.preInstallSsh = preInstallSsh;
         this.sshConfig = sshConfig;
@@ -137,60 +104,12 @@ public class AdvancedImage {
         this.osDiskStorageAccountType = osDiskStorageAccountType;
     }
 
-    public String getImageReferenceType() {
-        return imageReferenceType;
-    }
-
-    public String getImage() {
+    public AzureImage getImage() {
         return image;
     }
 
     public String getOsType() {
         return osType;
-    }
-
-    public String getImageId() {
-        return imageId;
-    }
-
-    public String getImagePublisher() {
-        return imagePublisher;
-    }
-
-    public String getImageOffer() {
-        return imageOffer;
-    }
-
-    public String getImageSku() {
-        return imageSku;
-    }
-
-    public String getImageVersion() {
-        return imageVersion;
-    }
-
-    public String getGalleryName() {
-        return galleryName;
-    }
-
-    public String getGalleryImageDefinition() {
-        return galleryImageDefinition;
-    }
-
-    public String getGalleryImageVersion() {
-        return galleryImageVersion;
-    }
-
-    public boolean getGalleryImageSpecialized() {
-        return galleryImageSpecialized;
-    }
-
-    public String getGallerySubscriptionId() {
-        return gallerySubscriptionId;
-    }
-
-    public String getGalleryResourceGroup() {
-        return galleryResourceGroup;
     }
 
     public String getAgentLaunchMethod() {

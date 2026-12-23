@@ -262,6 +262,11 @@ For scripts and plugins using the Java API:
   `ExistingResourceGroup` in `com.microsoft.azure.vmagent.resources`). The old constructor is deprecated.
 * Image settings are set with `setImage`, the storage account with `setStorageAccount(new NewStorageAccount(...))`
   or `ExistingStorageAccount`.
+* The template keeps its image, and `getImage` returns it: check its class, for example
+  `template.getImage() instanceof GalleryImage`, and read its settings from it. `getImageReference`,
+  `getImageTopLevelType`, `isTopLevelType`, `getBuiltInImage`, `setBuiltInImage`, `isInstallGit` and the other
+  `isInstall...` and `setInstall...` methods were removed, along with `AzureVMAgentTemplate.ImageReferenceTypeClass`
+  and the `ImageReferenceType` enum.
 * The template setters for the settings listed above were removed; set them on the operating system
   configuration. The getters still exist on the template and return the value for the operating system the
   agents run, or the default for the other one.
@@ -273,9 +278,12 @@ For scripts and plugins using the Java API:
   `setEphemeralOSDisk`. `EphemeralOSDisk` moved to that package. `getOsDiskSize`, `getOsDiskStorageAccountType`
   and `getEphemeralOSDisk` still exist on the template.
 * `AzureSSHLauncher.setPreInstallSsh` is deprecated and no longer used: use `WindowsOSConfiguration.setPreInstallSsh`.
-* The builders in `com.microsoft.azure.vmagent.builders` work as before.
+* The builders in `com.microsoft.azure.vmagent.builders` work as before, and `AdvancedImageBuilder.withImage` takes
+  any `AzureImage`. `AdvancedImage.getImage` returns the image, and replaces `getImageReferenceType`, `getImageId`,
+  `getImagePublisher`, `getImageOffer`, `getImageSku`, `getImageVersion` and the `getGallery...` getters.
+  Copying a template with `addNewAdvancedImageLike` now keeps a gallery image.
 
 ### Downgrading
 
 After a template is saved in the new format, older versions of the plugin do not read its operating system
-specific settings. Back up `$JENKINS_HOME/config.xml` before upgrading if you might need to downgrade.
+specific settings or its image. Back up `$JENKINS_HOME/config.xml` before upgrading if you might need to downgrade.

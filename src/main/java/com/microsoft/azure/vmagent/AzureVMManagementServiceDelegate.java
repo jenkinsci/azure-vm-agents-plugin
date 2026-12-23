@@ -38,6 +38,10 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetInstance;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetInstanceRegistry;
 import com.microsoft.azure.vmagent.scaleset.ScaleSetService;
@@ -288,20 +292,16 @@ public final class AzureVMManagementServiceDelegate {
      * @return false if the gallery's subscription cannot be reached
      */
     private boolean resolveImage(AzureVMAgentTemplate template, DeploymentTemplate.Inputs inputs) throws AzureCloudException {
-        if (template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            return true;
-        }
-        ImageReferenceType referenceType = template.getImageReference().getType();
-        if (referenceType == ImageReferenceType.REFERENCE) {
-            boolean isImageParameterValid = checkImageParameter(template);
+        AzureImage templateImage = template.getImage();
+        if (templateImage instanceof MarketplaceImage marketplace) {
+            boolean isImageParameterValid = checkImageParameter(marketplace);
             if (isImageParameterValid) {
-                String imageVersion = StringUtils.isNotEmpty(template.getImageReference().getVersion())
-                        ? template.getImageReference().getVersion() : "latest";
+                String imageVersion = marketplace.getVersion();
                 VirtualMachineImage image = azureClient.virtualMachineImages().getImage(
                         inputs.location,
-                        template.getImageReference().getPublisher(),
-                        template.getImageReference().getOffer(),
-                        template.getImageReference().getSku(),
+                        marketplace.getPublisher(),
+                        marketplace.getOffer(),
+                        marketplace.getSku(),
                         imageVersion
                 );
                 if (image != null) {
@@ -314,14 +314,14 @@ public final class AzureVMManagementServiceDelegate {
                 } else {
                     LOGGER.log(Level.SEVERE, "Failed to find the image with publisher:{0} offer:{1} sku:{2} " +
                             "version:{3} when trying to add purchase plan to ARM template", new Object[]{
-                            template.getImageReference().getPublisher(),
-                            template.getImageReference().getOffer(),
-                            template.getImageReference().getSku(),
+                            marketplace.getPublisher(),
+                            marketplace.getOffer(),
+                            marketplace.getSku(),
                             imageVersion});
                 }
             }
-        } else if (referenceType == ImageReferenceType.CUSTOM_IMAGE) {
-            String id = template.getImageReference().getId();
+        } else if (templateImage instanceof ManagedImage managed) {
+            String id = managed.getId();
             VirtualMachineCustomImage customImage = azureClient.virtualMachineCustomImages().getById(id);
             if (customImage != null) {
                 if (customImage.dataDiskImages() != null) {
@@ -329,13 +329,13 @@ public final class AzureVMManagementServiceDelegate {
                 }
                 inputs.plan = planFromTags(customImage.tags());
             }
-        } else if (referenceType == ImageReferenceType.GALLERY) {
+        } else if (templateImage instanceof GalleryImage gallery) {
             GalleryImageVersion galleryImageVersion;
-            String galleryImageVersionStr = template.getImageReference().getGalleryImageVersion();
-            String galleryImageDefinition = template.getImageReference().getGalleryImageDefinition();
-            String gallerySubscriptionId = template.getImageReference().getGallerySubscriptionId();
-            String galleryResourceGroup = template.getImageReference().getGalleryResourceGroup();
-            String galleryName = template.getImageReference().getGalleryName();
+            String galleryImageVersionStr = gallery.getVersion();
+            String galleryImageDefinition = gallery.getDefinition();
+            String gallerySubscriptionId = gallery.getSubscriptionId();
+            String galleryResourceGroup = gallery.getResourceGroup();
+            String galleryName = gallery.getGalleryName();
             if (StringUtils.isBlank(galleryImageVersionStr) || StringUtils.isBlank(galleryImageDefinition) ||
                     StringUtils.isBlank(galleryResourceGroup) || StringUtils.isBlank(galleryName)) {
                 throw AzureCloudException.create("One of gallery name, gallery image version, image definition and image resource group "
@@ -417,10 +417,8 @@ public final class AzureVMManagementServiceDelegate {
         }
     }
 
-    private boolean checkImageParameter(AzureVMAgentTemplate template) {
-        if (StringUtils.isBlank(template.getImageReference().getPublisher())
-                || StringUtils.isBlank(template.getImageReference().getOffer())
-                || StringUtils.isBlank(template.getImageReference().getSku())) {
+    private boolean checkImageParameter(MarketplaceImage image) {
+        if (StringUtils.isAnyBlank(image.getPublisher(), image.getOffer(), image.getSku())) {
             LOGGER.log(Level.SEVERE, "Missing Image Reference information when trying to add purchase plan to ARM template");
             return false;
         }

@@ -33,10 +33,13 @@ import com.microsoft.azure.vmagent.availability.AzureAvailabilityType;
 import com.microsoft.azure.vmagent.availability.NoAvailabilityRequired;
 import com.microsoft.azure.vmagent.builders.AdvancedImage;
 import com.microsoft.azure.vmagent.builders.AdvancedImageBuilder;
-import com.microsoft.azure.vmagent.builders.BuiltInImage;
 import com.microsoft.azure.vmagent.builders.BuiltInImageBuilder;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
@@ -112,123 +115,6 @@ import org.kohsuke.stapler.verb.POST;
 public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, Serializable {
     private static final long serialVersionUID = 1574325692L;
 
-    public static class ImageReferenceTypeClass implements Serializable {
-        private String uri;
-        private String id;
-        private String publisher;
-        private String offer;
-        private String sku;
-        private String version;
-        private String galleryName;
-        private String galleryImageDefinition;
-        private String galleryImageVersion;
-        private boolean galleryImageSpecialized;
-        private String gallerySubscriptionId;
-        private String galleryResourceGroup;
-        private ImageReferenceType type;
-
-        @DataBoundConstructor
-        public ImageReferenceTypeClass(
-                String uri,
-                String id,
-                String publisher,
-                String offer,
-                String sku,
-                String version,
-                String galleryName,
-                String galleryImageDefinition,
-                String galleryImageVersion,
-                String gallerySubscriptionId,
-                String galleryResourceGroup) {
-            this.uri = uri;
-            this.id = id;
-            this.publisher = publisher;
-            this.offer = offer;
-            this.sku = sku;
-            this.version = version;
-            this.galleryName = galleryName;
-            this.galleryImageDefinition = galleryImageDefinition;
-            this.galleryImageVersion = galleryImageVersion;
-            this.gallerySubscriptionId = gallerySubscriptionId;
-            this.galleryResourceGroup = galleryResourceGroup;
-
-            this.type = determineType();
-        }
-
-        private ImageReferenceTypeClass() {
-            this.type = determineType();
-        }
-
-        private ImageReferenceType determineType() {
-            if (Util.fixEmpty(uri) != null) {
-                return ImageReferenceType.CUSTOM;
-            }
-            if (Util.fixEmpty(id) != null) {
-                return ImageReferenceType.CUSTOM_IMAGE;
-            }
-            if (Util.fixEmpty(galleryName) != null) {
-                return ImageReferenceType.GALLERY;
-            }
-            return ImageReferenceType.REFERENCE;
-        }
-
-        public ImageReferenceType getType() {
-            return type;
-        }
-
-        public String getUri() {
-            return uri;
-        }
-
-        public String getId() {
-            return id;
-        }
-
-        public String getPublisher() {
-            return publisher;
-        }
-
-        public String getOffer() {
-            return offer;
-        }
-
-        public String getSku() {
-            return sku;
-        }
-
-        public String getVersion() {
-            return version;
-        }
-
-        public String getGalleryName() {
-            return galleryName;
-        }
-
-        public String getGalleryImageDefinition() {
-            return galleryImageDefinition;
-        }
-
-        public String getGalleryImageVersion() {
-            return galleryImageVersion;
-        }
-
-        public boolean getGalleryImageSpecialized() {
-            return galleryImageSpecialized;
-        }
-        @DataBoundSetter
-        public void setGalleryImageSpecialized(boolean galleryImageSpecialized) {
-            this.galleryImageSpecialized = galleryImageSpecialized;
-        }
-
-        public String getGallerySubscriptionId() {
-            return gallerySubscriptionId;
-        }
-
-        public String getGalleryResourceGroup() {
-            return galleryResourceGroup;
-        }
-    }
-
     private static final Logger LOGGER = Logger.getLogger(AzureVMAgentTemplate.class.getName());
 
     private static final int DEFAULT_IDLE_TERMINATION_MINUTES = 60;
@@ -288,17 +174,25 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     private Node.Mode usageMode;
     private boolean shutdownOnIdle;
 
-    // Image Configuration
-    private String imageTopLevelType;
-
-    private ImageReferenceTypeClass imageReference;
-    private String builtInImage;
+    /** The image the virtual machines are created from. */
+    private AzureImage image;
     private Boolean replacedUbuntu2004; // see isReplacedUbuntu2004, kept in the copies of agents
 
-    private boolean installGit;
-    private boolean installMaven;
-    private boolean installDocker;
-    private boolean installQemu;
+    /** Read from configurations from before the template kept an {@link AzureImage}, and moved to image. */
+    @Deprecated
+    private transient String imageTopLevelType;
+    @Deprecated
+    private transient LegacyImageReference imageReference;
+    @Deprecated
+    private transient String builtInImage;
+    @Deprecated
+    private transient boolean installGit;
+    @Deprecated
+    private transient boolean installMaven;
+    @Deprecated
+    private transient boolean installDocker;
+    @Deprecated
+    private transient boolean installQemu;
 
     private boolean trustedLaunch;
     private boolean bootDiagnostics; // serial log and screenshot kept in storage Azure manages
@@ -465,32 +359,14 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 ? new WindowsOSConfiguration() : new LinuxOSConfiguration();
     }
 
-    /**
-     * @return the image, built from the fields the template stores it in
-     */
     public AzureImage getImage() {
-        if (isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            var image = new com.microsoft.azure.vmagent.image.BuiltInImage(builtInImage);
-            image.setInstallGit(installGit);
-            image.setInstallMaven(installMaven);
-            image.setInstallDocker(installDocker);
-            image.setInstallQemu(installQemu);
-            return image;
-        }
-        return AzureImage.fromImageReference(imageReference);
+        return image;
     }
 
     @DataBoundSetter
     public void setImage(AzureImage image) {
-        AzureImage value = image == null ? new com.microsoft.azure.vmagent.image.BuiltInImage(null) : image;
-        this.imageReference = value.toImageReference();
-        var builtIn = value instanceof com.microsoft.azure.vmagent.image.BuiltInImage b ? b : null;
-        this.imageTopLevelType = builtIn != null ? Constants.IMAGE_TOP_LEVEL_BASIC : Constants.IMAGE_TOP_LEVEL_ADVANCED;
-        this.builtInImage = builtIn != null ? builtIn.getName() : null;
-        this.installGit = builtIn != null && builtIn.isInstallGit();
-        this.installMaven = builtIn != null && builtIn.isInstallMaven();
-        this.installDocker = builtIn != null && builtIn.isInstallDocker();
-        this.installQemu = builtIn != null && builtIn.isInstallQemu();
+        this.image = image == null ? new BuiltInImage(null) : image;
+        replacedUbuntu2004 = null;
         followBuiltInImage();
     }
 
@@ -498,7 +374,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * A built-in image decides the operating system, and is launched over SSH.
      */
     private void followBuiltInImage() {
-        if (!isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC) || scaleSet != null) {
+        if (!(image instanceof BuiltInImage) || scaleSet != null) {
             return;
         }
         String imageOsType = getOsType();
@@ -616,15 +492,16 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         this.nodeProperties.replaceBy(nodeProperties);
     }
 
-    public void setBuiltInImage(String builtInImage) {
-        // Ubuntu 20.04 is no longer offered
-        this.builtInImage = Constants.UBUNTU_2004_LTS.equals(builtInImage) ? Constants.UBUNTU_2204_LTS : builtInImage;
-        replacedUbuntu2004 = null;
-    }
-
     /** Whether this was saved with Ubuntu 20.04, by an agent created with it, so that the pool replaces the agent. */
     public boolean isReplacedUbuntu2004() {
         return Boolean.TRUE.equals(replacedUbuntu2004);
+    }
+
+    /**
+     * Marks the template as a cloud's own, rather than the copy kept by an agent, see {@link #isReplacedUbuntu2004}.
+     */
+    public void markCurrent() {
+        replacedUbuntu2004 = null;
     }
 
     public @NonNull String getUrl() {
@@ -772,7 +649,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     /** @return the credentials, only used for a custom Windows image launched inbound, which the form shows it for. */
     public String getAgentServiceCredentialsId() {
         WindowsOSConfiguration windows = getWindowsConfiguration();
-        return windows == null || isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
+        return windows == null || image instanceof BuiltInImage
                 || !(getLauncher() instanceof AzureInboundLauncher)
                 ? null : windows.getAgentServiceCredentialsId();
     }
@@ -799,13 +676,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @DataBoundSetter
     public void setTags(List<AzureTagPair> tags) {
         this.tags = tags;
-    }
-
-    public boolean isTopLevelType(String type) {
-        if (this.imageTopLevelType == null && type.equals(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            return true;
-        }
-        return type != null && type.equalsIgnoreCase(this.imageTopLevelType);
     }
 
     @SuppressWarnings("ConstantConditions") // fields are assigned by xstream
@@ -860,38 +730,17 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             retentionStrategy = new AzureVMCloudRetensionStrategy(0);
         }
 
-        if (imageReference == null) {
-            imageReference = new ImageReferenceTypeClass();
-        }
-
         if (availabilityType == null) {
             availabilityType = new NoAvailabilityRequired();
-        }
-
-        if (imageReference.type == null) {
-            imageReference.type = imageReference.determineType();
         }
 
         if (tags == null) {
             this.tags = new ArrayList<>();
         }
 
-        if (StringUtils.isBlank(imageTopLevelType)) {
-            if (imageReference != null && (StringUtils.isNotBlank(imageReference.getUri())
-                    || StringUtils.isNotBlank(imageReference.getId())
-                    || StringUtils.isNotBlank(imageReference.getOffer())
-                    || StringUtils.isNotBlank(imageReference.getSku())
-                    || StringUtils.isNotBlank(imageReference.getPublisher()))) {
-                imageTopLevelType = Constants.IMAGE_TOP_LEVEL_ADVANCED;
-            } else {
-                imageTopLevelType = Constants.IMAGE_TOP_LEVEL_BASIC;
-            }
-            builtInImage = Constants.WINDOWS_SERVER_2016;
+        if (image == null) {
+            image = legacyImage();
         }
-        boolean ubuntu2004 = isReplacedUbuntu2004() || Constants.UBUNTU_2004_LTS.equals(builtInImage)
-                && isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
-        setBuiltInImage(builtInImage);
-        replacedUbuntu2004 = ubuntu2004 ? Boolean.TRUE : null;
 
         if (configVersion < 1) {
             migrateToOperatingSystemConfiguration();
@@ -909,7 +758,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      */
     @SuppressWarnings("deprecation")
     private void migrateToOperatingSystemConfiguration() {
-        boolean basic = isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
+        boolean basic = image instanceof BuiltInImage;
         String legacyOsType = basic ? getBuiltInImageOsType() : osType;
         if (Constants.OS_TYPE_WINDOWS.equals(legacyOsType)) {
             WindowsOSConfiguration windows = new WindowsOSConfiguration();
@@ -955,9 +804,41 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         configVersion = CURRENT_CONFIG_VERSION;
     }
 
+    /**
+     * @return the image of a template saved before it kept one, from the fields it was saved in
+     */
+    @SuppressWarnings("deprecation")
+    private AzureImage legacyImage() {
+        boolean builtIn;
+        if (StringUtils.isBlank(imageTopLevelType)) {
+            // saved before built-in images were offered, by the template's settings
+            builtIn = imageReference == null || !imageReference.isSet();
+            builtInImage = Constants.WINDOWS_SERVER_2016;
+        } else {
+            builtIn = Constants.IMAGE_TOP_LEVEL_BASIC.equalsIgnoreCase(imageTopLevelType);
+        }
+        if (!builtIn) {
+            return imageReference == null ? new MarketplaceImage(null, null, null) : imageReference.toImage();
+        }
+        if (Constants.UBUNTU_2004_LTS.equals(builtInImage)) {
+            // no longer offered, and replaced with Ubuntu 22.04
+            replacedUbuntu2004 = Boolean.TRUE;
+        }
+        BuiltInImage builtInImageWithTools = new BuiltInImage(builtInImage);
+        builtInImageWithTools.setInstallGit(installGit);
+        builtInImageWithTools.setInstallMaven(installMaven);
+        builtInImageWithTools.setInstallDocker(installDocker);
+        builtInImageWithTools.setInstallQemu(installQemu);
+        return builtInImageWithTools;
+    }
+
+    /**
+     * @return the operating system of a built-in image, null for other images
+     */
+    @CheckForNull
     private String getBuiltInImageOsType() {
-        Map<String, String> defaults = builtInImage == null
-                ? null : BuiltInImages.PROPERTIES.get(builtInImage);
+        Map<String, String> defaults = image instanceof BuiltInImage builtIn
+                ? BuiltInImages.PROPERTIES.get(builtIn.getName()) : null;
         return defaults == null ? null : defaults.get(Constants.DEFAULT_OS_TYPE);
     }
 
@@ -1108,60 +989,14 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return availabilityType;
     }
 
-    public ImageReferenceTypeClass getImageReference() {
-        return imageReference;
-    }
-
-    public String getImageTopLevelType() {
-        return imageTopLevelType;
-    }
-
-    public String getBuiltInImage() {
-        return builtInImage;
-    }
-
-    public void setInstallGit(boolean installGit) {
-        this.installGit = installGit;
-    }
-
-    public void setInstallMaven(boolean installMaven) {
-        this.installMaven = installMaven;
-    }
-
-    public void setInstallQemu(boolean installQemu) {
-        this.installQemu = installQemu;
-    }
-
-    public void setInstallDocker(boolean installDocker) {
-        this.installDocker = installDocker;
-    }
-
-    public boolean isInstallGit() {
-        return installGit;
-    }
-
-    public boolean isInstallMaven() {
-        return installMaven;
-    }
-
-    public boolean isInstallDocker() {
-        return installDocker;
-    }
-
-    public boolean isInstallQemu() {
-        return installQemu;
-    }
-
     /**
      * @return the operating system of the agents: for a built-in image the one of the image, otherwise the
      * configured one.
      */
     public String getOsType() {
-        if (isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            String builtInOsType = getBuiltInImageOsType();
-            if (builtInOsType != null) {
-                return builtInOsType;
-            }
+        String builtInOsType = getBuiltInImageOsType();
+        if (builtInOsType != null) {
+            return builtInOsType;
         }
         return operatingSystem == null ? Constants.OS_TYPE_LINUX : operatingSystem.getOsType();
     }
@@ -1339,19 +1174,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * @return a short description of the image, for the list of templates.
      */
     public String getImageSummary() {
-        if (isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            return builtInImage;
+        if (image instanceof BuiltInImage builtIn) {
+            return builtIn.getName();
         }
-        if (imageReference == null || imageReference.getType() == null) {
-            return Messages.AzureVMAgentTemplate_CustomImage();
+        if (image instanceof MarketplaceImage marketplace) {
+            return StringUtils.defaultString(marketplace.getOffer()) + " "
+                    + StringUtils.defaultString(marketplace.getSku());
         }
-        return switch (imageReference.getType()) {
-            case REFERENCE -> StringUtils.defaultString(imageReference.getOffer()) + " "
-                    + StringUtils.defaultString(imageReference.getSku());
-            case GALLERY -> StringUtils.defaultString(imageReference.getGalleryImageDefinition());
-            case CUSTOM_IMAGE -> Messages.AzureVMAgentTemplate_ManagedImage();
-            default -> Messages.AzureVMAgentTemplate_CustomImage();
-        };
+        if (image instanceof GalleryImage gallery) {
+            return StringUtils.defaultString(gallery.getDefinition());
+        }
+        return image instanceof ManagedImage
+                ? Messages.AzureVMAgentTemplate_ManagedImage() : Messages.AzureVMAgentTemplate_CustomImage();
     }
 
     public String getResourceGroupName() {
@@ -1434,23 +1268,11 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         // a template without a launcher uses SSH
         boolean isSSH = launcher == null || launcher instanceof AzureSSHLauncher;
         String sshConfigLocal = launcher instanceof AzureSSHLauncher ssh ? ssh.getSshConfig() : null;
-        return new AdvancedImageBuilder()
-                .withCustomImage(imageReference.uri)
-                .withCustomManagedImage(imageReference.id)
-                .withGalleryImage(
-                        imageReference.galleryName,
-                        imageReference.galleryImageDefinition,
-                        imageReference.galleryImageVersion,
-                        imageReference.galleryImageSpecialized,
-                        imageReference.gallerySubscriptionId,
-                        imageReference.galleryResourceGroup
-                )
-                .withReferenceImage(
-                        imageReference.publisher,
-                        imageReference.offer,
-                        imageReference.sku,
-                        imageReference.version
-                )
+        AdvancedImageBuilder builder = new AdvancedImageBuilder();
+        if (!(image instanceof BuiltInImage)) {
+            builder.withImage(image);
+        }
+        return builder
                 .withNumberOfExecutors(String.valueOf(getNoOfParallelJobs()))
                 .withOsType(getOsType())
                 .withOSDiskStorageAccountType(getEffectiveOsDiskStorageAccountType())
@@ -1473,12 +1295,19 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                 .build();
     }
 
-    public BuiltInImage getBuiltInImageInside() {
-        return new BuiltInImageBuilder().withBuiltInImageName(getBuiltInImage())
-                .withInstallGit(isInstallGit())
-                .withInstallDocker(isInstallDocker())
-                .withInstallMaven(isInstallMaven())
-                .withInstallQemu(isInstallQemu())
+    /**
+     * @return the built-in image, for the builder; null for other images
+     */
+    @CheckForNull
+    public com.microsoft.azure.vmagent.builders.BuiltInImage getBuiltInImageInside() {
+        if (!(image instanceof BuiltInImage builtIn)) {
+            return null;
+        }
+        return new BuiltInImageBuilder().withBuiltInImageName(builtIn.getName())
+                .withInstallGit(builtIn.isInstallGit())
+                .withInstallDocker(builtIn.isInstallDocker())
+                .withInstallMaven(builtIn.isInstallMaven())
+                .withInstallQemu(builtIn.isInstallQemu())
                 .build();
     }
 
@@ -1804,7 +1633,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
 
         public AzureImage getDefaultImage() {
-            return new com.microsoft.azure.vmagent.image.BuiltInImage(null);
+            return new BuiltInImage(null);
         }
 
         public String getBuiltInImageDisplayName() {

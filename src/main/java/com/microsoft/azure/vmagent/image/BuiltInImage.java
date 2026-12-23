@@ -1,6 +1,5 @@
 package com.microsoft.azure.vmagent.image;
 
-import com.microsoft.azure.vmagent.AzureVMAgentTemplate.ImageReferenceTypeClass;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.Extension;
@@ -79,11 +78,6 @@ public class BuiltInImage extends AzureImage {
     @DataBoundSetter
     public void setInstallQemu(boolean installQemu) {
         this.installQemu = installQemu;
-    }
-
-    @Override
-    public ImageReferenceTypeClass toImageReference() {
-        return reference(null, null, null, null, null, null);
     }
 
     @Override

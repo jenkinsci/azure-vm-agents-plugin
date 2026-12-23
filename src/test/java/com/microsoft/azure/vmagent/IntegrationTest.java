@@ -40,6 +40,7 @@ import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredenti
 import com.cloudbees.plugins.credentials.domains.Domain;
 import com.microsoft.azure.util.AzureCredentials;
 import com.microsoft.azure.vmagent.availability.AvailabilitySet;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.util.Secret;
 import org.junit.jupiter.api.AfterEach;
@@ -388,23 +389,11 @@ class IntegrationTest {
         when(templateMock.getOsType()).thenReturn(osType);
         when(templateMock.getInlineInitScript()).thenReturn(initScript);
         when(templateMock.getTerminateScript()).thenReturn(terminateScript);
-        when(templateMock.getImageTopLevelType()).thenReturn(Constants.IMAGE_TOP_LEVEL_ADVANCED);
-        when(templateMock.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)).thenReturn(false);
         when(templateMock.getTags()).thenReturn(testEnv.templateTags);
 
-        when(templateMock.getImageReference()).thenReturn(new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                null,
-                testEnv.azureImageId,
-                testEnv.azureImagePublisher,
-                testEnv.azureImageOffer,
-                testEnv.azureImageSku,
-                testEnv.azureImageVersion,
-                null,
-                null,
-                null,
-                null,
-                null
-        ));
+        MarketplaceImage image = new MarketplaceImage(testEnv.azureImagePublisher, testEnv.azureImageOffer, testEnv.azureImageSku);
+        image.setVersion(testEnv.azureImageVersion);
+        when(templateMock.getImage()).thenReturn(image);
 
         when(templateMock.getVirtualMachineSize()).thenReturn(testEnv.azureImageSize);
         when(templateMock.getVMCredentials()).thenReturn(vmCredentials);

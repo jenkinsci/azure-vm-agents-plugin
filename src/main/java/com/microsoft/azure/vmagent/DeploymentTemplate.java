@@ -13,6 +13,12 @@ import com.microsoft.azure.vmagent.availability.AvailabilityZone;
 import com.microsoft.azure.vmagent.availability.AzureAvailabilityType;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import com.microsoft.azure.vmagent.image.VhdImage;
 import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.InitScriptFetcher;
@@ -168,14 +174,11 @@ final class DeploymentTemplate {
         this.windows = isWindows(properties);
         this.inboundAgent = Constants.LAUNCH_METHOD_JNLP.equals(properties.get("agentLaunchMethod"));
         this.customScriptExtension = usesCustomScriptExtension(template, properties);
-        this.specializedImage = template.getImageReference() != null
-                && template.getImageReference().getGalleryImageSpecialized();
-
-        boolean basic = template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC);
-        ImageReferenceType type = template.getImageReference().getType();
-        if (!basic && type == ImageReferenceType.CUSTOM) {
+        AzureImage image = template.getImage();
+        this.specializedImage = image instanceof GalleryImage gallery && gallery.isSpecialized();
+        if (image instanceof VhdImage) {
             imageSource = ImageSource.VHD_TO_MANAGED_IMAGE;
-        } else if (type == ImageReferenceType.CUSTOM_IMAGE || type == ImageReferenceType.GALLERY) {
+        } else if (image instanceof ManagedImage || image instanceof GalleryImage) {
             imageSource = ImageSource.IMAGE_ID;
         } else {
             imageSource = ImageSource.MARKETPLACE;
@@ -216,8 +219,7 @@ final class DeploymentTemplate {
     private static boolean preInstallsSsh(AzureVMAgentTemplate template, Map<String, Object> properties) {
         return isWindows(properties)
                 && Constants.LAUNCH_METHOD_SSH.equals(properties.get("agentLaunchMethod"))
-                && (template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
-                || template.getImageReference().getType() == ImageReferenceType.REFERENCE
+                && (template.getImage() instanceof BuiltInImage || template.getImage() instanceof MarketplaceImage
                 || template.isPreInstallSsh());
     }
 
@@ -293,9 +295,7 @@ final class DeploymentTemplate {
         if (!confidential.encryptsOSDisk()) {
             problems.add(Messages.Confidential_VM_Disk_Encryption_Set_Needs_OS_Disk_Encryption());
         } else if (template.getDataDisks() != null && !template.getDataDisks().isEmpty()
-                || !template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
-                && template.getImageReference() != null
-                && template.getImageReference().getType() == ImageReferenceType.CUSTOM) {
+                || template.getImage() instanceof VhdImage) {
             // and then from a disk encryption set of type ConfidentialVmEncryptedWithCustomerKey, which is for the
             // OS disk and the VM guest state only
             problems.add(Messages.Confidential_VM_Disk_Encryption_Set_OS_Disk_Only());
@@ -342,7 +342,9 @@ final class DeploymentTemplate {
         for (String name : List.of("imageId", "imagePublisher", "imageOffer", "imageSku", "imageVersion", "osType")) {
             putIfNotBlank(name, (String) properties.get(name));
         }
-        putIfNotBlank("image", template.getImageReference().getUri());
+        if (template.getImage() instanceof VhdImage vhd) {
+            putIfNotBlank("image", vhd.getUri());
+        }
         if (inputs.galleryImageVersionId != null) {
             variables.put("imageId", inputs.galleryImageVersionId);
         }

@@ -11,6 +11,7 @@ import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
 import com.microsoft.azure.vmagent.AzureVMCloud;
 import com.microsoft.azure.vmagent.BuiltInImages;
 import com.microsoft.azure.vmagent.Messages;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
 import com.microsoft.azure.vmagent.initscript.InitScriptSource;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
@@ -220,8 +221,8 @@ public final class InitScriptFetcher {
      * @return the script the template's agents run, with the setup of a built-in image first
      */
     public static String forAgent(AzureVMAgentTemplate template, @CheckForNull String script) {
-        return template.isTopLevelType(Constants.IMAGE_TOP_LEVEL_BASIC)
-                ? BuiltInImages.initScript(template, script) : script;
+        return template.getImage() instanceof BuiltInImage builtIn
+                ? BuiltInImages.initScript(template, builtIn, script) : script;
     }
 
     /**

@@ -295,7 +295,7 @@ public class AzureVMCloud extends Cloud {
 
         if (vmTemplates != null) {
             // the templates of the cloud are current: only the copies kept by agents mark Ubuntu 20.04 agents
-            vmTemplates.forEach(template -> template.setBuiltInImage(template.getBuiltInImage()));
+            vmTemplates.forEach(AzureVMAgentTemplate::markCurrent);
         }
         return this;
     }

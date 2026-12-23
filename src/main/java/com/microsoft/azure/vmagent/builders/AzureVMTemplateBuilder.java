@@ -98,8 +98,9 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
      */
     private void copyImageAndOperatingSystem(AzureVMAgentTemplate template) {
         fluent.withAdvancedImage(template.getAdvancedImageInside());
-        if (template.getImageTopLevelType().equalsIgnoreCase(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            fluent.withBuiltInImage(template.getBuiltInImageInside());
+        BuiltInImage builtIn = template.getBuiltInImageInside();
+        if (builtIn != null) {
+            fluent.withBuiltInImage(builtIn);
         }
         fluent.withDisableWindowsUpdates(template.isDisableWindowsUpdates());
         // copied for each template built, see mergeOperatingSystem
@@ -165,14 +166,8 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
             image.setInstallQemu(builtIn.isInstallQemu());
             return image;
         }
-        AdvancedImage advanced = fluent.getAdvancedImage();
-        AzureVMAgentTemplate.ImageReferenceTypeClass reference = new AzureVMAgentTemplate.ImageReferenceTypeClass(
-                advanced.getImage(), advanced.getImageId(), advanced.getImagePublisher(), advanced.getImageOffer(),
-                advanced.getImageSku(), advanced.getImageVersion(), advanced.getGalleryName(),
-                advanced.getGalleryImageDefinition(), advanced.getGalleryImageVersion(),
-                advanced.getGallerySubscriptionId(), advanced.getGalleryResourceGroup());
-        reference.setGalleryImageSpecialized(advanced.getGalleryImageSpecialized());
-        return AzureImage.fromImageReference(reference);
+        // a copy for each template built, so that they do not share it
+        return (AzureImage) Jenkins.XSTREAM2.fromXML(Jenkins.XSTREAM2.toXML(fluent.getAdvancedImage().getImage()));
     }
 
     /**

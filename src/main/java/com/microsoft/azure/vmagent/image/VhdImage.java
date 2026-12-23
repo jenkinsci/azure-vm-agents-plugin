@@ -1,6 +1,5 @@
 package com.microsoft.azure.vmagent.image;
 
-import com.microsoft.azure.vmagent.AzureVMAgentTemplate.ImageReferenceTypeClass;
 import com.microsoft.azure.vmagent.Messages;
 import hudson.Extension;
 import hudson.Util;
@@ -24,11 +23,6 @@ public class VhdImage extends AzureImage {
 
     public String getUri() {
         return uri;
-    }
-
-    @Override
-    public ImageReferenceTypeClass toImageReference() {
-        return reference(uri, null, null, null, null, null);
     }
 
     @Override

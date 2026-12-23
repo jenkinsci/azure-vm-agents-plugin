@@ -50,7 +50,6 @@ class BasicConfigAsCodeTest {
         AzureVMAgentTemplate template = cloud.getVmTemplates().get(0);
 
         assertThat(template.getLauncher(), instanceOf(AzureSSHLauncher.class));
-        assertThat(template.getBuiltInImage(), is("Ubuntu 16.14 LTS"));
         assertThat(template.getCredentialsId(), is("admin-cred"));
         assertThat(template.getDoNotUseMachineIfInitFails(), is(true));
         assertThat(template.getOperatingSystem(), instanceOf(LinuxOSConfiguration.class));
@@ -67,14 +66,12 @@ class BasicConfigAsCodeTest {
         assertThat(template.getTags(), contains(new AzureTagPair("env", "test")));
 
         assertThat(template.getImage(), instanceOf(BuiltInImage.class));
-        assertThat(((BuiltInImage) template.getImage()).getName(), is("Ubuntu 16.14 LTS"));
-
-        assertThat(template.getImageTopLevelType(), is("basic"));
-
-        assertThat(template.isInstallDocker(), is(true));
-        assertThat(template.isInstallGit(), is(true));
-        assertThat(template.isInstallMaven(), is(true));
-        assertThat(template.isInstallQemu(), is(true));
+        BuiltInImage image = (BuiltInImage) template.getImage();
+        assertThat(image.getName(), is("Ubuntu 16.14 LTS"));
+        assertThat(image.isInstallDocker(), is(true));
+        assertThat(image.isInstallGit(), is(true));
+        assertThat(image.isInstallMaven(), is(true));
+        assertThat(image.isInstallQemu(), is(true));
 
         assertThat(template.getLabels(), is("ubuntu"));
         assertThat(template.getLocation(), is("East US"));

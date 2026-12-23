@@ -1,6 +1,5 @@
 package com.microsoft.azure.vmagent.image;
 
-import com.microsoft.azure.vmagent.AzureVMAgentTemplate.ImageReferenceTypeClass;
 import com.microsoft.azure.vmagent.Messages;
 import com.microsoft.azure.vmagent.util.Constants;
 import hudson.Extension;
@@ -76,14 +75,6 @@ public class GalleryImage extends AzureImage {
     @DataBoundSetter
     public void setSpecialized(boolean specialized) {
         this.specialized = specialized;
-    }
-
-    @Override
-    public ImageReferenceTypeClass toImageReference() {
-        ImageReferenceTypeClass reference = new ImageReferenceTypeClass(
-                null, null, null, null, null, null, galleryName, definition, version, subscriptionId, resourceGroup);
-        reference.setGalleryImageSpecialized(specialized);
-        return reference;
     }
 
     @Override

@@ -17,6 +17,12 @@ import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import com.jcraft.jsch.OpenSSHConfig;
+import com.microsoft.azure.vmagent.image.AzureImage;
+import com.microsoft.azure.vmagent.image.BuiltInImage;
+import com.microsoft.azure.vmagent.image.GalleryImage;
+import com.microsoft.azure.vmagent.image.ManagedImage;
+import com.microsoft.azure.vmagent.image.MarketplaceImage;
+import com.microsoft.azure.vmagent.image.VhdImage;
 import com.microsoft.azure.vmagent.launcher.AzureComputerLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.util.AzureUtil;
@@ -101,10 +107,7 @@ public final class TemplateVerifier {
         String credentialsId = template.getCredentialsId();
         String jvmOptions = template.getJvmOptions();
         AzureComputerLauncher launcher = template.getLauncher();
-        String imageTopLevelType = template.getImageTopLevelType();
-        AzureVMAgentTemplate.ImageReferenceTypeClass imageReferenceType = template.getImageReference();
-        String builtInImage = template.getBuiltInImage();
-        String osType = template.getOsType();
+        AzureImage image = template.getImage();
 
         List<String> errors = new ArrayList<>();
 
@@ -170,12 +173,7 @@ public final class TemplateVerifier {
                 }
             }
 
-            validationResult = verifyImageParameters(
-                    imageTopLevelType,
-                    imageReferenceType,
-                    builtInImage,
-                    osType
-            );
+            validationResult = verifyImageParameters(image);
             addValidationResultIfFailed(validationResult, errors);
             if (returnOnSingleError && !errors.isEmpty()) {
                 return errors;
@@ -183,9 +181,7 @@ public final class TemplateVerifier {
 
             verifyTemplateAsync(
                     template.getLocation(),
-                    imageTopLevelType,
-                    imageReferenceType,
-                    builtInImage,
+                    image,
                     storageAccountName,
                     template.getStorageAccountType(),
                     template.getVirtualNetworkName(),
@@ -207,9 +203,7 @@ public final class TemplateVerifier {
 
     private void verifyTemplateAsync(
             final String location,
-            final String imageTopLevelType,
-            final AzureVMAgentTemplate.ImageReferenceTypeClass imageReferenceType,
-            final String builtInImage,
+            final AzureImage image,
             final String storageAccountName,
             final String storageAccountType,
             final String virtualNetworkName,
@@ -235,9 +229,7 @@ public final class TemplateVerifier {
         Callable<String> callVerifyVirtualMachineImage = () -> verifyVirtualMachineImage(
                 location,
                 storageAccountName,
-                imageTopLevelType,
-                imageReferenceType,
-                builtInImage
+                image
         );
         verificationTaskList.add(callVerifyVirtualMachineImage);
 
@@ -337,21 +329,12 @@ public final class TemplateVerifier {
     public String verifyVirtualMachineImage(
             String locationLabel,
             String storageAccountName,
-            String imageTopLevelType,
-            AzureVMAgentTemplate.ImageReferenceTypeClass imageReference,
-            String builtInImage
+            AzureImage image
     ) {
-        if (imageTopLevelType == null || imageTopLevelType.equals(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            if (StringUtils.isNotBlank(builtInImage)) {
-                // As imageTopLevelType have to be null before save the template,
-                // so the verifyImageParameters always return success.
-                return Constants.OP_SUCCESS;
-            } else {
-                return Messages.Azure_GC_Template_BuiltIn_Not_Valid();
-            }
-        } else if ((imageReference.getType() == ImageReferenceType.UNKNOWN
-                && StringUtils.isNotBlank(imageReference.getUri()))
-                || imageReference.getType() == ImageReferenceType.CUSTOM) {
+        if (image instanceof BuiltInImage) {
+            // the plugin's own images, checked by verifyImageParameters
+            return Constants.OP_SUCCESS;
+        } else if (image instanceof VhdImage vhd) {
             try {
                 // Custom image verification.  We must verify that the VM image
                 // storage account is the same as the target storage account.
@@ -362,7 +345,7 @@ public final class TemplateVerifier {
                 // a URI
                 final URI u;
                 try {
-                    u = URI.create(imageReference.getUri());
+                    u = URI.create(vhd.getUri());
                 } catch (Exception e) {
                     return Messages.Azure_GC_Template_ImageURI_Not_Valid();
                 }
@@ -382,10 +365,10 @@ public final class TemplateVerifier {
                 LOGGER.log(Level.SEVERE, "Invalid virtual machine image", e);
                 return Messages.Azure_GC_Template_ImageURI_Not_Valid();
             }
-        } else if (imageReference.getType() == ImageReferenceType.CUSTOM_IMAGE) {
+        } else if (image instanceof ManagedImage managed) {
             // checkExistenceById would be better here but it returns HTTP 405
             try {
-                GenericResource r = azureClient.genericResources().getById(imageReference.getId());
+                GenericResource r = azureClient.genericResources().getById(managed.getId());
                 if (r == null) {
                     return Messages.Azure_GC_Template_ImageID_Not_Valid();
                 }
@@ -393,27 +376,27 @@ public final class TemplateVerifier {
             } catch (Exception e) {
                 return Messages.Azure_GC_Template_ImageID_Not_Valid();
             }
-        } else if (imageReference.getType() == ImageReferenceType.GALLERY) {
+        } else if (image instanceof GalleryImage gallery) {
             try {
                 AzureResourceManager client = AzureResourceManagerCache.get(azureCredentialsId,
-                        imageReference.getGallerySubscriptionId());
+                        gallery.getSubscriptionId());
                 if (client == null) {
                     return null;
                 }
-                if (Constants.VERSION_LATEST.equals(imageReference.getGalleryImageVersion())) {
+                if (Constants.VERSION_LATEST.equals(gallery.getVersion())) {
                     PagedIterable<GalleryImageVersion> galleryImageVersions = client.galleryImageVersions()
-                            .listByGalleryImage(imageReference.getGalleryResourceGroup(),
-                                    imageReference.getGalleryName(), imageReference.getGalleryImageDefinition());
+                            .listByGalleryImage(gallery.getResourceGroup(),
+                                    gallery.getGalleryName(), gallery.getDefinition());
                     if (!galleryImageVersions.iterator().hasNext()) {
                         return Messages.Azure_GC_Template_Gallery_Image_Not_Found();
                     }
                 } else {
                     GalleryImageVersion galleryImage = client.galleryImageVersions()
                             .getByGalleryImage(
-                                    imageReference.getGalleryResourceGroup(),
-                                    imageReference.getGalleryName(),
-                                    imageReference.getGalleryImageDefinition(),
-                                    imageReference.getGalleryImageVersion()
+                                    gallery.getResourceGroup(),
+                                    gallery.getGalleryName(),
+                                    gallery.getDefinition(),
+                                    gallery.getVersion()
                             );
                     if (galleryImage == null) {
                         return Messages.Azure_GC_Template_Gallery_Image_Not_Found();
@@ -425,32 +408,30 @@ public final class TemplateVerifier {
                 return Messages.Azure_GC_Template_Gallery_Image_Not_Found();
             }
             return Constants.OP_SUCCESS;
-        } else {
+        } else if (image instanceof MarketplaceImage marketplace) {
             try {
                 final String locationName = AzureUtil.getLocationNameByLabel(locationLabel);
                 PagedIterable<VirtualMachinePublisher> publishers =
                         azureClient.virtualMachineImages().publishers().listByRegion(locationName);
                 for (VirtualMachinePublisher publisher : publishers) {
-                    if (!publisher.name().equalsIgnoreCase(imageReference.getPublisher())) {
+                    if (!publisher.name().equalsIgnoreCase(marketplace.getPublisher())) {
                         continue;
                     }
                     for (VirtualMachineOffer offer : publisher.offers().list()) {
-                        if (!offer.name().equalsIgnoreCase(imageReference.getOffer())) {
+                        if (!offer.name().equalsIgnoreCase(marketplace.getOffer())) {
                             continue;
                         }
                         for (VirtualMachineSku sku : offer.skus().list()) {
-                            if (!sku.name().equalsIgnoreCase(imageReference.getSku())) {
+                            if (!sku.name().equalsIgnoreCase(marketplace.getSku())) {
                                 continue;
                             }
                             PagedIterable<VirtualMachineImage> images = sku.images().list();
-                            if ((imageReference.getVersion().equalsIgnoreCase("latest")
-                                    || StringUtils.isEmpty(imageReference.getVersion()))
+                            if (Constants.VERSION_LATEST.equalsIgnoreCase(marketplace.getVersion())
                                     && images.stream().iterator().hasNext()) {
-                                //the empty check is here to maintain backward compatibility
                                 return Constants.OP_SUCCESS;
                             }
                             for (VirtualMachineImage vmImage : images) {
-                                if (vmImage.version().equalsIgnoreCase(imageReference.getVersion())) {
+                                if (vmImage.version().equalsIgnoreCase(marketplace.getVersion())) {
                                     return Constants.OP_SUCCESS;
                                 }
                             }
@@ -466,6 +447,8 @@ public final class TemplateVerifier {
                 return Messages.Azure_GC_Template_ImageReference_Not_Valid(e.getMessage());
             }
         }
+        // an image of another plugin, which the plugin cannot check
+        return Constants.OP_SUCCESS;
     }
 
     public String verifyStorageAccountName(
@@ -564,51 +547,34 @@ public final class TemplateVerifier {
      * Verify the validity of the image parameters (does not verify actual
      * values).
      */
-    private static String verifyImageParameters(
-            String imageTopLevelType,
-            AzureVMAgentTemplate.ImageReferenceTypeClass imageReference,
-            String builtInImage,
-            String osType
-    ) {
-        if (imageTopLevelType == null || imageTopLevelType.equals(Constants.IMAGE_TOP_LEVEL_BASIC)) {
-            // As imageTopLevelType have to be null before save the template,
-            // so the verifyImageParameters always return success.
-            if (StringUtils.isNotBlank(builtInImage)) {
-                return Constants.OP_SUCCESS;
-            } else {
-                return Messages.Azure_GC_Template_BuiltIn_Not_Valid();
-            }
-        } else {
-            if ((imageReference.getType() == ImageReferenceType.UNKNOWN
-                    && (StringUtils.isNotBlank(imageReference.getUri()) && StringUtils.isNotBlank(osType)))
-                    || imageReference.getType() == ImageReferenceType.CUSTOM) {
-                // Check that the image string is a URI by attempting to create a URI
-                try {
-                    URI.create(imageReference.getUri());
-                } catch (Exception e) {
-                    return Messages.Azure_GC_Template_ImageURI_Not_Valid();
-                }
-                return Constants.OP_SUCCESS;
-            } else if (imageReference.getType() == ImageReferenceType.CUSTOM_IMAGE
-                    && StringUtils.isNotBlank(imageReference.getId())) {
-                return Constants.OP_SUCCESS;
-            } else if (imageReference.getType() == ImageReferenceType.REFERENCE
-                    && StringUtils.isNotBlank(imageReference.getPublisher())
-                    && StringUtils.isNotBlank(imageReference.getOffer())
-                    && StringUtils.isNotBlank(imageReference.getSku())
-                    && StringUtils.isNotBlank(imageReference.getVersion())) {
-                return Constants.OP_SUCCESS;
-            } else if (imageReference.getType() == ImageReferenceType.GALLERY
-                    && StringUtils.isNotBlank(imageReference.getGalleryName())
-                    && StringUtils.isNotBlank(imageReference.getGalleryImageDefinition())
-                    && StringUtils.isNotBlank(imageReference.getGalleryImageVersion())
-                    && StringUtils.isNotBlank(imageReference.getGalleryResourceGroup())) {
-                return Constants.OP_SUCCESS;
-            } else {
-                return Messages.Azure_GC_Template_ImageReference_Not_Valid(
-                        "Image parameters should not be blank.");
-            }
+    private static String verifyImageParameters(AzureImage image) {
+        if (image instanceof BuiltInImage builtIn) {
+            return BuiltInImages.PROPERTIES.containsKey(builtIn.getName())
+                    ? Constants.OP_SUCCESS : Messages.Azure_GC_Template_BuiltIn_Not_Valid();
         }
+        if (image instanceof VhdImage vhd) {
+            // Check that the image string is a URI by attempting to create a URI
+            try {
+                URI.create(vhd.getUri());
+            } catch (Exception e) {
+                return Messages.Azure_GC_Template_ImageURI_Not_Valid();
+            }
+            return Constants.OP_SUCCESS;
+        }
+        boolean complete;
+        if (image instanceof ManagedImage managed) {
+            complete = StringUtils.isNotBlank(managed.getId());
+        } else if (image instanceof MarketplaceImage marketplace) {
+            complete = StringUtils.isNoneBlank(marketplace.getPublisher(), marketplace.getOffer(),
+                    marketplace.getSku());
+        } else if (image instanceof GalleryImage gallery) {
+            complete = StringUtils.isNoneBlank(gallery.getGalleryName(), gallery.getDefinition(),
+                    gallery.getResourceGroup());
+        } else {
+            complete = image != null;
+        }
+        return complete ? Constants.OP_SUCCESS
+                : Messages.Azure_GC_Template_ImageReference_Not_Valid("Image parameters should not be blank.");
     }
 
     public String verifyNSG(
