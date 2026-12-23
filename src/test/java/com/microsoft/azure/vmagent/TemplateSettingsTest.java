@@ -9,7 +9,9 @@ import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
+import com.microsoft.azure.vmagent.osdisk.OSDisk;
 import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
@@ -89,6 +91,28 @@ class TemplateSettingsTest {
 
         // shown in the form, so that renaming the template keeps the account
         assertThat(template.getStorageAccount(), is(new NewStorageAccount(generated)));
+    }
+
+    @Test
+    void theBuilderKeepsTheSizeOfAnEphemeralDisk(JenkinsRule j) {
+        EphemeralOSDisk disk = new EphemeralOSDisk();
+        disk.setPlacement("NvmeDisk");
+        disk.setSize(40);
+        assertThat(new AzureVMTemplateBuilder().withEphemeralOSDisk(disk).build().getOsDisk(), is(disk));
+        // unless another size is given
+        assertThat(new AzureVMTemplateBuilder().withEphemeralOSDisk(disk).withOsDiskSize(64).build().getOsDiskSize(),
+                is(64));
+    }
+
+    @Test
+    void templatesThatShareAnEphemeralDiskKeepTheirOwnSize(JenkinsRule j) {
+        EphemeralOSDisk shared = new EphemeralOSDisk();
+        shared.setPlacement("NvmeDisk");
+        OSDisk first = OSDisk.of(shared, 40, null);
+        OSDisk second = OSDisk.of(shared, 64, null);
+        assertThat(first.getSize(), is(40));
+        assertThat(second.getSize(), is(64));
+        assertThat(((EphemeralOSDisk) first).getPlacement(), is("NvmeDisk"));
     }
 
     @Test

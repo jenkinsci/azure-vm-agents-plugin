@@ -230,6 +230,11 @@ RETENTION_SYMBOLS = {
 
 
 OS_DISK_SETTINGS = ["ephemeralOSDisk", "osDiskSize", "osDiskStorageAccountType"]
+# the spellings of a boolean JCasC reads (YAML 1.1), and blank, which leaves the setting out
+YAML_BOOLEANS = {
+    "true": True, "yes": True, "y": True, "on": True,
+    "false": False, "no": False, "n": False, "off": False, "": False,
+}
 
 
 def uses_variable(mapping, keys):
@@ -378,13 +383,14 @@ def migrate_os_disk(template, new_map, name, log):
         settings = new_map()
         settings.update(ephemeral)
         kind = "ephemeral"
-    elif "${" in str(ephemeral):
-        log(f"{name}: ephemeralOSDisk uses a variable, left unchanged: use osDisk: ephemeral for an ephemeral OS disk, "
-            f"or osDisk: managed")
-        return False
-    else:
+    elif ephemeral is None or str(ephemeral).strip().lower() in YAML_BOOLEANS:
         settings = new_map()
-        kind = "ephemeral" if str(ephemeral).strip().lower() == "true" else "managed"
+        kind = "ephemeral" if ephemeral is not None and YAML_BOOLEANS[str(ephemeral).strip().lower()] else "managed"
+    else:
+        # a variable, or a value JCasC would refuse
+        log(f"{name}: ephemeralOSDisk is {ephemeral!r}, left unchanged: use osDisk: ephemeral for an ephemeral "
+            f"OS disk, or osDisk: managed")
+        return False
     disk_type = template.get("osDiskStorageAccountType")
     if not is_blank(disk_type):
         if kind == "managed":

@@ -216,12 +216,9 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
     }
 
     private OSDisk osDisk() {
-        EphemeralOSDisk ephemeral = null;
-        if (fluent.getEphemeralOSDisk() != null) {
-            // a copy, as the size is set on it
-            ephemeral = new EphemeralOSDisk();
-            ephemeral.setPlacement(fluent.getEphemeralOSDisk().getPlacement());
-        }
-        return OSDisk.of(ephemeral, fluent.getOsDiskSize(), fluent.getOSDiskStorageAccountType());
+        EphemeralOSDisk ephemeral = fluent.getEphemeralOSDisk();
+        // the size of the OS disk, or of the ephemeral disk given
+        int size = fluent.getOsDiskSize() > 0 || ephemeral == null ? fluent.getOsDiskSize() : ephemeral.getSize();
+        return OSDisk.of(ephemeral, size, fluent.getOSDiskStorageAccountType());
     }
 }

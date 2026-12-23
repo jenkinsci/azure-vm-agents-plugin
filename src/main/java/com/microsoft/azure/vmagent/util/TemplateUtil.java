@@ -84,16 +84,16 @@ public final class TemplateUtil {
                 && dataDisks(deployedWith).equals(dataDisks(template))
                 && StringUtils.equalsIgnoreCase(Util.fixEmptyAndTrim(encryptionSet),
                         Util.fixEmptyAndTrim(template.getDiskEncryptionSetId()))
-                // which decide how its OS disk is encrypted, and which starting it doesn't change
+                // which decide how its OS disk is encrypted, and which starting it doesn't change, like the disk itself
                 && (deployedWith != null && deployedWith.isEncryptionAtHost()) == template.isEncryptionAtHost()
-                && (deployedWith != null && deployedWith.hasEphemeralOSDisk()) == template.hasEphemeralOSDisk()
+                && osDisk(deployedWith).equals(osDisk(template))
                 // a VM that isn't confidential, or is less so, is not one of a template's confidential VMs
                 && Objects.equals(confidential, template.getConfidentialVM());
     }
 
     /** A managed disk with the default settings when the template has none. */
-    private static OSDisk osDisk(AzureVMAgentTemplate template) {
-        return Objects.requireNonNullElseGet(template.getOsDisk(), ManagedOSDisk::new);
+    private static OSDisk osDisk(@CheckForNull AzureVMAgentTemplate template) {
+        return template == null || template.getOsDisk() == null ? new ManagedOSDisk() : template.getOsDisk();
     }
 
     private static List<DataDisk> dataDisks(@CheckForNull AzureVMAgentTemplate template) {

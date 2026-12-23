@@ -13,6 +13,8 @@ import com.microsoft.azure.vmagent.image.GalleryImage;
 import com.microsoft.azure.vmagent.image.MarketplaceImage;
 import com.microsoft.azure.vmagent.initscript.InlineInitScript;
 import com.microsoft.azure.vmagent.initscript.UrlInitScript;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
+import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -84,6 +86,25 @@ class TemplateUtilTest {
         template.setDataDisks(null);
         assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
         deployedWith.setDataDisks(List.of());
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+    }
+
+    @Test
+    void aStoppedVMCantBeStartedAgainForATemplateWithAnotherOSDisk(@SuppressWarnings("unused") JenkinsRule j) {
+        AzureVMAgentTemplate deployedWith = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        AzureVMAgentTemplate template = template(new BuiltInImage(Constants.UBUNTU_2404_LTS));
+        // a managed disk with the default settings is the same as none
+        template.setOsDisk(new ManagedOSDisk());
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
+
+        // starting it again wouldn't change its disk
+        ManagedOSDisk premium = new ManagedOSDisk();
+        premium.setStorageAccountType("Premium_LRS");
+        template.setOsDisk(premium);
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
+        template.setOsDisk(new EphemeralOSDisk());
+        assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(false));
+        deployedWith.setOsDisk(new EphemeralOSDisk());
         assertThat(TemplateUtil.canStartAgainFor(deployedWith, template), is(true));
     }
 

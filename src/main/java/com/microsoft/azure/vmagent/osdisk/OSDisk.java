@@ -43,8 +43,11 @@ public abstract class OSDisk extends AbstractDescribableImpl<OSDisk> implements 
                             @CheckForNull String storageAccountType) {
         OSDisk disk;
         if (ephemeral != null) {
-            // an ephemeral disk is on the VM host, and has no storage account type of its own
-            disk = ephemeral;
+            // an ephemeral disk is on the VM host, and has no storage account type of its own; a copy, as templates
+            // saved by the builder can share one
+            EphemeralOSDisk copy = new EphemeralOSDisk();
+            copy.setPlacement(ephemeral.getPlacement());
+            disk = copy;
         } else if (size > 0 || Util.fixEmptyAndTrim(storageAccountType) != null) {
             ManagedOSDisk managed = new ManagedOSDisk();
             managed.setStorageAccountType(storageAccountType);
