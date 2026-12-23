@@ -114,7 +114,11 @@ class ScaleSetProvisioner {
                             template.isKeepFailedDeployments())),
                     instances -> {
                         found.addAll(instances);
-                        registry.register(cloud.getCloudName(), template.getTemplateName(), instances);
+                        if (pending.isEmpty()) {
+                            registry.register(cloud.getCloudName(), template.getTemplateName(), instances);
+                        } else {
+                            registry.register(pending.get(0), instances);
+                        }
                     });
             pending.forEach(registry::finish);
         } catch (AzureCloudException e) {

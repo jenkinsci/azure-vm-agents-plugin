@@ -129,14 +129,19 @@ class ScaleSetInstanceRegistryTest {
                                                                                               @TempDir File dir) {
         File file = new File(dir, "instances.xml");
         ScaleSetInstanceRegistry registry = new ScaleSetInstanceRegistry(file);
-        registry.startScaleOut("azure", "linux", "vmss-rg", "agents", "set-1", Set.of(), true);
-        registry.register("azure", "linux", List.of(FIRST));
+        ScaleSetInstanceRegistry.PendingScaleOut scaleOut = registry.startScaleOut("azure", "linux", "vmss-rg",
+                "agents", "set-1", Set.of(), true);
+        registry.register(scaleOut, List.of(FIRST));
+        // a later scale out, which finished
+        registry.register("azure", "linux", List.of(SECOND));
 
         ScaleSetInstanceRegistry restarted = new ScaleSetInstanceRegistry(file);
-        restarted.resolve(restarted.getAbandonedScaleOuts().get(0), List.of(FIRST));
+        restarted.resolve(restarted.getAbandonedScaleOuts().get(0), List.of(FIRST, SECOND));
 
-        assertThat(restarted.getEntries().size(), is(1));
+        assertThat(restarted.getEntries().size(), is(2));
         assertThat(restarted.getEntries().get(0).isKept(), is(true));
+        // only this scale out's instances are kept
+        assertThat(restarted.getEntries().get(1).isKept(), is(false));
     }
 
     @Test

@@ -163,6 +163,22 @@ public abstract class AzureVMCloudBaseRetentionStrategy extends RetentionStrateg
                 && !agent.isRetired() && agent.getCleanUpAction() != CleanUpAction.DELETE;
     }
 
+    /**
+     * Takes an idle retired agent offline, for the clean up to delete: it takes no more builds, and one that
+     * connected again after a restart retired it would otherwise stay online, also when idle agents are kept.
+     *
+     * @return whether it was taken offline
+     */
+    static boolean takeOfflineIfRetired(AzureVMComputer computer) {
+        AzureVMAgent agent = computer.getNode();
+        if (agent == null || !agent.isRetired() || !computer.isIdle() || !computer.isOnline()) {
+            return false;
+        }
+        LOGGER.log(Level.INFO, "Agent {0} is retired, taking it offline to be deleted", computer.getName());
+        computer.setTemporaryOfflineCause(new OfflineCause.IdleOfflineCause());
+        return true;
+    }
+
     public void resetShutdownVMStatus(final AzureVMAgent agent) {
         Computer computer = Jenkins.get().toComputer();
         if (computer != null

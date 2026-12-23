@@ -125,4 +125,22 @@ class MaxAgeTest {
 
         verify(computer).setTemporaryOfflineCause(any(OfflineCause.IdleOfflineCause.class));
     }
+
+    @Test
+    void anIdleRetiredAgentIsTakenOfflineForTheCleanUpByTheOtherStrategiesToo() {
+        AzureVMComputer once = busyComputer(2);
+        when(once.isIdle()).thenReturn(true);
+        when(once.isOnline()).thenReturn(true);
+        when(once.getNode().isRetired()).thenReturn(true);
+        AzureVMComputer pool = busyComputer(2);
+        when(pool.isIdle()).thenReturn(true);
+        when(pool.isOnline()).thenReturn(true);
+        when(pool.getNode().isRetired()).thenReturn(true);
+
+        new AzureVMCloudOnceRetentionStrategy().check(once);
+        new AzureVMCloudPoolRetentionStrategy(0, 1).check(pool);
+
+        verify(once).setTemporaryOfflineCause(any(OfflineCause.IdleOfflineCause.class));
+        verify(pool).setTemporaryOfflineCause(any(OfflineCause.IdleOfflineCause.class));
+    }
 }

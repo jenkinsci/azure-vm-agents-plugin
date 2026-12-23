@@ -90,6 +90,21 @@ public final class ScaleSetInstanceRegistry {
     }
 
     /**
+     * Records the instances a running scale out added, as its own, so that if Jenkins stops before it finishes its
+     * instances are kept as those it finds afterwards are.
+     */
+    public synchronized void register(PendingScaleOut scaleOut, Collection<ScaleSetInstance> added) {
+        long now = System.currentTimeMillis();
+        for (ScaleSetInstance scaleSetInstance : added) {
+            entries.removeIf(entry -> entry.instance.equals(scaleSetInstance));
+            Entry entry = new Entry(scaleOut.cloudName, scaleOut.templateName, scaleSetInstance, now);
+            entry.scaleOutStarted = scaleOut.started;
+            entries.add(entry);
+        }
+        save();
+    }
+
+    /**
      * Records that a scale out is starting, before the capacity of the scale set changes, so that the instances it
      * adds can be found and deleted even if Jenkins stops before they are known.
      *
@@ -152,8 +167,9 @@ public final class ScaleSetInstanceRegistry {
                         scaleOut.started);
                 entry.kept = scaleOut.keep;
                 entries.add(entry);
-            } else if (scaleOut.keep) {
-                // registered before Jenkins stopped, but not yet kept as an instance of a failed scale out
+            } else if (scaleOut.keep && registered.scaleOutStarted == scaleOut.started) {
+                // registered by this scale out before Jenkins stopped, but not yet kept as an instance of a failed
+                // one; not one a later scale out added
                 registered.kept = true;
             }
         }
@@ -314,6 +330,8 @@ public final class ScaleSetInstanceRegistry {
         private final ScaleSetInstance instance;
         private final long created;
         private boolean kept;
+        /** When the scale out that registered it while running started; 0 for one registered otherwise. */
+        private long scaleOutStarted;
         /** Whether it was seen with an agent. */
         private boolean hadAgent;
         /** Since when it has had no agent after having one, in milliseconds since the epoch; 0 while it has one. */
