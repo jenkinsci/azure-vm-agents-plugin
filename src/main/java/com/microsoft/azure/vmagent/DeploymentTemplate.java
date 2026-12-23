@@ -13,6 +13,7 @@ import com.microsoft.azure.vmagent.availability.AvailabilityZone;
 import com.microsoft.azure.vmagent.availability.AzureAvailabilityType;
 import com.microsoft.azure.vmagent.availability.VirtualMachineScaleSet;
 import com.microsoft.azure.vmagent.exceptions.AzureCloudException;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
 import com.microsoft.azure.vmagent.util.Constants;
 import com.microsoft.azure.vmagent.util.InitScriptFetcher;
 import edu.umd.cs.findbugs.annotations.CheckForNull;

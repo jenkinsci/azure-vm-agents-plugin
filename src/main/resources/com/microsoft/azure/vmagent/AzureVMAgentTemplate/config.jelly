@@ -127,19 +127,10 @@
     <f:dropdownDescriptorSelector title="${%Storage_Account_Name}" field="storageAccount"
                                   default="${descriptor.defaultStorageAccount}"/>
 
-    <f:entry title="${%OS_Disk_Type}" field="osDiskStorageAccountType"
-             description="${%OS_Disk_Type_description}">
-      <f:select/>
-    </f:entry>
+    <f:dropdownDescriptorSelector title="${%OS_Disk}" field="osDisk" default="${descriptor.defaultOsDisk}"/>
 
     <f:entry title="${%Disk_Encryption_Set}" field="diskEncryptionSetId">
       <f:textbox placeholder="/subscriptions/…/resourceGroups/…/providers/Microsoft.Compute/diskEncryptionSets/…"/>
-    </f:entry>
-
-    <f:optionalProperty title="${%Use_Ephemeral_OS_Disk}" field="ephemeralOSDisk"/>
-
-    <f:entry title="${%OS_Disk_Size}" field="osDiskSize" help="/plugin/azure-vm-agents/help-osDiskSize.html">
-      <f:textbox/>
     </f:entry>
 
     <f:entry title="${%Data_Disks}" field="dataDisks">

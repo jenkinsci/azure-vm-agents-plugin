@@ -9,6 +9,7 @@ import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
 import com.microsoft.azure.vmagent.resources.ExistingResourceGroup;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewResourceGroup;
@@ -97,7 +98,9 @@ class TemplateSettingsTest {
         assertThat(template.getOsDiskStorageAccountType(), nullValue());
         assertThat(template.getEffectiveOsDiskStorageAccountType(), is("Premium_LRS"));
 
-        template.setOsDiskStorageAccountType("Standard_LRS");
+        ManagedOSDisk osDisk = new ManagedOSDisk();
+        osDisk.setStorageAccountType("Standard_LRS");
+        template.setOsDisk(osDisk);
         assertThat(template.getOsDiskStorageAccountType(), is("Standard_LRS"));
         assertThat(template.getEffectiveOsDiskStorageAccountType(), is("Standard_LRS"));
     }

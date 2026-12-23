@@ -10,6 +10,7 @@ import com.microsoft.azure.vmagent.image.GalleryImage;
 import com.microsoft.azure.vmagent.initscript.UrlInitScript;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
 import hudson.model.Node;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.ConfiguratorRegistry;
@@ -124,7 +125,7 @@ class AdvancedConfigAsCodeTest {
 
         assertThat(template.getStorageAccountNameReferenceType(), is("new"));
         assertThat(template.getStorageAccountType(), is("Premium_LRS"));
-        assertThat(template.getOsDiskStorageAccountType(), is("Standard_LRS"));
+        assertThat(template.getOsDiskStorageAccountType(), nullValue());
         assertThat(template.getEphemeralOSDisk().getPlacement(), is("NvmeDisk"));
         assertThat(template.getConfidentialVM().getSecurityEncryptionType(), is("VMGuestStateOnly"));
         assertThat(template.isTrustedLaunch(), is(false));
@@ -159,6 +160,9 @@ class AdvancedConfigAsCodeTest {
         assertThat(template.isEnableMSI(), is(true));
         assertThat(template.getJvmOptions(), nullValue());
         assertThat(template.getDoNotUseMachineIfInitFails(), is(true));
+        ManagedOSDisk osDisk = new ManagedOSDisk();
+        osDisk.setSize(40);
+        assertThat(template.getOsDisk(), is(osDisk));
     }
 
     @Test

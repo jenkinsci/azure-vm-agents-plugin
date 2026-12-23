@@ -48,7 +48,9 @@ jenkins:
                 name: "agent-storage"
             noOfParallelJobs: 1
             nsgName: "an-nsg"
-            osDiskSize: 40
+            osDisk:
+              managed:
+                size: 40
             retentionStrategy:
               idle:
                 idleTerminationMinutes: 40

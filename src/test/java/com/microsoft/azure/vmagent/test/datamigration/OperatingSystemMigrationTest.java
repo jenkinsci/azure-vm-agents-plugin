@@ -11,6 +11,8 @@ import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
+import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
 import com.microsoft.azure.vmagent.util.TemplateUtil;
 import hudson.model.Items;
 import java.nio.charset.StandardCharsets;
@@ -122,8 +124,8 @@ class OperatingSystemMigrationTest {
     void customLinuxImage(JenkinsRule j) {
         AzureVMAgentTemplate template = templates(j).get("advanced-linux");
         // the ephemeral OS disk flag became the ephemeral OS disk's settings
-        assertThat(template.getEphemeralOSDisk(), is(new com.microsoft.azure.vmagent.EphemeralOSDisk()));
-        assertThat(templates(j).get("basic-linux").hasEphemeralOSDisk(), is(false));
+        assertThat(template.getOsDisk(), is(new EphemeralOSDisk()));
+        assertThat(templates(j).get("basic-linux").getOsDisk(), nullValue());
 
         assertThat(template.getOsType(), is("Linux"));
         LinuxOSConfiguration linux = (LinuxOSConfiguration) template.getOperatingSystem();
@@ -138,6 +140,22 @@ class OperatingSystemMigrationTest {
 
     @Test
     @LocalData
+    void theOSDiskSettingsMoveToTheOSDisk(JenkinsRule j) {
+        // as saved by 1150: the ephemeral OS disk's settings, and the size next to them
+        EphemeralOSDisk ephemeral = new EphemeralOSDisk();
+        ephemeral.setPlacement("NvmeDisk");
+        ephemeral.setSize(40);
+        assertThat(templates(j).get("basic-windows").getOsDisk(), is(ephemeral));
+
+        ManagedOSDisk managed = new ManagedOSDisk();
+        managed.setStorageAccountType("Premium_LRS");
+        managed.setSize(50);
+        assertThat(templates(j).get("advanced-windows").getOsDisk(), is(managed));
+        assertThat(templates(j).get("advanced-windows").getEffectiveOsDiskStorageAccountType(), is("Premium_LRS"));
+    }
+
+    @Test
+    @LocalData
     void migratedConfigurationIsSavedInTheNewFormat(JenkinsRule j) throws Exception {
         j.jenkins.save();
         String xml = Files.readString(j.jenkins.getRootDir().toPath().resolve("config.xml"), StandardCharsets.UTF_8);
@@ -146,7 +164,9 @@ class OperatingSystemMigrationTest {
         assertThat(xml, containsString("com.microsoft.azure.vmagent.os.WindowsOSConfiguration"));
         assertThat(xml, not(containsString("<osType>")));
         assertThat(xml, not(containsString("<ephemeralOSDisk>")));
-        assertThat(xml, containsString("<ephemeralOS/>"));
+        assertThat(xml, not(containsString("<ephemeralOS")));
+        assertThat(xml, not(containsString("<osDiskSize>")));
+        assertThat(xml, containsString("<osDisk class=\"com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk\">"));
         assertThat(xml, not(containsString("<disableWindowsUpdates>true</disableWindowsUpdates>\n          <autoLogon>")));
 
         // loading the migrated configuration again does not migrate it a second time

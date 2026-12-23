@@ -1,14 +1,13 @@
-package com.microsoft.azure.vmagent;
+package com.microsoft.azure.vmagent.osdisk;
 
+import com.microsoft.azure.vmagent.Messages;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
-import hudson.model.Descriptor;
 import hudson.util.ListBoxModel;
 import java.io.Serial;
-import java.io.Serializable;
 import java.util.Objects;
+import org.jenkinsci.Symbol;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.verb.POST;
@@ -16,7 +15,7 @@ import org.kohsuke.stapler.verb.POST;
 /**
  * An OS disk on the VM host instead of a managed disk: faster and free, but lost when the VM is stopped.
  */
-public class EphemeralOSDisk extends AbstractDescribableImpl<EphemeralOSDisk> implements Serializable {
+public class EphemeralOSDisk extends OSDisk {
 
     @Serial
     private static final long serialVersionUID = 1L;
@@ -42,16 +41,23 @@ public class EphemeralOSDisk extends AbstractDescribableImpl<EphemeralOSDisk> im
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof EphemeralOSDisk other && Objects.equals(placement, other.placement);
+        return o instanceof EphemeralOSDisk other && getSize() == other.getSize()
+                && Objects.equals(placement, other.placement);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hashCode(placement);
+        return Objects.hash(getSize(), placement);
     }
 
-    @Extension
-    public static class DescriptorImpl extends Descriptor<EphemeralOSDisk> {
+    @Extension(ordinal = OSDisk.ORDER_EPHEMERAL)
+    @Symbol("ephemeral")
+    public static class DescriptorImpl extends OSDiskDescriptor {
+
+        @Override
+        public String getDisplayName() {
+            return Messages.OS_Disk_Ephemeral();
+        }
 
         @POST
         @SuppressWarnings("lgtm[jenkins/no-permission-check]") // a fixed list

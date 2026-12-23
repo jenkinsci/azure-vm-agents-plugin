@@ -17,7 +17,6 @@ package com.microsoft.azure.vmagent;
 
 import com.azure.core.http.rest.PagedIterable;
 import com.azure.resourcemanager.AzureResourceManager;
-import com.azure.resourcemanager.compute.models.DiskSkuTypes;
 import com.azure.resourcemanager.network.models.NetworkSecurityGroup;
 import com.azure.resourcemanager.storage.models.SkuName;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
@@ -45,6 +44,9 @@ import com.microsoft.azure.vmagent.os.AzureOSConfiguration;
 import com.microsoft.azure.vmagent.os.DomainJoin;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
+import com.microsoft.azure.vmagent.osdisk.ManagedOSDisk;
+import com.microsoft.azure.vmagent.osdisk.OSDisk;
 import com.microsoft.azure.vmagent.resources.AzureStorageAccount;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewStorageAccount;
@@ -82,6 +84,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.logging.Level;
@@ -256,12 +259,18 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     @SuppressWarnings("unused")
     private transient String diskType;
 
-    /** Read from configurations from before the ephemeral OS disk had settings, and moved to ephemeralOS. */
+    /** Read from configurations from before the OS disk had settings of its own, and moved to osDisk. */
     @Deprecated
-    private Boolean ephemeralOSDisk;
+    private transient Boolean ephemeralOSDisk;
+    @Deprecated
+    private transient EphemeralOSDisk ephemeralOS;
+    @Deprecated
+    private transient int osDiskSize;
+    @Deprecated
+    private transient String osDiskStorageAccountType;
 
-    /** The ephemeral OS disk; null for a managed OS disk. */
-    private EphemeralOSDisk ephemeralOS;
+    /** The OS disk; null for a managed disk with the default settings. */
+    private OSDisk osDisk;
 
     /**
      * The resource ID of the disk encryption set that encrypts the disks with a customer-managed key; null for
@@ -271,12 +280,9 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     private boolean encryptionAtHost;
 
-    private int osDiskSize;
-
     private String newStorageAccountName;
     private String existingStorageAccountName;
     private String storageAccountType;
-    private String osDiskStorageAccountType;
     private List<DataDisk> dataDisks;
 
     private int noOfParallelJobs;
@@ -937,11 +943,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             setInitScript(new InlineInitScript(initScript));
             initScript = null;
         }
-        if (ephemeralOSDisk != null) {
-            if (ephemeralOSDisk && ephemeralOS == null) {
-                ephemeralOS = new EphemeralOSDisk();
-            }
-            ephemeralOSDisk = null;
+        if (osDisk == null) {
+            boolean ephemeral = ephemeralOS != null || Boolean.TRUE.equals(ephemeralOSDisk);
+            osDisk = OSDisk.of(ephemeral ? Objects.requireNonNullElseGet(ephemeralOS, EphemeralOSDisk::new) : null,
+                    osDiskSize, osDiskStorageAccountType);
         }
         templateProvisionStrategy = new ProvisionStrategy();
 
@@ -1100,21 +1105,34 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         return StringUtils.isBlank(storageAccountType) ? SkuName.STANDARD_LRS.toString() : storageAccountType;
     }
 
-    /**
-     * @return the configured OS disk type, null to use the storage account type, see
-     *         {@link #getEffectiveOsDiskStorageAccountType()}
-     */
-    public String getOsDiskStorageAccountType() {
-        return Util.fixEmptyAndTrim(osDiskStorageAccountType);
-    }
-
-    public String getEffectiveOsDiskStorageAccountType() {
-        return StringUtils.defaultIfBlank(osDiskStorageAccountType, getStorageAccountType());
+    @CheckForNull
+    public OSDisk getOsDisk() {
+        return osDisk;
     }
 
     @DataBoundSetter
-    public void setOsDiskStorageAccountType(String osDiskStorageAccountType) {
-        this.osDiskStorageAccountType = osDiskStorageAccountType;
+    public void setOsDisk(OSDisk osDisk) {
+        this.osDisk = osDisk;
+    }
+
+    /**
+     * @return the type of a managed OS disk, null to use the storage account type, see
+     *         {@link #getEffectiveOsDiskStorageAccountType()}
+     */
+    @CheckForNull
+    public String getOsDiskStorageAccountType() {
+        return osDisk instanceof ManagedOSDisk managed ? managed.getStorageAccountType() : null;
+    }
+
+    public String getEffectiveOsDiskStorageAccountType() {
+        return StringUtils.defaultIfBlank(getOsDiskStorageAccountType(), getStorageAccountType());
+    }
+
+    /**
+     * @return the size of the OS disk in GB, 0 for the image's size
+     */
+    public int getOsDiskSize() {
+        return osDisk == null ? 0 : osDisk.getSize();
     }
 
     public List<DataDisk> getDataDisks() {
@@ -1143,17 +1161,12 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
      * @return whether the OS disk is ephemeral
      */
     public boolean hasEphemeralOSDisk() {
-        return ephemeralOS != null;
+        return osDisk instanceof EphemeralOSDisk;
     }
 
     @CheckForNull
     public EphemeralOSDisk getEphemeralOSDisk() {
-        return ephemeralOS;
-    }
-
-    @DataBoundSetter
-    public void setEphemeralOSDisk(EphemeralOSDisk ephemeralOSDisk) {
-        this.ephemeralOS = ephemeralOSDisk;
+        return osDisk instanceof EphemeralOSDisk ephemeral ? ephemeral : null;
     }
 
     @CheckForNull
@@ -1187,15 +1200,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     public boolean isAutoLogonEnabled() {
         return getAutoLogon() != null;
-    }
-
-    @DataBoundSetter
-    public void setOsDiskSize(int osDiskSize) {
-        this.osDiskSize = osDiskSize;
-    }
-
-    public int getOsDiskSize() {
-        return osDiskSize;
     }
 
     public String getStorageAccountNameReferenceType() {
@@ -1961,6 +1965,10 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             return new NewStorageAccount(null);
         }
 
+        public OSDisk getDefaultOsDisk() {
+            return new ManagedOSDisk();
+        }
+
         public AzureComputerLauncher getDefaultComputerLauncher() {
             return new AzureSSHLauncher();
         }
@@ -1976,17 +1984,6 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
             if (virtualMachineSize.matches(".*_[a-zA-Z]([0-9]+[aAMm]?[Ss]|[Ss][0-9]+).*")) {
                 model.add(SkuName.PREMIUM_LRS.toString());
             }
-            return model;
-        }
-
-        @POST
-        public ListBoxModel doFillOsDiskStorageAccountTypeItems() {
-            ListBoxModel model = new ListBoxModel();
-            model.add("--- Select Storage Account Type ---", "");
-
-            model.add(DiskSkuTypes.STANDARD_LRS.toString());
-            model.add(DiskSkuTypes.STANDARD_SSD_LRS.toString());
-            model.add(DiskSkuTypes.PREMIUM_LRS.toString());
             return model;
         }
 

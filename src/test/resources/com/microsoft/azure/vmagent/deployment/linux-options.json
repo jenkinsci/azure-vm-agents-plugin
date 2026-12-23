@@ -196,7 +196,7 @@
       "imageVersion" : "latest",
       "jenkinsTag" : "ManagedByAzureVMAgents",
       "location" : "uksouth",
-      "osDiskStorageAccountType" : "Premium_LRS",
+      "osDiskStorageAccountType" : "Standard_LRS",
       "resourceTag" : "<deployment tag>",
       "subnetName" : "jenkinsarm-snet",
       "subnetRef" : "[concat(variables('vnetID'),'/subnets/',variables('subnetName'))]",

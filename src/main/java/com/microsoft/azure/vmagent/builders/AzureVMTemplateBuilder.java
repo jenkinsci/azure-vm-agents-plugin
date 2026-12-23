@@ -11,6 +11,8 @@ import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.os.AzureOSConfiguration;
 import com.microsoft.azure.vmagent.os.LinuxOSConfiguration;
 import com.microsoft.azure.vmagent.os.WindowsOSConfiguration;
+import com.microsoft.azure.vmagent.osdisk.EphemeralOSDisk;
+import com.microsoft.azure.vmagent.osdisk.OSDisk;
 import com.microsoft.azure.vmagent.resources.ExistingStorageAccount;
 import com.microsoft.azure.vmagent.resources.NewStorageAccount;
 import com.microsoft.azure.vmagent.util.Constants;
@@ -141,9 +143,7 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         azureVMAgentTemplate.setDoNotUseMachineIfInitFails(advanced.isDoNotUseMachineIfInitFails());
         azureVMAgentTemplate.setOperatingSystem(mergeOperatingSystem(buildOperatingSystem()));
         azureVMAgentTemplate.setShutdownOnIdle(fluent.isShutdownOnIdle());
-        azureVMAgentTemplate.setEphemeralOSDisk(fluent.getEphemeralOSDisk());
-        azureVMAgentTemplate.setOsDiskSize(fluent.getOsDiskSize());
-        azureVMAgentTemplate.setOsDiskStorageAccountType(fluent.getOSDiskStorageAccountType());
+        azureVMAgentTemplate.setOsDisk(osDisk());
         azureVMAgentTemplate.setTemplateDisabled(fluent.getAdvancedImage().isTemplateDisabled());
         azureVMAgentTemplate.setUsePrivateIP(fluent.getAdvancedImage().isUsePrivateIP());
         azureVMAgentTemplate.setEnableMSI(fluent.getAdvancedImage().isEnableMSI());
@@ -213,5 +213,15 @@ public class AzureVMTemplateBuilder extends AzureVMTemplateFluent<AzureVMTemplat
         LinuxOSConfiguration linux = new LinuxOSConfiguration();
         linux.setExecuteInitScriptAsRoot(fluent.getAdvancedImage().isExecuteInitScriptAsRoot());
         return linux;
+    }
+
+    private OSDisk osDisk() {
+        EphemeralOSDisk ephemeral = null;
+        if (fluent.getEphemeralOSDisk() != null) {
+            // a copy, as the size is set on it
+            ephemeral = new EphemeralOSDisk();
+            ephemeral.setPlacement(fluent.getEphemeralOSDisk().getPlacement());
+        }
+        return OSDisk.of(ephemeral, fluent.getOsDiskSize(), fluent.getOSDiskStorageAccountType());
     }
 }
