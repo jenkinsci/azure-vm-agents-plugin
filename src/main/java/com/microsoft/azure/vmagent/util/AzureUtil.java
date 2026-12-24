@@ -482,7 +482,7 @@ public final class AzureUtil {
         }
 
         /**
-         *  Expects a string in this format: "<id>/<timestamp>" or "<jenkinsURL>|<timestamp>".
+         *  Expects a string in this format: {@code <id>/<timestamp>} or {@code <jenkinsURL>|<timestamp>}.
          *  If id is omitted, it will be replaced with an empty string.
          *  If the timestamp is omitted or invalid, it will be replaced with 0.
          */

@@ -1158,7 +1158,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
     }
 
     /**
-     * Is the template set up and verified?
+     * Whether the template is set up and verified.
      *
      * @return True if the template is set up and verified, false otherwise.
      */

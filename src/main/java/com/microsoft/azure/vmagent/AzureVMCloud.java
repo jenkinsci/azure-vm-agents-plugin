@@ -482,7 +482,7 @@ public class AzureVMCloud extends Cloud {
     }
 
     /**
-     * Is the configuration set up and verified?
+     * Whether the configuration is set up and verified.
      *
      * @return True if the configuration set up and verified, false otherwise.
      */

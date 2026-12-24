@@ -47,6 +47,12 @@
         <property name="message" value="Line has trailing spaces."/>
     </module>
 
+    <!-- Like JavadocStyle, allow a Javadoc that has only block tags, such as @param and @return. -->
+    <module name="SuppressionSingleFilter">
+        <property name="checks" value="SummaryJavadoc"/>
+        <property name="message" value="^Summary javadoc is missing"/>
+    </module>
+
     <module name="LineLength">
         <property name="max" value="120"/>
     </module>
@@ -54,7 +60,8 @@
     <module name="TreeWalker">
         <!-- Checks for Javadoc comments.                     -->
         <!-- See http://checkstyle.sf.net/config_javadoc.html -->
-        <module name="JavadocStyle"/>
+        <!-- Replaces JavadocStyle, removed in Checkstyle 13.9.0: the first sentence must end with a period. -->
+        <module name="SummaryJavadoc"/>
 
         <!-- Checks for Naming Conventions.                  -->
         <!-- See http://checkstyle.sf.net/config_naming.html -->
