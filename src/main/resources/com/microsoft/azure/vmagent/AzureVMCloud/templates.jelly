@@ -2,149 +2,149 @@
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:dd="/lib/layout/dropdowns"
          xmlns:f="/lib/form">
   <l:cloud-subpage cloud="${it}" title="${%Agent templates}">
-      <st:adjunct includes="com.microsoft.azure.vmagent.AzureVMCloud.template-list"/>
-      <st:adjunct includes="lib.form.confirm"/>
-      <l:app-bar title="${%Agent templates}" headingLevel="h2">
-        <l:isAdmin>
-          <l:dialog title="${%New agent template}">
-            <f:form method="post" action="create" name="newTemplate">
-              <f:entry title="${%Name}">
-                <f:textbox name="name"/>
-              </f:entry>
-              <j:if test="${!empty it.vmTemplates}">
-                <f:entry title="${%Copy an existing template}">
-                  <div class="jenkins-select">
-                    <select name="from" class="jenkins-select__input">
-                      <option value="">${%None}</option>
-                      <j:forEach var="template" items="${it.vmTemplates}">
-                        <option value="${template.templateName}">${template.templateName}</option>
-                      </j:forEach>
-                    </select>
-                  </div>
-                </f:entry>
-              </j:if>
-              <input type="hidden" name="${h.getCrumbRequestField()}" value="${h.getCrumb(request2)}"/>
-              <f:bottomButtonBar borderless="true">
-                <button data-id="cancel" type="button" class="jenkins-button">${%Cancel}</button>
-                <f:submit value="${%Create}"/>
-              </f:bottomButtonBar>
-            </f:form>
-          </l:dialog>
-          <button name="newTemplate" type="button" class="jenkins-button jenkins-button--primary"
-                  data-type="dialog-opener" data-dialog-id="${dialogId}">
-            <l:icon src="symbol-add"/>
-            ${%Add an agent template}
-          </button>
-        </l:isAdmin>
-      </l:app-bar>
-      <j:set var="admin" value="${app.hasPermission(app.ADMINISTER)}"/>
-
-      <j:choose>
-        <j:when test="${empty it.vmTemplates}">
-          <l:notice title="${%No agent templates yet}" icon="symbol-details">
-            ${%empty}
-          </l:notice>
-        </j:when>
-        <j:otherwise>
-          <j:set var="cloudUrl" value="${it.getCloudUrl(request2,app,cloud)}"/>
-          <f:form method="post" name="config" action="reorderTemplates">
-          <div id="templates" class="azure-vm-templates ${admin ? 'with-drag-drop' : null}">
-            <j:forEach var="template" items="${it.vmTemplates}">
-              <j:set var="templateUrl" value="${cloudUrl}template/${template.templateName}/"/>
-              <j:set var="windows" value="${template.osType == 'Windows'}"/>
-              <div id="template_${template.templateName}" class="repeated-chunk">
-              <div class="azure-vm-template-card ${template.templateDisabled ? 'azure-vm-template-card--disabled' : null}">
-                <j:if test="${admin}">
-                  <div class="dd-handle" tooltip="${%Drag to change the order}"/>
-                  <input type="hidden" name="template" value="${template.templateName}"/>
-                </j:if>
-                <div class="azure-vm-template-card__icon">
-                  <l:icon src="${windows ? 'symbol-logo-windows' : 'symbol-logo-tux'} plugin-ionicons-api"
-                          tooltip="${template.osType}"/>
-                </div>
-                <div class="azure-vm-template-card__inner">
-                  <div class="azure-vm-template-card__title">
-                    <span class="azure-vm-template-card__os">
-                      <l:icon src="${windows ? 'symbol-logo-windows' : 'symbol-logo-tux'} plugin-ionicons-api"
-                              tooltip="${template.osType}"/>
-                    </span>
-                    <a href="${templateUrl}">${template.templateName}</a>
-                    <j:choose>
-                      <j:when test="${template.templateDisabled}">
-                        <span class="jenkins-badge">${%Disabled}</span>
-                      </j:when>
-                      <j:when test="${template.provisioningFailing}">
-                        <span class="jenkins-badge jenkins-!-warning-color" tooltip="${template.templateStatusDetails}">
-                          ${%Failing}
-                        </span>
-                      </j:when>
-                    </j:choose>
-                  </div>
-                  <j:if test="${!empty(template.templateDesc)}">
-                    <div class="azure-vm-template-card__description">${template.templateDesc}</div>
-                  </j:if>
-                  <div class="azure-vm-template-card__details">
-                    <j:choose>
-                      <!-- the scale set decides the image, size and region of its agents -->
-                      <j:when test="${template.scaleSet != null}">
-                        <span>${%scale.set(template.scaleSet.name)}</span>
-                      </j:when>
-                      <j:otherwise>
-                        <span>${template.imageSummary}</span>
-                        <span>${template.virtualMachineSize}</span>
-                        <span>${template.location}</span>
-                      </j:otherwise>
-                    </j:choose>
-                  </div>
-                  <j:if test="${template.provisioningFailing and !empty(template.templateStatusDetails)}">
-                    <div class="azure-vm-template-card__failure" tooltip="${template.templateStatusDetails}">
-                      ${template.templateStatusDetails}
-                    </div>
-                  </j:if>
-                  <div class="azure-vm-template-card__labels">
-                    <j:forEach var="label" items="${template.labelDataSet}">
-                      <a class="azure-vm-template-chip" href="${rootURL}/${label.url}">${label.name}</a>
+    <st:adjunct includes="com.microsoft.azure.vmagent.AzureVMCloud.template-list"/>
+    <st:adjunct includes="lib.form.confirm"/>
+    <l:app-bar title="${%Agent templates}" headingLevel="h2">
+      <l:isAdmin>
+        <l:dialog title="${%New agent template}">
+          <f:form method="post" action="create" name="newTemplate">
+            <f:entry title="${%Name}">
+              <f:textbox name="name"/>
+            </f:entry>
+            <j:if test="${!empty it.vmTemplates}">
+              <f:entry title="${%Copy an existing template}">
+                <div class="jenkins-select">
+                  <select name="from" class="jenkins-select__input">
+                    <option value="">${%None}</option>
+                    <j:forEach var="template" items="${it.vmTemplates}">
+                      <option value="${template.templateName}">${template.templateName}</option>
                     </j:forEach>
-                    <j:if test="${template.usageMode.name() == 'NORMAL'}">
-                      <span class="azure-vm-template-chip azure-vm-template-chip--muted"
-                            tooltip="${%any_job_tooltip}">${%Any job}</span>
-                    </j:if>
-                  </div>
+                  </select>
                 </div>
-                <div class="azure-vm-template-card__controls ignore-dirty-panel">
-                  <a href="${templateUrl}" class="jenkins-button jenkins-button--tertiary"
-                     tooltip="${app.hasPermission(app.ADMINISTER) ? '%Configure' : '%View Configuration'}">
-                    <l:icon src="symbol-settings"/>
-                  </a>
-                  <l:isAdmin>
-                    <l:overflowButton clazz="jenkins-button--tertiary">
-                      <dd:custom>
-                        <l:confirmationLink class="jenkins-dropdown__item jenkins-!-destructive-color"
-                                            href="${templateUrl}doDelete"
-                                            title="${%Delete agent template}"
-                                            message="${%delete.template(template.templateName)}"
-                                            post="true"
-                                            destructive="true">
-                          <div class="jenkins-dropdown__item__icon">
-                            <l:icon src="symbol-trash"/>
-                          </div>
-                          ${%Delete agent template}
-                        </l:confirmationLink>
-                      </dd:custom>
-                    </l:overflowButton>
-                  </l:isAdmin>
-                </div>
-              </div>
-              </div>
-            </j:forEach>
-          </div>
-          <j:if test="${admin}">
-            <f:bottomButtonBar hidden="true">
-              <f:submit value="${%Save}"/>
+              </f:entry>
+            </j:if>
+            <input type="hidden" name="${h.getCrumbRequestField()}" value="${h.getCrumb(request2)}"/>
+            <f:bottomButtonBar borderless="true">
+              <button data-id="cancel" type="button" class="jenkins-button">${%Cancel}</button>
+              <f:submit value="${%Create}"/>
             </f:bottomButtonBar>
-          </j:if>
           </f:form>
-        </j:otherwise>
-      </j:choose>
+        </l:dialog>
+        <button name="newTemplate" type="button" class="jenkins-button jenkins-button--primary"
+                data-type="dialog-opener" data-dialog-id="${dialogId}">
+          <l:icon src="symbol-add"/>
+          ${%Add an agent template}
+        </button>
+      </l:isAdmin>
+    </l:app-bar>
+    <j:set var="admin" value="${app.hasPermission(app.ADMINISTER)}"/>
+
+    <j:choose>
+      <j:when test="${empty it.vmTemplates}">
+        <l:notice title="${%No agent templates yet}" icon="symbol-details">
+          ${%empty}
+        </l:notice>
+      </j:when>
+      <j:otherwise>
+        <j:set var="cloudUrl" value="${it.getCloudUrl(request2,app,cloud)}"/>
+        <f:form method="post" name="config" action="reorderTemplates">
+        <div id="templates" class="azure-vm-templates ${admin ? 'with-drag-drop' : null}">
+          <j:forEach var="template" items="${it.vmTemplates}">
+            <j:set var="templateUrl" value="${cloudUrl}template/${template.templateName}/"/>
+            <j:set var="windows" value="${template.osType == 'Windows'}"/>
+            <div id="template_${template.templateName}" class="repeated-chunk">
+            <div class="azure-vm-template-card ${template.templateDisabled ? 'azure-vm-template-card--disabled' : null}">
+              <j:if test="${admin}">
+                <div class="dd-handle" tooltip="${%Drag to change the order}"/>
+                <input type="hidden" name="template" value="${template.templateName}"/>
+              </j:if>
+              <div class="azure-vm-template-card__icon">
+                <l:icon src="${windows ? 'symbol-logo-windows' : 'symbol-logo-tux'} plugin-ionicons-api"
+                        tooltip="${template.osType}"/>
+              </div>
+              <div class="azure-vm-template-card__inner">
+                <div class="azure-vm-template-card__title">
+                  <span class="azure-vm-template-card__os">
+                    <l:icon src="${windows ? 'symbol-logo-windows' : 'symbol-logo-tux'} plugin-ionicons-api"
+                            tooltip="${template.osType}"/>
+                  </span>
+                  <a href="${templateUrl}">${template.templateName}</a>
+                  <j:choose>
+                    <j:when test="${template.templateDisabled}">
+                      <span class="jenkins-badge">${%Disabled}</span>
+                    </j:when>
+                    <j:when test="${template.provisioningFailing}">
+                      <span class="jenkins-badge jenkins-!-warning-color" tooltip="${template.templateStatusDetails}">
+                        ${%Failing}
+                      </span>
+                    </j:when>
+                  </j:choose>
+                </div>
+                <j:if test="${!empty(template.templateDesc)}">
+                  <div class="azure-vm-template-card__description">${template.templateDesc}</div>
+                </j:if>
+                <div class="azure-vm-template-card__details">
+                  <j:choose>
+                    <!-- the scale set decides the image, size and region of its agents -->
+                    <j:when test="${template.scaleSet != null}">
+                      <span>${%scale.set(template.scaleSet.name)}</span>
+                    </j:when>
+                    <j:otherwise>
+                      <span>${template.imageSummary}</span>
+                      <span>${template.virtualMachineSize}</span>
+                      <span>${template.location}</span>
+                    </j:otherwise>
+                  </j:choose>
+                </div>
+                <j:if test="${template.provisioningFailing and !empty(template.templateStatusDetails)}">
+                  <div class="azure-vm-template-card__failure" tooltip="${template.templateStatusDetails}">
+                    ${template.templateStatusDetails}
+                  </div>
+                </j:if>
+                <div class="azure-vm-template-card__labels">
+                  <j:forEach var="label" items="${template.labelDataSet}">
+                    <a class="azure-vm-template-chip" href="${rootURL}/${label.url}">${label.name}</a>
+                  </j:forEach>
+                  <j:if test="${template.usageMode.name() == 'NORMAL'}">
+                    <span class="azure-vm-template-chip azure-vm-template-chip--muted"
+                          tooltip="${%any_job_tooltip}">${%Any job}</span>
+                  </j:if>
+                </div>
+              </div>
+              <div class="azure-vm-template-card__controls ignore-dirty-panel">
+                <a href="${templateUrl}" class="jenkins-button jenkins-button--tertiary"
+                   tooltip="${app.hasPermission(app.ADMINISTER) ? '%Configure' : '%View Configuration'}">
+                  <l:icon src="symbol-settings"/>
+                </a>
+                <l:isAdmin>
+                  <l:overflowButton clazz="jenkins-button--tertiary">
+                    <dd:custom>
+                      <l:confirmationLink class="jenkins-dropdown__item jenkins-!-destructive-color"
+                                          href="${templateUrl}doDelete"
+                                          title="${%Delete agent template}"
+                                          message="${%delete.template(template.templateName)}"
+                                          post="true"
+                                          destructive="true">
+                        <div class="jenkins-dropdown__item__icon">
+                          <l:icon src="symbol-trash"/>
+                        </div>
+                        ${%Delete agent template}
+                      </l:confirmationLink>
+                    </dd:custom>
+                  </l:overflowButton>
+                </l:isAdmin>
+              </div>
+            </div>
+            </div>
+          </j:forEach>
+        </div>
+        <j:if test="${admin}">
+          <f:bottomButtonBar hidden="true">
+            <f:submit value="${%Save}"/>
+          </f:bottomButtonBar>
+        </j:if>
+        </f:form>
+      </j:otherwise>
+    </j:choose>
   </l:cloud-subpage>
 </j:jelly>

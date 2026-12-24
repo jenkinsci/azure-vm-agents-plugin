@@ -61,7 +61,6 @@ import hudson.security.ACL;
 import hudson.slaves.Cloud;
 import hudson.slaves.NodeProvisioner.PlannedNode;
 import hudson.slaves.SlaveComputer;
-import hudson.util.ComboBoxModel;
 import hudson.util.FormApply;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
@@ -1473,20 +1472,14 @@ public class AzureVMCloud extends Cloud {
             StaplerRequest2 req,
             StaplerResponse2 rsp,
             @QueryParameter String name,
-            @QueryParameter String mode,
             @QueryParameter String from
     )
             throws IOException, ServletException {
         Jenkins j = Jenkins.get();
         j.checkPermission(Jenkins.ADMINISTER);
 
-        // the dialog on the templates page copies when a template is chosen, the old page when its box is ticked
-        if ("on".equals(mode) || Util.fixEmpty(from) != null) {
+        if (Util.fixEmpty(from) != null) {
             name = checkName(name);
-
-            if (Util.fixEmpty(from) == null) {
-                throw new Failure(Messages.specifyTemplateToCopyFrom());
-            }
 
             AzureVMAgentTemplate src = getVmTemplates()
                     .stream()
@@ -1505,6 +1498,7 @@ public class AzureVMCloud extends Cloud {
             );
             AzureVMAgentTemplate result = (AzureVMAgentTemplate) Jenkins.XSTREAM.fromXML(xml);
             addTemplate(result);
+            j.save();
             // send the browser to the config page
             rsp.sendRedirect2(Functions.getNearestAncestorUrl(req, this) + "/" + result.getUrl());
         } else {
@@ -1556,7 +1550,6 @@ public class AzureVMCloud extends Cloud {
             StaplerRequest2 req,
             StaplerResponse2 rsp) throws IOException, ServletException {
         checkName(name);
-        // the dialog on the templates page posts its fields, not a structured form
         JSONObject formData = new JSONObject();
         formData.put("templateName", name);
         req.setAttribute("instance", formData);
@@ -1619,29 +1612,6 @@ public class AzureVMCloud extends Cloud {
                 logRecorders.add(recorder);
                 recorder.save();
             }
-        }
-
-        @POST
-        public ComboBoxModel doFillCopyNewTemplateFromItems(@QueryParameter String cloudName) {
-            ComboBoxModel model = new ComboBoxModel();
-            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            AzureVMCloud cloud = getAzureCloud(cloudName);
-            if (cloud != null) {
-                for (AzureVMAgentTemplate template : cloud.getVmTemplates()) {
-                    model.add(template.getTemplateName());
-                }
-            }
-            return model;
-        }
-
-        private AzureVMCloud getAzureCloud(String cloudName) {
-            Cloud cloud = Jenkins.get().getCloud(cloudName);
-
-            if (cloud instanceof AzureVMCloud) {
-                return (AzureVMCloud) cloud;
-            }
-
-            return null;
         }
 
         @Override

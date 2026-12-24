@@ -3,32 +3,32 @@
 <j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:l="/lib/layout" xmlns:st="jelly:stapler">
   <l:cloud-subpage cloud="${it}" title="${%New agent template}">
     <j:set var="readOnlyMode" value="${!app.hasPermission(app.ADMINISTER)}"/>
-      <f:form method="post" action="doCreate" name="config" class="jenkins-form">
-        <l:app-bar title="${%New agent template}">
-          <l:isAdmin>
-            <!-- as on the template page, so that a template can be created disabled -->
-            <f:toggleSwitch id="enable-disable-template"
-                            name="templateEnabled"
-                            title="${%Disabled}"
-                            checkedTitle="${%Enabled}"
-                            checked="true"
-                            invertLabel="true"
-                            tooltip="${%Enable_Tooltip}"/>
-          </l:isAdmin>
-        </l:app-bar>
-        <!-- main body of the configuration -->
-
-        <j:set var="descriptor" value="${it.templateDescriptor}"/>
-        <st:include class="${descriptor.clazz}" page="config.jelly"/>
+    <f:form method="post" action="doCreate" name="config" class="jenkins-form">
+      <l:app-bar title="${%New agent template}" headingLevel="h2">
         <l:isAdmin>
-          <f:bottomButtonBar>
-            <f:submit value="${%Create}"/>
-          </f:bottomButtonBar>
+          <!-- as on the template page, so that a template can be created disabled -->
+          <f:toggleSwitch id="enable-disable-template"
+                          name="templateEnabled"
+                          title="${%Disabled}"
+                          checkedTitle="${%Enabled}"
+                          checked="true"
+                          invertLabel="true"
+                          tooltip="${%Enable_Tooltip}"/>
         </l:isAdmin>
-      </f:form>
+      </l:app-bar>
+      <!-- main body of the configuration -->
+
+      <j:set var="descriptor" value="${it.templateDescriptor}"/>
+      <st:include class="${descriptor.clazz}" page="config.jelly"/>
       <l:isAdmin>
-        <st:adjunct includes="lib.form.confirm"/>
+        <f:bottomButtonBar>
+          <f:submit value="${%Create}"/>
+        </f:bottomButtonBar>
       </l:isAdmin>
+    </f:form>
+    <l:isAdmin>
+      <st:adjunct includes="lib.form.confirm"/>
+    </l:isAdmin>
   </l:cloud-subpage>
 
 </j:jelly>
