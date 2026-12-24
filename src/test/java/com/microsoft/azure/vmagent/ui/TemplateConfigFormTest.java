@@ -10,6 +10,8 @@ import com.microsoft.azure.vmagent.AzureVMCloudBaseRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudOnceRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudPoolRetentionStrategy;
 import com.microsoft.azure.vmagent.AzureVMCloudRetensionStrategy;
+import com.microsoft.azure.vmagent.Messages;
+import com.microsoft.azure.vmagent.TemplatesTab;
 import com.microsoft.azure.vmagent.launcher.AzureInboundLauncher;
 import com.microsoft.azure.vmagent.launcher.AzureSSHLauncher;
 import com.microsoft.azure.vmagent.scaleset.UniformScaleSet;
@@ -30,7 +32,11 @@ import com.cloudbees.jenkins.plugins.sshcredentials.impl.BasicSSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
+import hudson.model.User;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import hudson.util.FormValidation;
+import jenkins.model.Jenkins;
 import java.util.List;
 import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlCheckBoxInput;
@@ -41,6 +47,7 @@ import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlSelect;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.jvnet.hudson.test.recipes.LocalData;
 import hudson.model.Node;
@@ -56,6 +63,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
@@ -311,10 +319,7 @@ class TemplateConfigFormTest {
     @LocalData
     void newTemplateOffersTheBuiltInImages(JenkinsRule j) throws Exception {
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            HtmlPage page = wc.goTo("cloud/azure/new");
-            HtmlForm form = page.getFormByName("config");
-            form.getInputByName("name").setValue("brand-new");
-            HtmlPage template = j.submit(form);
+            HtmlPage template = create(j, wc, new NameValuePair("name", "brand-new"));
 
             HtmlSelect builtInImage = template.querySelector(".azure-vm-built-in-image select");
             assertThat(builtInImage.getOptionSize(), is(6));
@@ -326,16 +331,56 @@ class TemplateConfigFormTest {
     @LocalData
     void newTemplateCanBeCreatedDisabled(JenkinsRule j) throws Exception {
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            HtmlPage page = wc.goTo("cloud/azure/new");
-            HtmlForm form = page.getFormByName("config");
-            form.getInputByName("name").setValue("brand-new");
-            HtmlForm template = j.submit(form).getFormByName("config");
+            HtmlForm template = create(j, wc, new NameValuePair("name", "brand-new")).getFormByName("config");
             HtmlCheckBoxInput enabled = template.getInputByName("templateEnabled");
             assertThat(enabled.isChecked(), is(true));
             enabled.setChecked(false);
             j.submit(template);
         }
         assertThat(template(j, "brand-new").isTemplateDisabled(), is(true));
+    }
+
+    @Test
+    @LocalData
+    void templateCanBeCopied(JenkinsRule j) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            create(j, wc, new NameValuePair("name", "copy"), new NameValuePair("from", "advanced-windows"));
+        }
+        assertThat(template(j, "copy").getLabels(), is(template(j, "advanced-windows").getLabels()));
+        String saved = Files.readString(j.jenkins.getRootDir().toPath().resolve("config.xml"));
+        assertThat(saved, containsString("<templateName>copy</templateName>"));
+    }
+
+    private static HtmlPage create(JenkinsRule j, JenkinsRule.WebClient wc, NameValuePair... parameters)
+            throws Exception {
+        WebRequest request = new WebRequest(new URL(j.getURL(), "cloud/azure/create"), HttpMethod.POST);
+        request.setRequestParameters(List.of(parameters));
+        wc.addCrumb(request);
+        HtmlPage page = wc.getPage(request);
+        wc.waitForBackgroundJavaScript(5000);
+        return page;
+    }
+
+    @Test
+    @LocalData
+    void templatesTabForSystemReaders(JenkinsRule j) throws Exception {
+        Jenkins.SYSTEM_READ.setEnabled(true);
+        try {
+            j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+            j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                    .grant(Jenkins.READ, Jenkins.SYSTEM_READ).everywhere().to("reader"));
+            AzureVMCloud cloud = (AzureVMCloud) j.jenkins.clouds.get(0);
+            try (ACLContext ignored = ACL.as2(User.getById("reader", true).impersonate2())) {
+                assertThat(cloud.getCloudTabs(), hasItem(instanceOf(TemplatesTab.class)));
+            }
+            try (JenkinsRule.WebClient wc = j.createWebClient().login("reader")) {
+                HtmlPage page = wc.goTo("cloud/azure/templates");
+                assertThat(page.querySelector(".jenkins-tabs__tab--selected").getTextContent(),
+                        containsString(Messages.TemplatesTab_DisplayName()));
+            }
+        } finally {
+            Jenkins.SYSTEM_READ.setEnabled(false);
+        }
     }
 
     @Test
