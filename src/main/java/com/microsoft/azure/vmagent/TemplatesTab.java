@@ -9,8 +9,7 @@ import jenkins.model.Tab;
 import jenkins.model.TransientActionFactory;
 
 /**
- * The tab of a cloud's agent templates, on the experimental agent page. Tabs aren't shown in side panels, so the
- * cloud's side panel keeps its own link.
+ * The tab of a cloud's agent templates.
  */
 public class TemplatesTab extends Tab {
 
