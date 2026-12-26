@@ -250,7 +250,7 @@
       <!-- verifies the template as it is in the form, so it does not need saving first -->
       <st:adjunct includes="com.microsoft.azure.vmagent.verify-configuration"/>
       <f:entry>
-        <button type="button" class="jenkins-button azure-vm-verify"
+        <button type="button" class="jenkins-button ignore-dirty azure-vm-verify"
                 data-url="${rootURL}/${descriptor.descriptorUrl}/verifyConfiguration"
                 data-progress="${%Verifying_Template_MSG}">${%Verify_Template}</button>
         <div class="azure-vm-verify__result"/>
