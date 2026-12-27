@@ -58,6 +58,7 @@ import org.htmlunit.WebRequest;
 import org.htmlunit.HttpMethod;
 import java.net.URL;
 import java.nio.file.Files;
+import java.util.function.Consumer;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -299,6 +300,9 @@ class TemplateConfigFormTest {
         template.setTemplateStatusDetails("QuotaExceeded");
         template.retrieveTemplateProvisionStrategy().failure();
         assertThat(template.retrieveTemplateProvisionStrategy().isEnabled(), is(false));
+        AzureVMCloud cloud = (AzureVMCloud) j.jenkins.getCloud("azure");
+        j.jenkins.setLabelString("advanced-windows");
+        assertThat(j.jenkins.getLabel("advanced-windows").getClouds(), empty());
 
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             HtmlPage list = wc.goTo("cloud/azure/templates");
@@ -313,6 +317,7 @@ class TemplateConfigFormTest {
 
         assertThat(template.isProvisioningFailing(), is(false));
         assertThat(template.retrieveTemplateProvisionStrategy().isEnabled(), is(true));
+        assertThat(j.jenkins.getLabel("advanced-windows").getClouds(), contains(cloud));
     }
 
     @Test
@@ -795,14 +800,80 @@ class TemplateConfigFormTest {
         assertThat(descriptor.doAutoCompleteTimeZone("").getValues(), empty());
     }
 
+    @Test
+    @LocalData
+    void copyingAFailingTemplateUpdatesTheCloudsOfItsLabels(JenkinsRule j) throws Exception {
+        template(j, "advanced-windows").retrieveTemplateProvisionStrategy().failure();
+        j.jenkins.setLabelString("advanced-windows");
+        AzureVMCloud cloud = (AzureVMCloud) j.jenkins.getCloud("azure");
+        assertThat(j.jenkins.getLabel("advanced-windows").getClouds(), empty());
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            create(j, wc, new NameValuePair("name", "copy"), new NameValuePair("from", "advanced-windows"));
+        }
+
+        assertThat(j.jenkins.getLabel("advanced-windows").getClouds(), contains(cloud));
+    }
+
+    @Test
+    @LocalData
+    void savingATemplateUpdatesTheCloudsOfItsLabels(JenkinsRule j) throws Exception {
+        j.jenkins.setLabelString("relabelled");
+        AzureVMCloud cloud = (AzureVMCloud) j.jenkins.getCloud("azure");
+        assertThat(j.jenkins.getLabel("advanced-linux").getClouds(), contains(cloud));
+        assertThat(j.jenkins.getLabel("relabelled").getClouds(), empty());
+
+        submit(j, "advanced-linux", form -> form.getInputByName("_.labels").setValue("relabelled"));
+
+        assertThat(j.jenkins.getLabel("relabelled").getClouds(), contains(cloud));
+        assertThat(j.jenkins.getLabel("advanced-linux").getClouds(), empty());
+    }
+
+    @Test
+    @LocalData
+    void deletingATemplateUpdatesTheCloudsOfItsLabels(JenkinsRule j) throws Exception {
+        AzureVMCloud cloud = (AzureVMCloud) j.jenkins.getCloud("azure");
+        assertThat(j.jenkins.getLabel("advanced-linux").getClouds(), contains(cloud));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            WebRequest request = new WebRequest(
+                    new URL(j.getURL(), "cloud/azure/template/advanced-linux/doDelete"), HttpMethod.POST);
+            wc.addCrumb(request);
+            wc.getPage(request);
+        }
+
+        assertThat(j.jenkins.getLabel("advanced-linux").getClouds(), empty());
+    }
+
+    @Test
+    @LocalData
+    void creatingATemplateUpdatesTheCloudsOfItsLabels(JenkinsRule j) throws Exception {
+        j.jenkins.setLabelString("brand-new");
+        AzureVMCloud cloud = (AzureVMCloud) j.jenkins.getCloud("azure");
+        assertThat(j.jenkins.getLabel("brand-new").getClouds(), empty());
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlForm template = create(j, wc, new NameValuePair("name", "brand-new")).getFormByName("config");
+            template.getInputByName("_.labels").setValue("brand-new");
+            j.submit(template);
+        }
+
+        assertThat(j.jenkins.getLabel("brand-new").getClouds(), contains(cloud));
+    }
+
     private static void submit(JenkinsRule j, String templateName) throws Exception {
+        submit(j, templateName, form -> { });
+    }
+
+    private static void submit(JenkinsRule j, String templateName, Consumer<HtmlForm> edit) throws Exception {
         for (String id : new String[] {"admin", "domain-join", "agent-service"}) {
             SystemCredentialsProvider.getInstance().getCredentials().add(
                     new UsernamePasswordCredentialsImpl(CredentialsScope.SYSTEM, id, null, "user", "password-123456"));
         }
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            HtmlPage page = wc.goTo("cloud/azure/template/" + templateName + "/");
-            j.submit(page.getFormByName("config"));
+            HtmlForm form = wc.goTo("cloud/azure/template/" + templateName + "/").getFormByName("config");
+            edit.accept(form);
+            j.submit(form);
         }
     }
 
