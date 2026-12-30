@@ -15,17 +15,19 @@
  */
 package com.microsoft.azure.vmagent.util;
 
-import com.microsoft.azure.vmagent.AzureVMAgent;
-import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
-import com.microsoft.azure.vmagent.AzureVMComputer;
-import hudson.model.Computer;
-import hudson.model.Label;
-import hudson.model.Queue;
-import jenkins.model.Jenkins;
-
 import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
+import com.microsoft.azure.vmagent.AzureVMAgent;
+import com.microsoft.azure.vmagent.AzureVMAgentTemplate;
+import com.microsoft.azure.vmagent.AzureVMComputer;
+
+import hudson.model.Computer;
+import hudson.model.Label;
+import hudson.model.Node;
+import hudson.model.Queue;
+import jenkins.model.Jenkins;
 
 /**
  * Utility class for calculating dynamic buffer sizes based on current workload.
@@ -51,27 +53,23 @@ public final class DynamicBufferCalculator {
         Queue queue = Jenkins.get().getQueue();
         Queue.Item[] items = queue.getItems();
 
-        String templateLabels = template.getLabels();
-        boolean templateHasLabels = templateLabels != null && !templateLabels.trim().isEmpty();
-
         for (Queue.Item item : items) {
             if (item instanceof Queue.BuildableItem) {
                 Label itemLabel = item.getAssignedLabel();
-                // Item matches if:
-                // 1. Item has no label requirement (can run anywhere)
-                // 2. Template has no label (accepts all)
-                // 3. Labels contain a match (simplified check via string)
-                boolean matches = itemLabel == null || !templateHasLabels;
-                if (!matches && itemLabel != null) {
-                    // Check if the item's label is contained in the template's labels
-                    String itemLabelName = itemLabel.getName();
-                    matches = templateLabels.contains(itemLabelName);
+
+                boolean matches;
+                if (itemLabel == null) {
+                    matches = template.getUsageMode() == Node.Mode.NORMAL;
+                } else {
+                    matches = itemLabel.matches(template.getLabelDataSet());
                 }
+
                 if (matches) {
                     queueCount++;
                 }
             }
         }
+
         LOGGER.log(Level.FINE, "Template {0} has {1} queued items",
                 new Object[]{template.getTemplateName(), queueCount});
         return queueCount;
