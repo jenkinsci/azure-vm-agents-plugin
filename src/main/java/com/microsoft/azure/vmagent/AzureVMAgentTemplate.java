@@ -1194,10 +1194,13 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
 
     /** Clears the last failure so that agents are provisioned again without waiting for the retry interval. */
     @POST
-    public HttpResponse doRetryProvisioning() {
+    public HttpResponse doRetryProvisioning(@AncestorInPath AzureVMCloud azureVMCloud) {
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
         templateProvisionStrategy = new ProvisionStrategy();
         templateStatusDetails = "";
+        if (azureVMCloud != null) {
+            azureVMCloud.refreshLabels();
+        }
         return HttpResponses.redirectToDot();
     }
 
@@ -1429,6 +1432,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
         }
         azureVMCloud.removeTemplate(this);
         j.save();
+        azureVMCloud.refreshLabels();
         // take the user back.
         return new HttpRedirect("../../templates");
     }
@@ -1457,6 +1461,7 @@ public class AzureVMAgentTemplate implements Describable<AzureVMAgentTemplate>, 
                     + " open it again to edit it", "templateName");
         }
         j.save();
+        azureVMCloud.refreshLabels();
         // take the user back.
         return FormApply.success("../../templates");
     }

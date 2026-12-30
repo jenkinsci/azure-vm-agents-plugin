@@ -1499,6 +1499,7 @@ public class AzureVMCloud extends Cloud {
             AzureVMAgentTemplate result = (AzureVMAgentTemplate) Jenkins.XSTREAM.fromXML(xml);
             addTemplate(result);
             j.save();
+            refreshLabels();
             // send the browser to the config page
             rsp.sendRedirect2(Functions.getNearestAncestorUrl(req, this) + "/" + result.getUrl());
         } else {
@@ -1526,6 +1527,7 @@ public class AzureVMCloud extends Cloud {
 
         addTemplate(newTemplate);
         j.save();
+        refreshLabels();
         // take the user back.
         return FormApply.success("templates");
     }
