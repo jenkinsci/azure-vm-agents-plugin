@@ -61,7 +61,6 @@ import hudson.security.ACL;
 import hudson.slaves.Cloud;
 import hudson.slaves.NodeProvisioner.PlannedNode;
 import hudson.slaves.SlaveComputer;
-import hudson.util.ComboBoxModel;
 import hudson.util.FormApply;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
@@ -1473,19 +1472,14 @@ public class AzureVMCloud extends Cloud {
             StaplerRequest2 req,
             StaplerResponse2 rsp,
             @QueryParameter String name,
-            @QueryParameter String mode,
             @QueryParameter String from
     )
             throws IOException, ServletException {
         Jenkins j = Jenkins.get();
         j.checkPermission(Jenkins.ADMINISTER);
 
-        if (mode != null && mode.equals("on")) {
+        if (Util.fixEmpty(from) != null) {
             name = checkName(name);
-
-            if (Util.fixEmpty(from) == null) {
-                throw new Failure(Messages.specifyTemplateToCopyFrom());
-            }
 
             AzureVMAgentTemplate src = getVmTemplates()
                     .stream()
@@ -1504,6 +1498,7 @@ public class AzureVMCloud extends Cloud {
             );
             AzureVMAgentTemplate result = (AzureVMAgentTemplate) Jenkins.XSTREAM.fromXML(xml);
             addTemplate(result);
+            j.save();
             // send the browser to the config page
             rsp.sendRedirect2(Functions.getNearestAncestorUrl(req, this) + "/" + result.getUrl());
         } else {
@@ -1555,9 +1550,8 @@ public class AzureVMCloud extends Cloud {
             StaplerRequest2 req,
             StaplerResponse2 rsp) throws IOException, ServletException {
         checkName(name);
-        JSONObject formData = req.getSubmittedForm();
+        JSONObject formData = new JSONObject();
         formData.put("templateName", name);
-        formData.remove("mode");
         req.setAttribute("instance", formData);
         req.getView(this, "_new.jelly").forward(req, rsp);
     }
@@ -1618,29 +1612,6 @@ public class AzureVMCloud extends Cloud {
                 logRecorders.add(recorder);
                 recorder.save();
             }
-        }
-
-        @POST
-        public ComboBoxModel doFillCopyNewTemplateFromItems(@QueryParameter String cloudName) {
-            ComboBoxModel model = new ComboBoxModel();
-            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            AzureVMCloud cloud = getAzureCloud(cloudName);
-            if (cloud != null) {
-                for (AzureVMAgentTemplate template : cloud.getVmTemplates()) {
-                    model.add(template.getTemplateName());
-                }
-            }
-            return model;
-        }
-
-        private AzureVMCloud getAzureCloud(String cloudName) {
-            Cloud cloud = Jenkins.get().getCloud(cloudName);
-
-            if (cloud instanceof AzureVMCloud) {
-                return (AzureVMCloud) cloud;
-            }
-
-            return null;
         }
 
         @Override
